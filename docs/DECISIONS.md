@@ -596,6 +596,12 @@ Compilée depuis le dépôt (décisions, constats, comptes rendus) ; ordre propo
     journaux du fournisseur d'identité couvrent la traçabilité des connexions (le journal d'oauth2-proxy ne garde plus d'identifiant
     direct, EXT-67). Les journaux d'oauth2-proxy sont des **données à accès restreint et à conservation courte** : ils gardent les
     réclamations d'un jeton refusé (EXT-70, risque accepté, D-059).
+26. **Renouvellement silencieux chez le fournisseur de l'établissement** (ajouté le 2026-10-13, D-060) : vérifier avec Entra ID, en
+    HTTPS, que le jeton de l'extension se renouvelle sans ressaisie (`prompt=none` à travers la session du fournisseur) pendant toute la
+    durée de la session, et noter la durée de vie des jetons et de la session imposée par la DSI.
+27. **Verrouillage du poste sous Windows** (ajouté le 2026-10-13, D-060) : vérifier sur un poste du pilote, avec Edge, que le
+    verrouillage (`Win + L`) est signalé à l'extension et efface immédiatement le travail et le jeton ; sous Linux il ne l'est pas
+    (observé le 2026-10-13, extension EXT-E-14), seul le délai d'inactivité efface.
 
 ## D-046 — Keycloak réservé au laboratoire — décision humaine du 2026-10-07
 
@@ -890,3 +896,19 @@ différente du courriel). Aucun réglage d'oauth2-proxy n'est donc nécessaire p
    refusé) : **risque accepté (🟡, EXT-70)** ; journaux d'oauth2-proxy à accès restreint et conservation courte (D-045 point 25).
 3. **Diffs des deux `CLAUDE.md` validés et appliqués.**
 4. Suite annoncée par l'humain : test manuel (§7 du compte rendu serveur), puis fusions des deux dépôts.
+
+## D-060 — Retours du test manuel de la phase « option 2 » — décision humaine du 2026-10-13
+
+Détail, mesures et options : extension D-017 et compte rendu complémentaire de l'extension (`docs/phase-option2-report.md`).
+
+1. **Renouvellement silencieux du jeton de l'extension : ne fonctionne pas au test manuel.** Diagnostic sans correction (extension
+   EXT-E-15) : l'hypothèse « cookies de session de Keycloak marqués `Secure` et perdus en HTTP » est **infirmée** (Keycloak : « Non-secure
+   context detected; cookies are not secured » ; session Keycloak bien renvoyée par le navigateur, page de ré-authentification servie) ;
+   **aucune requête `prompt=none`** n'a été émise par le poste. Cause reproduite sur la pile du laboratoire : l'extension ne tente le
+   renouvellement silencieux qu'à la requête suivante vers l'API, et sa barre de connexion propose entre-temps « Se connecter »
+   (connexion interactive, `prompt=login`). Le renouvellement silencieux fonctionne en HTTP au laboratoire quand il est déclenché
+   (`prompt=none` 302, jeton 200). Options (Keycloak en HTTPS, jeton de renouvellement, correction de l'interface) présentées ;
+   **décision de l'humain attendue**. D-045 point 26 ajouté.
+2. **Verrouillage non signalé sous Linux** : hypothèse confirmée ; construction de laboratoire à 1 min d'inactivité pour vérifier le
+   repli (extension D-017, défaut inchangé à 60 min). D-045 point 27 ajouté.
+3. **Identité visuelle de l'extension** (nom agrandi, logo de `app/branding.py`, icônes) : extension D-017 ; aucun changement côté serveur.
