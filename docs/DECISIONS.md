@@ -912,3 +912,43 @@ Détail, mesures et options : extension D-017 et compte rendu complémentaire de
 2. **Verrouillage non signalé sous Linux** : hypothèse confirmée ; construction de laboratoire à 1 min d'inactivité pour vérifier le
    repli (extension D-017, défaut inchangé à 60 min). D-045 point 27 ajouté.
 3. **Identité visuelle de l'extension** (nom agrandi, logo de `app/branding.py`, icônes) : extension D-017 ; aucun changement côté serveur.
+
+## D-061 — Feuille de route révisée : « Documents dans l'extension » — décision humaine du 2026-10-13 (consignée, non implémentée)
+
+Consignée aussi dans l'extension (D-018). Aucune implémentation dans la phase en cours.
+
+1. **Phase en cours** : terminer l'option 1 (interface du renouvellement silencieux, extension EXT-E-15, D-060 point 1), puis Keycloak
+   en HTTPS derrière Traefik (**lot séparé**), puis fusion des deux dépôts.
+2. **Phase suivante : « Documents dans l'extension »**. Le **traitement reste sur le serveur** ; l'interface de révision des documents
+   passe dans un onglet de l'extension, authentifié par jeton, sur le modèle de l'espace de travail (extension D-010). Lots prévus :
+   - (a) **flux documents exposé dans `/api/v1/`** avec le jeton : dépôt, aperçus, détections, finalisation, annulation,
+     téléchargement ; **mêmes quotas, limites, audit et identité `sub`** que le flux web (D-057 point 9) ;
+   - (b) **onglet « Documents » de l'extension** : révision, coche/décoche, ajout d'un terme à masquer, finalisation, téléchargement ;
+     fichiers et aperçus **en mémoire uniquement**, mêmes règles d'effacement que le texte (verrouillage, inactivité, « Tout effacer »,
+     déconnexion, D-058 point 1) ;
+   - (c) ajout manuel de **zones dessinées** sur l'aperçu.
+   L'**interface web documents est conservée** comme accès de secours (postes sans extension, Firefox, usage hors IA).
+3. **Ensuite : mode forcé configurable** (D-056), qui s'appuiera sur les **fichiers produits par l'extension** (empreinte connue) en plus
+   du suivi des téléchargements (H-4, D-024).
+4. **Après le pilote** : décider du retrait éventuel de l'interface web selon l'usage réel.
+
+**Lien avec H-3 (D-023)** : la présente décision **remplace en partie** D-023. Reste valable : l'interface web existante, sa révision
+humaine éprouvée et le bouton du panneau qui l'ouvre (accès de secours). Remplacé : « l'extension ne traite aucun document » ; à partir
+de la phase « Documents dans l'extension », l'extension porte une interface de révision, mais pas de traitement (le serveur détecte,
+caviarde et produit le fichier). Le risque de double maintenance cité par D-023 est accepté, limité par le partage du traitement
+serveur ; il sera réévalué au point 4.
+
+**Lien avec H-4 (D-024)** : un fichier finalisé reçu par l'onglet de l'extension a une empreinte calculable sans lire de fichier
+déposé a posteriori ; elle complète le suivi des téléchargements pour le mode forcé (point 3), sans le remplacer (interface web de
+secours).
+
+**Points relevés dans l'existant (rien à corriger dans la phase en cours, à traiter au lot (a))** :
+- D-001 prévoyait qu'un seul routeur `PathPrefix(/api/v1/)` couvre toutes les routes futures. Ce routeur (`app-text`) porte les limites
+  du **texte** (`text-bodylimit` 244 096 octets, `text-ratelimit` 60/min) : un dépôt de document y serait refusé. Le lot (a) demandera
+  des routeurs dédiés de priorité supérieure sous `/api/v1/` (par exemple `/api/v1/documents/`), reprenant les limites des routeurs web
+  (`upload-bodylimit`, 5 dépôts/min, `cancel-bodylimit`, `preview-ratelimit`), sans `oauth2-errors` (réponse 401 en JSON comme
+  `app-text`). La conséquence de D-001 devient : un préfixe commun, plusieurs routeurs selon les limites.
+- Les routeurs web des documents retirent `Authorization` (D-057 point 2) : à conserver. Le jeton n'ouvrira que les routes
+  `/api/v1/` ; l'interface web de secours reste sur le cookie.
+- Ne rien ajouter dans la phase en cours qui lie le flux documents au courriel ou au cookie : l'identité est le `sub` (D-057 point 9),
+  ce qui permet de reprendre tels quels quotas, propriété et audit au lot (a).
