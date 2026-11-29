@@ -9,7 +9,8 @@
 #
 # Generated on 2026-10-07 inside the image base (PYTHON_BASE of
 # docker-compose.build.yml, Python 3.14.8;
-# same versions as for 3.12.15, only the compiled wheels changed), with pip
+# same versions as for 3.12.15, only the compiled wheels changed; certifi
+# 2026.11.20 on 2026-11-29, security batch D-062, same method), with pip
 # from requirements-build.txt:
 #   pip install --dry-run --ignore-installed --only-binary=:all: --report report.json \
 #       -r names.txt -c constraints.txt
@@ -33,8 +34,8 @@ blis==1.3.3 \
     --hash=sha256:f36c0ca84a05ee5d3dbaa38056c4423c1fc29948b17a7923dd2fed8967375d74
 catalogue==2.0.10 \
     --hash=sha256:58c2de0020aa90f4a2da7dfad161bf7b3b054c86a5f09fcedc0b2b740c109a9f
-certifi==2026.7.22 \
-    --hash=sha256:62f22742b58a1a33014a2b6b706588a8d7e2a88ae7bd1a6ebe8c992928483775
+certifi==2026.11.20 \
+    --hash=sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f
 charset-normalizer==3.5.2 \
     --hash=sha256:34276fd796040bf0993ab33a369aa572e6979c7aab225a88893667ad8eac8f7a
 click==8.5.0 \

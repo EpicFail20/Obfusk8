@@ -265,3 +265,32 @@ jeton (oauth2-proxy l'a fait), elle contrôle seulement la présence de l'en-tê
 | `kcadm.sh` (Keycloak 26.8.0, déjà en service) | 26.8.0 | image existante `sha256:b0f60d48…` | `keycloak/lab/apply-clients.sh` : clients de l'extension du laboratoire |
 | Python et `requests` de l'image `app` | ceux de l'image | image construite | `benchmarks/e2e/e2e_extension_oidc.py` dans un conteneur jetable |
 | OpenSSL de l'hôte | 3.5.7 | Debian | essai jetable de l'étape A (clés RSA de l'émetteur fictif, détruites) |
+
+## Lot de sécurité des dépendances (2026-11-29, D-062 point 0)
+
+Veille depuis le 2026-10-13, sources interrogées le 2026-11-29 : API JSON de PyPI (`tools/dependencies/outdated.py`), API OSV, GitHub
+Advisory Database (API `advisories`), versions GitHub et notes de version, `docker buildx imagetools inspect`, Docker Hub, python.org.
+Scans des images finales : `trivy` **0.76.2** (dernière version, 2026-11-05, `aquasec/trivy@sha256:8f6bb947…`, HIGH et CRITICAL) et
+`pip-audit` 2.10.1 (OSV) sur les environnements installés. **Aucune nouvelle dépendance.** Licences relues sur PyPI : MIT-CMU (Pillow),
+MPL-2.0 (certifi, inchangée) ; compatibles avec l'AGPL-3.0. Retour arrière : `docker-compose.rollback-secu1.yml`.
+
+### Lot (a) — Pillow et certifi (images `app` et analyseur)
+
+| Paquet | Image | Avant | Retenue | Dernière stable observée | Audit | Remarque |
+|---|---|---|---|---|---|---|
+| Pillow | `app` | 12.3.0 | **13.0.0** | 13.0.0 (2026-10-16) | 12.3.0 : 5 CRITICAL, 24 HIGH, 14 MODERATE (OSV, recoupés GitHub), corrigés en 13.0.0 seulement ; 13.0.0 : aucune | Version majeure validée (D-062) ; API retirées en 13.0 (`Image._show`, `get_child_images` sur `Image`, `fromarray(mode=)` changeant le type, PNG en mode `I`, `ExifTags.IFD.Makernote`) absentes du code ; aucune dépendance ajoutée |
+| certifi | `app`, analyseur | 2026.7.22 | **2026.11.20** | 2026.11.20 (2026-11-20) | GHSA-6q48-6c7w-9gw2 (CRITICAL, autorités emSign compromises), corrigé en 2026.10.18 | Sans dépendance |
+| Paquets Debian | `app`, analyseur | — | `apt-get upgrade` de la reconstruction | — | trivy `app` : 68 HIGH et 1 CRITICAL corrigeables de l'ancienne image (paquets Debian) disparus | Base `python:3.14.8-slim@f85c5697…` inchangée |
+
+Contrôles : verrou de `app` régénéré par la méthode du §4 (seuls `pillow` et `certifi` changent), verrou de l'analyseur résolu sur
+l'ensemble contraint (exact, 58 distributions, `check_lock` vert) ; empreintes des roues recoupées avec PyPI ; suite `app/run-tests.sh`
+635 réussis ; trace sous `app-audit.json` (flux documents PDF, DOCX, CSV, image avec et sans thème, `e2e_text_api.py` 34/34,
+`e2e_availability.py quota`, redémarrage propre) : seulement les appels connus (`open` de mimalloc, `io_uring_*`, `openat2` de runc),
+**aucun ajout** ; zones des documents identiques à la référence du 2026-10-07 (`doc-zones-compare-20261129T092628.txt`, 16 combinaisons,
+0 perdue, 0 étendue, 0 ajoutée) ; bancs de qualité et de secrets identiques aux références du 2026-10-07 (seules les métadonnées de pile
+diffèrent).
+
+| Image finale | trivy (HIGH/CRITICAL) | pip-audit | Remarque |
+|---|---|---|---|
+| `app` | 83 HIGH et 1 CRITICAL **sans correctif** (paquets Debian), 0 corrigeable | *No known vulnerabilities found* | Avant : 30 corrigeables dans Pillow, 69 dans les paquets Debian |
+| analyseur | 53 HIGH sans correctif (Debian) ; 1 HIGH corrigeable : filelock 4.0.12 (GHSA-v4x8-3wr5-3wq8, local) | filelock (5 CVE, corrigées en 4.2.1), setuptools (GHSA-xmj3-9gf7-h52w, LOW) | Hors du lot validé : cadence habituelle (D-062 point 0) |
