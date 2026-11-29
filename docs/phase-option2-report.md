@@ -242,3 +242,152 @@ Serveur : documentation seulement dans ce complément (aucun code modifié ; sui
   `check_no_identifier_in_logs.py` (attendu : 0 partout ; avant, observé : 6 courriels et 1 nom d'utilisateur dans oauth2-proxy). EXT-70 en
   risque accepté.
 - `CLAUDE.md` des deux dépôts : diffs validés appliqués.
+
+## 12. Compte rendu complémentaire du 2026-11-29 (D-062 ; extension D-019, D-063)
+
+Branches : `feat/option2-serveur` (`7a47c76..416c7c4`) et `feat/option2` de l'extension (`a4cc10c..930402a`). Rien n'est poussé.
+
+### A. Changements
+
+| Commit | Objet |
+|---|---|
+| `cb626f2` | D-062 (décisions du 2026-11-29) |
+| `0ee5008` | Lot de sécurité : retour arrière `docker-compose.rollback-secu1.yml`, testé dans les deux sens |
+| `fc8a71e` | Lot (a) : Pillow 13.0.0 (`app`) et certifi 2026.11.20 (`app`, analyseur) ; images reconstruites (paquets Debian à jour) |
+| `ace063d` | Lot (b) : Traefik 3.7.20 ; EXT-71 (en-têtes alias, proposition non appliquée) |
+| `9a555c3` | Lot (c) : oauth2-proxy 7.15.6 |
+| `1b184f6` | Keycloak 26.8.2, même volume après sauvegarde |
+| `416c7c4` | Keycloak en HTTPS derrière Traefik (443), port 8080 retiré (EXT-54 ✅), console limitée à `KEYCLOAK_ADMIN_ALLOWED_IPS`, oauth2-proxy par Traefik (`provider_ca_files`), retour arrière `docker-compose.rollback-keycloak-https.yml`, documentation FR/EN, D-063 |
+| extension `daee4c3`, `a477257`, `d1f57b6`, `64d2a74` | D-019 ; EXT-E-15 : état « renouvelable », `prompt=none` puis `prompt=login`, aucune minuterie ; e2e réel ; EXT-E-15 ✅ |
+| extension `930402a` | Émetteur `https://keycloak.lab.local/realms/lab`, exception `http:` retirée (test de construction qui la refuse) |
+
+`.env` du laboratoire (hors dépôt, sauvegarde `~/obfusk8-backups/env.avant-keycloak-https-20261129`) :
+`EXTENSION_OIDC_ISSUER=https://keycloak.lab.local/realms/lab`, `KEYCLOAK_ADMIN_ALLOWED_IPS=192.168.1.0/24`. Certificats régénérés par
+`traefik/generate-lab-cert.sh` (même autorité ; nouveaux `lab-server`, `lab-keycloak`, copie publique `lab-ca.pem`).
+
+### B. Vérifications (sorties utiles)
+
+```
+Reprise        : run-tests.sh 635 passed ; check 139/139 ; browser 55/55 ; ss : 80, 443, 8080 sur 192.168.1.35 seulement
+Lot (a)        : verrous : seuls pillow et certifi changent ; check_lock « 58 distributions match »
+                 app-audit.json (documents 8/8 exposed=0, e2e_text_api 34/34, quota 0 échec, redémarrage) :
+                   runc openat2 ×16, uvicorn open ×2 (mimalloc), io_uring_setup ×2, io_uring_enter ×54 → tous connus, aucun ajout
+                 doc-zones-compare-20261129T092628.txt : 16 combinaisons, lost=0 extended=0 added=0
+                 qualité et secrets : métriques identiques aux références du 2026-10-07 (secrets : 21/21 par thème, 0 faux SECRET)
+                 trivy 0.76.2 app : 0 corrigeable (avant : 30 Pillow + 69 Debian) ; pip-audit app : No known vulnerabilities found
+Lot (b)        : e2e_text_api 34/34 (20 × 200 puis 20 × 429) ; documents exposed=0 ; trivy traefik : 0 (avant : 10 corrigeables)
+Lot (c)        : e2e_extension_oidc tokens : 0 échec ; check_tokens_not_logged : 14 fragments, 8 sources, 0 trouvé ; trivy : 0 (avant : 7)
+Keycloak 26.8.2 : « migrated realm master to 26.8.2 », « migrated realm lab to 26.8.2 » ; comptes 1 à 3 : auth 202
+HTTPS          : métadonnées : issuer https://keycloak.lab.local/realms/lab ; ss : 80, 443 seulement ; curl :8080 → refusé
+                 cookies Keycloak : AUTH_SESSION_ID…;Secure;HttpOnly ; « Non-secure context » : 0 en HTTPS, 6 en HTTP (retour arrière)
+                 console : défaut 127.0.0.1/32 → /admin 403, /realms/master 403, /realms/lab 200 ;
+                   liste 192.168.1.0/24 → VM 200 ; depuis app-internal (hors liste) 403 ; //admin, %2F, /../, ..;x, %2e%2e, /./ → 403
+                 e2e_extension_oidc tokens : 40 OK, 0 échec ; fragments de jeton : 0 ; check_no_content_in_logs : 633 valeurs, 0 trouvée
+                 retour arrière : HTTP (émetteur http://…:8080, comptes 1 à 3) puis HTTPS (comptes 1 à 3) : OK dans les deux sens
+Extension      : check 145/145 ; browser 56/56 ; e2e-lab 3/3 contre Keycloak en HTTPS (option 2 ; EXT-E-15 ; mode session)
+Fin            : run-tests.sh 635 passed
+```
+
+### C. Observé et supposé
+
+| Observé | Supposé |
+|---|---|
+| Après expiration réelle du jeton (5 min), barre « renouvelable », aucune page Keycloak, analyse renouvelée en silence ; mot de passe redemandé après « Tout effacer », déconnexion, verrouillage, inactivité (Chromium de Playwright) | Même comportement dans Chrome et Edge stables ; verrouillage et inactivité réels : gestionnaire `onIdleState` appelé, l'événement `chrome.idle` réel n'est pas produisible sans affichage (ton test du point 3) |
+| Avertissement « Non-secure context » : 6 en HTTP, 0 en HTTPS ; cookies `Secure` | La session Keycloak de la fenêtre de connexion reste utilisable en HTTPS hors du laboratoire (Entra ID : D-045 point 26) |
+| Traefik voit l'adresse réelle du client (`192.168.1.35`) | Un poste derrière un NAT apparaîtrait sous l'adresse du NAT |
+| `app` ignore les en-têtes alias (`X_Auth_Request_User`, `X.Auth.Request.User`) : `sub` réel dans l'audit (EXT-71) | Keycloak non testé avec ces en-têtes |
+| Correctifs Pillow, Traefik, oauth2-proxy : présents dans les versions installées (trivy, pip-audit) | Exploitabilité des avis de 12.3.0 et 3.7.13 dans notre configuration non mesurée (contournement `/..;x/` en particulier) : supprimée par la mise à jour |
+
+### D. Revue sécurité
+
+- Vérifié : aucune désactivation de TLS (oauth2-proxy n'a confiance qu'en l'autorité du laboratoire) ; console et royaume `master` fermés
+  par défaut et restreints au réseau local au laboratoire ; port 8080 supprimé ; aucun jeton, courriel nouveau ni contenu dans les
+  journaux (le courriel du journal standard d'oauth2-proxy est EXT-67, préparé non appliqué, inchangé) ; profil seccomp inchangé.
+- Points ouverts : EXT-71 (`aliasHeadersStrategy`, proposition) ; filelock (HIGH local) et setuptools (LOW) dans l'analyseur, Guava dans
+  Keycloak : cadence habituelle ; EXT-67.
+- À différer au pentest : en-têtes alias contre Keycloak ; contournements de chemin de la liste d'autorisation au-delà des variantes
+  essayées ; segments `/..;x/` contre les routeurs dédiés (corrigés en 3.7.20, non rejoués sur 3.7.13).
+
+### E. Question
+
+**« 19 cas d'audience »** : je n'ai trouvé aucune définition versionnée de ces 19 cas (ni banc ni document). J'ai rejoué le mode
+`tokens` de `benchmarks/e2e/e2e_extension_oidc.py` (40 vérifications, dont les 12 refus d'audience, de signature et d'émetteur) avec
+oauth2-proxy 7.15.6 puis avec l'émetteur HTTPS. Si les 19 cas sont ceux de l'essai jetable de l'étape A (§3), il n'est pas versionné :
+dis-moi lesquels rejouer.
+
+Une ligne : en listant le fichier des comptes de test, j'ai affiché leurs identifiants et mots de passe dans la session (secrets du
+laboratoire, D-049).
+
+### F. Proposition de mise à jour de `CLAUDE.md` (non appliquée, à relire)
+
+```diff
+-Constatées dans le dépôt le 2 octobre 2026, … et le 12 octobre 2026 (phase « option 2 »).
++Constatées dans le dépôt le 2 octobre 2026, … le 12 octobre 2026 (phase « option 2 ») et le 29 novembre 2026 (lot de sécurité,
++Keycloak en HTTPS).
+@@ Volumes sur chemins absolus de l'hôte
+-… et les ports 80, 443 et 8080 sont fixes,
+-tous publiés par Traefik sur la seule adresse `BIND_ADDRESS` de `.env` (D-047), jamais sur `0.0.0.0` ni `[::]`.
++… et les ports 80 et 443 sont fixes,
++publiés par Traefik sur la seule adresse `BIND_ADDRESS` de `.env` (D-047), jamais sur `0.0.0.0` ni `[::]` ; plus de 8080 (D-062).
+@@ Images et versions
+-les deux copies doivent rester identiques. Retour arrière : `docker-compose.rollback-py314.yml` (et `-2ter`, `-2bis`).
++les deux copies doivent rester identiques. Retour arrière : `docker-compose.rollback-secu1.yml`, `-keycloak-https`, `-py314` (et `-2ter`,
++`-2bis`).
+@@ Adresse fixe de Traefik
+-… Keycloak 26.8 sur le volume
++… Keycloak 26.8 (26.8.2) sur le volume
+ `keycloak-data-v26-8` (la base H2 de développement ne se migre pas d'une version à l'autre : export puis import du royaume).
++(Versions correctives : même volume, migration automatique observée de 26.8.0 à 26.8.2 ; sauvegarde du volume avant.)
+@@ Certificat du laboratoire
+-certificat servi par `traefik/dynamic/lab-tls.yml`.
++certificats `APP_DOMAIN` et `keycloak.lab.local` (choisi par SNI) servis par `traefik/dynamic/lab-tls.yml` ; copie publique de l'autorité
++`traefik/certs/lab-ca.pem`, seule confiance d'oauth2-proxy envers Keycloak (`provider_ca_files`). Jamais de désactivation de TLS.
+@@ Keycloak = laboratoire uniquement
+-… joint par Traefik (point d'entrée
+-`keycloak`, `BIND_ADDRESS:8080`).
++… servi en HTTPS par Traefik sur 443
++(`https://keycloak.lab.local`, émetteur `https://keycloak.lab.local/realms/lab`, D-062 point 2) ; l'alias `keycloak.lab.local` est porté
++par Traefik sur `app-internal` (oauth2-proxy passe par lui). `/admin` et `/realms/master` : `KEYCLOAK_ADMIN_ALLOWED_IPS` (fermé par défaut).
+```
+
+### G. Procédure de test manuel (remplace le §7 pour ce lot)
+
+**Fusions et reconstruction**
+1. Serveur : `git checkout feat/text-api && git merge --ff-only feat/option2-serveur`, puis push. Extension : `git checkout main &&
+   git merge --ff-only feat/option2`, puis push (`github-ext`).
+2. Images (déjà reconstruites sur la VM ; pour refaire) : `docker compose -f docker-compose.yml -f docker-compose.build.yml build
+   --no-cache app presidio-analyzer`, puis `docker compose pull traefik oauth2-proxy keycloak`.
+3. Certificats (déjà faits sur la VM) : `traefik/generate-lab-cert.sh` → `lab-server`, `lab-keycloak`, `lab-ca.pem` dans `traefik/certs/`.
+4. `.env` (déjà fait) : `EXTENSION_OIDC_ISSUER=https://keycloak.lab.local/realms/lab`, `KEYCLOAK_ADMIN_ALLOWED_IPS=192.168.1.0/24`. Puis
+   `docker compose up -d` ; `docker compose logs oauth2-proxy | grep "extra JWT issuer"` → l'émetteur `https://…`.
+5. Contrôles : `ss -tlnp | grep -E ':(80|443|8080)\b'` → 80 et 443 sur `192.168.1.35` seulement ; `docker exec obfusk8-app-1 grep Seccomp:
+   /proc/1/status` → `2` ; `app/run-tests.sh` → `635 passed`.
+
+**Confiance dans le certificat de Keycloak (poste)**
+6. Aucune nouvelle autorité : `keycloak.lab.local` est signé par l'autorité du laboratoire déjà importée. Vérifier que
+   `keycloak.lab.local` résout vers la VM, puis ouvrir `https://keycloak.lab.local/realms/lab/.well-known/openid-configuration` : aucun
+   avertissement de certificat, `issuer` en `https`.
+7. Console : `https://keycloak.lab.local/admin/` depuis le poste (réseau local) → page de connexion de l'administrateur ; avec
+   `KEYCLOAK_ADMIN_ALLOWED_IPS` retiré de `.env` puis `docker compose up -d keycloak` → 403 ; remettre la valeur.
+
+**Nouvelle construction de l'extension**
+8. Dans l'extension : `tools/run.sh build-lab oidc` ; dans Chrome puis Edge, recharger l'extension non empaquetée (`dist/lab`, même
+   identifiant). **Toutes les sessions et jetons d'avant sont invalides** (émetteur changé) : l'extension demande une connexion,
+   Keycloak demande le mot de passe ; l'interface web d'obfusk8 demande aussi une nouvelle connexion.
+
+**Expiration simple : aucune reconnexion**
+9. Se connecter (compte n° 1), analyser un texte. Ne rien faire pendant **plus de 5 min 30** (sans verrouiller le poste) : la barre passe à
+   « Connecté, renouvellement à la prochaine analyse », **sans** bouton « Se connecter ».
+10. Analyser : résultat sans fenêtre de connexion ni saisie du mot de passe ; la barre repasse à « Connecté … jusqu'à HH:MM ».
+
+**Les quatre effacements : identifiants redemandés après chacun**
+11. **Tout effacer** → « Non connecté » ; **Se connecter** → Keycloak redemande le mot de passe.
+12. **Se déconnecter** → message, « Non connecté » ; **Se connecter** → mot de passe redemandé.
+13. **Verrouiller le poste** (Win+L ; sous Linux `Super + L`, EXT-E-14) puis déverrouiller → message de verrouillage (ou, sous Linux,
+    d'inactivité au délai) ; **Se connecter** → mot de passe redemandé.
+14. **Inactivité** : construction `tools/run.sh build-lab oidc-idle1` (1 min), ne rien toucher 1 min 30 → message d'inactivité ;
+    **Se connecter** → mot de passe redemandé. Revenir à `tools/run.sh build-lab oidc`.
+
+**Retour arrière** : HTTPS → HTTP : `docker compose -f docker-compose.yml -f docker-compose.rollback-keycloak-https.yml up -d` et
+extension reconstruite après `git revert 930402a` (émetteur `http:`) ; dépendances : `docker compose -f docker-compose.yml -f
+docker-compose.rollback-secu1.yml up -d` (images d'avant le lot). `.env` d'avant : `~/obfusk8-backups/env.avant-keycloak-https-20261129`.
