@@ -294,3 +294,12 @@ diffèrent).
 |---|---|---|---|
 | `app` | 83 HIGH et 1 CRITICAL **sans correctif** (paquets Debian), 0 corrigeable | *No known vulnerabilities found* | Avant : 30 corrigeables dans Pillow, 69 dans les paquets Debian |
 | analyseur | 53 HIGH sans correctif (Debian) ; 1 HIGH corrigeable : filelock 4.0.12 (GHSA-v4x8-3wr5-3wq8, local) | filelock (5 CVE, corrigées en 4.2.1), setuptools (GHSA-xmj3-9gf7-h52w, LOW) | Hors du lot validé : cadence habituelle (D-062 point 0) |
+
+### Lot (b) — Traefik
+
+| Image | Avant | Retenue | Condensat (index) | Dernière stable observée | trivy (HIGH/CRITICAL) | Licence | Remarque |
+|---|---|---|---|---|---|---|---|
+| `traefik` | v3.7.13 (`24841fe2…`) | **v3.7.20** | `sha256:8301d6f6…` | v3.7.20 et v3.8.0 (2026-11-23) | 0 (avant : 10 HIGH corrigeables, 3 Alpine et 7 Go) | MIT | Correctifs de la série 3.7 seulement ; 3.8.0 (mineure) laissée à la cadence habituelle. Avis HIGH corrigés qui nous concernent : GHSA-cp28-5662-543f (segments `/..;x/`), GHSA-fh26-gfpp-7xxx (SNI non vérifié en HTTP/2) ; les autres visent Kubernetes, NTLM/Negotiate, la compression ou FastProxy, non utilisés. Notes de version 3.7.14 à 3.7.20 lues : aucun changement de comportement par défaut (`global.aliasHeadersStrategy` ajouté en 3.7.17, sans effet s'il n'est pas défini, EXT-71) |
+
+Contrôles : comptes 1 à 3 connectés, `/health` 200, `Seccomp: 2`, ports sur `BIND_ADDRESS` ; `e2e_text_api.py` 34/34 (limitation de débit
+Traefik comprise : 20 × 200 puis 20 × 429) ; flux documents PDF, DOCX, CSV, image (`exposed=0`).

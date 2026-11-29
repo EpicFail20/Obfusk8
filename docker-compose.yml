@@ -100,8 +100,11 @@ services:
   # -------------------------------------------------------------------------
   traefik:
     # v3.6 EOL since v3.6.25 (2026-07-31, no more patches); 3.7 is the maintained stable line.
-    # Pinned by digest (EXT-01): v3.7.13, latest release, checked on the official registry on 2026-10-05 (docs/DEPENDENCIES.md).
-    image: traefik:v3.7.13@sha256:24841fe2de7304c149343d877d2923b4c8800a38ba015dea9174c23b20e344a0
+    # Pinned by digest (EXT-01): v3.7.20, latest 3.7 patch release, checked on the official registry on 2026-11-29
+    # (docs/DEPENDENCIES.md); fixes HIGH advisories of 3.7.13, among them GHSA-cp28-5662-543f (path dot-segments
+    # /..;x/ not removed, which could route around the dedicated routers) and GHSA-fh26-gfpp-7xxx (SNI check skipped
+    # over HTTP/2). 3.8.0 (minor, 2026-11-23) left to the usual cadence (D-062 point 0).
+    image: traefik:v3.7.20@sha256:8301d6f60957a422f98918aacf2b01482abde3e74ead3719aabdb7c64045fe28
     restart: unless-stopped
     logging:
       driver: json-file
