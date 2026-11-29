@@ -174,12 +174,13 @@ services:
   # -------------------------------------------------------------------------
   keycloak:
     profiles: ["lab"]
-    # Pinned by digest (EXT-01): 26.8.0, latest release, checked on the official registry on 2026-10-05 (docs/DEPENDENCIES.md).
+    # Pinned by digest (EXT-01): 26.8.2, latest release, checked on the official registry on 2026-11-29 (docs/DEPENDENCIES.md);
+    # security fixes of 26.8.1 and 26.8.2 (D-062). Same 26.8 volume (patch releases); data saved before the upgrade.
     # 26.0.8 (the former floating `26.0`) carried CVE-2026-18963,
     # unauthenticated account takeover, fixed in 26.7.2 (D-040). The dev-file
     # H2 database is not migrated across versions (see the volume below):
     # upgrade by realm export (old version) and --import-realm (new version).
-    image: quay.io/keycloak/keycloak:26.8.0@sha256:b0f60d489d51c5d113390bdf5461d4c06e6051be026c05549f2e1e10ec352bcc
+    image: quay.io/keycloak/keycloak:26.8.2@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
     restart: unless-stopped
     logging:
       driver: json-file
