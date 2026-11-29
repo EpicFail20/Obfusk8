@@ -130,14 +130,6 @@ services:
       - "--providers.file.watch=true"
       - "--entrypoints.websecure.address=:443"
       - "--entrypoints.web.address=:80"
-      # Lab Keycloak (profile `lab`, D-046/D-048): Keycloak sits on the
-      # internal app-internal network only (no outbound access, EXT-55), and
-      # Docker publishes no port of a container attached only to an
-      # internal network (tested on Docker 29.8.1). Traefik relays this
-      # entry point to it, so the OIDC issuer keeps its URL
-      # (http://keycloak.lab.local:8080). Without the profile no router
-      # uses it: 404.
-      - "--entrypoints.keycloak.address=:8080"
       - "--entrypoints.web.http.redirections.entrypoint.to=websecure"
       - "--entrypoints.web.http.redirections.entrypoint.scheme=https"
       - "--log.level=INFO"
@@ -151,7 +143,8 @@ services:
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:443:443"
       - "${BIND_ADDRESS:-127.0.0.1}:80:80"
-      - "${BIND_ADDRESS:-127.0.0.1}:8080:8080"
+      # No 8080 any more (EXT-54 closed, D-062 point 2): the lab Keycloak is
+      # served in HTTPS on 443 (Host keycloak.lab.local), like the application.
     volumes:
       - ./traefik/dynamic:/etc/traefik/dynamic:ro
       - ./traefik/certs:/etc/traefik/certs:ro
@@ -161,6 +154,12 @@ services:
         # Fixed: the only peer oauth2-proxy trusts for X-Forwarded-* (see
         # networks.app-internal and trusted_proxy_ips in oauth2-proxy/oauth2-proxy.cfg).
         ipv4_address: 10.89.18.10
+        # Lab Keycloak in HTTPS (D-062 point 2): oauth2-proxy reaches the issuer
+        # https://keycloak.lab.local through Traefik, the only TLS end, and
+        # verifies its certificate against the lab CA (provider_ca_files).
+        # The Keycloak container itself no longer carries this alias.
+        aliases:
+          - keycloak.lab.local
       docker-proxy: {}
     depends_on:
       - docker-socket-proxy
@@ -170,7 +169,8 @@ services:
   # HTTP, H2 database), never in a pilot or in production, which use the
   # establishment's identity provider. Started only with the `lab` profile
   # (`docker compose --profile lab up -d`, or COMPOSE_PROFILES=lab in .env).
-  # Login and admin console: http://keycloak.lab.local:8080, through Traefik.
+  # Login: https://keycloak.lab.local, through Traefik (TLS, lab CA, D-062
+  # point 2); admin console restricted to KEYCLOAK_ADMIN_ALLOWED_IPS.
   # -------------------------------------------------------------------------
   keycloak:
     profiles: ["lab"]
@@ -198,7 +198,12 @@ services:
         exec /opt/keycloak/bin/kc.sh start-dev
     environment:
       - KC_BOOTSTRAP_ADMIN_USERNAME=admin
-      - KC_HOSTNAME=http://keycloak.lab.local:8080
+      # HTTPS through Traefik (D-062 point 2): Keycloak still listens in HTTP
+      # inside app-internal (start-dev), and builds its URLs from this
+      # hostname; with X-Forwarded-Proto from Traefik it sees a secure
+      # context, so its cookies get Secure ("Non-secure context detected"
+      # warning gone).
+      - KC_HOSTNAME=https://keycloak.lab.local
       # Behind Traefik: client address taken from X-Forwarded-For (the login
       # events used to show the Docker gateway only, EXT-56), trusted ONLY
       # from Traefik's fixed address — by default Keycloak trusts these
@@ -207,21 +212,33 @@ services:
       - KC_PROXY_TRUSTED_ADDRESSES=10.89.18.10
     secrets:
       - keycloak_admin_password
-    # No published port: Traefik relays BIND_ADDRESS:8080 (entry point
-    # `keycloak` above). app-internal only: no outbound access (EXT-55).
+    # No published port: Traefik serves it on 443 (Host keycloak.lab.local).
+    # app-internal only: no outbound access (EXT-55).
     volumes:
       - keycloak-data-v26-8:/opt/keycloak/data
     networks:
-      app-internal:
-        aliases:
-          - keycloak.lab.local   # so oauth2-proxy can reach it internally
+      app-internal: {}
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=obfusk8_app-internal"
       - "traefik.http.routers.keycloak.rule=Host(`keycloak.lab.local`)"
-      - "traefik.http.routers.keycloak.entrypoints=keycloak"
+      - "traefik.http.routers.keycloak.entrypoints=websecure"
+      - "traefik.http.routers.keycloak.tls=true"
       - "traefik.http.routers.keycloak.middlewares=keycloak-ratelimit,keycloak-bodylimit"
       - "traefik.http.routers.keycloak.service=keycloak"
+      # Admin console and master realm (where the admin signs in): only from
+      # KEYCLOAK_ADMIN_ALLOWED_IPS (keycloak.org/server/reverseproxy, "Exposed
+      # path recommendations": do not expose /admin). The agents only need
+      # /realms/<realm>/ to sign in; the console is for the lab administrator
+      # on the local network. Unset -> 127.0.0.1/32 only (nobody through
+      # Traefik): fail closed. Higher priority than the `keycloak` router.
+      - "traefik.http.routers.keycloak-admin.rule=Host(`keycloak.lab.local`) && (PathPrefix(`/admin`) || PathPrefix(`/realms/master`))"
+      - "traefik.http.routers.keycloak-admin.priority=100"
+      - "traefik.http.routers.keycloak-admin.entrypoints=websecure"
+      - "traefik.http.routers.keycloak-admin.tls=true"
+      - "traefik.http.routers.keycloak-admin.middlewares=keycloak-admin-allowlist,keycloak-ratelimit,keycloak-bodylimit"
+      - "traefik.http.routers.keycloak-admin.service=keycloak"
+      - "traefik.http.middlewares.keycloak-admin-allowlist.ipallowlist.sourcerange=${KEYCLOAK_ADMIN_ALLOWED_IPS:-127.0.0.1/32}"
       - "traefik.http.services.keycloak.loadbalancer.server.port=8080"
       # Per client address. A sign-in costs about ten requests, an admin
       # console page load more (static assets): bounds a password-guessing
@@ -312,6 +329,10 @@ services:
       - oauth2_cookie_secret
     volumes:
       - ./oauth2-proxy/oauth2-proxy.cfg:/etc/oauth2-proxy.cfg:ro
+      # Lab CA certificate (public; written by traefik/generate-lab-cert.sh):
+      # the lab issuer is https://keycloak.lab.local through Traefik, verified
+      # against it (provider_ca_files, D-062 point 2).
+      - ./traefik/certs/lab-ca.pem:/etc/oauth2-proxy/lab-ca.pem:ro
     command: ["--config=/etc/oauth2-proxy.cfg"]
     depends_on:
       keycloak:
@@ -320,6 +341,9 @@ services:
         # failing its OIDC discovery until a real identity provider is
         # configured (expected, see the deployment guides).
         required: false
+      # The lab issuer is reached through Traefik (TLS end, D-062 point 2).
+      traefik:
+        condition: service_started
     networks:
       - app-internal
     labels:

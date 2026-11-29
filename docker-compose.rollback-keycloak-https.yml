@@ -1,0 +1,59 @@
+# ---------------------------------------------------------------------------
+# Rollback of "lab Keycloak in HTTPS behind Traefik" (D-062 point 2): back to
+# the issuer http://keycloak.lab.local:8080/realms/lab, Traefik entry point
+# `keycloak` on BIND_ADDRESS:8080, oauth2-proxy reaching the Keycloak
+# container directly over HTTP.
+#   docker compose -f docker-compose.yml -f docker-compose.rollback-keycloak-https.yml up -d
+# Back to HTTPS:
+#   docker compose up -d
+# The extension must then be built with the matching issuer (git revert of the
+# extension's HTTPS commit). Changing the issuer invalidates every session and
+# token in progress, both ways.
+# Kept from the HTTPS change: the admin console allow-list (stricter than
+# before, KEYCLOAK_ADMIN_ALLOWED_IPS), now on the `keycloak` entry point.
+# Traefik's `command`, `ports` and networks are replaced as a whole
+# (`!override`): keep them in step with docker-compose.yml.
+# ---------------------------------------------------------------------------
+services:
+  traefik:
+    command: !override
+      - "--providers.docker=true"
+      - "--providers.docker.endpoint=tcp://docker-socket-proxy:2375"
+      - "--providers.docker.exposedbydefault=false"
+      - "--providers.file.directory=/etc/traefik/dynamic"
+      - "--providers.file.watch=true"
+      - "--entrypoints.websecure.address=:443"
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.keycloak.address=:8080"
+      - "--entrypoints.web.http.redirections.entrypoint.to=websecure"
+      - "--entrypoints.web.http.redirections.entrypoint.scheme=https"
+      - "--log.level=INFO"
+      - "--accesslog=true"
+      - "--global.checknewversion=false"
+      - "--global.sendanonymoususage=false"
+    ports: !override
+      - "${BIND_ADDRESS:-127.0.0.1}:443:443"
+      - "${BIND_ADDRESS:-127.0.0.1}:80:80"
+      - "${BIND_ADDRESS:-127.0.0.1}:8080:8080"
+    networks: !override
+      frontend: {}
+      app-internal:
+        ipv4_address: 10.89.18.10
+      docker-proxy: {}
+  keycloak:
+    environment:
+      - KC_HOSTNAME=http://keycloak.lab.local:8080
+    networks: !override
+      app-internal:
+        aliases:
+          - keycloak.lab.local
+    labels:
+      - "traefik.http.routers.keycloak.entrypoints=keycloak"
+      - "traefik.http.routers.keycloak.tls=false"
+      - "traefik.http.routers.keycloak-admin.entrypoints=keycloak"
+      - "traefik.http.routers.keycloak-admin.tls=false"
+  oauth2-proxy:
+    environment:
+      # Environment variables take priority over oauth2-proxy.cfg.
+      - OAUTH2_PROXY_OIDC_ISSUER_URL=http://keycloak.lab.local:8080/realms/lab
+      - OAUTH2_PROXY_EXTRA_JWT_ISSUERS=http://keycloak.lab.local:8080/realms/lab=${EXTENSION_OIDC_AUDIENCE:-}

@@ -61,7 +61,7 @@ cp env.en.example .env
 
 Edit `.env` — `APP_DOMAIN` and `OAUTH2_PROXY_CLIENT_ID` are the two values to change first; the others have safe defaults.
 
-`BIND_ADDRESS` is the only host address on which Traefik (80, 443) and Keycloak (8080) are published. It defaults to `127.0.0.1`: the application is then reachable from the VM only. For access from other workstations, set the VM's local network address (for example `BIND_ADDRESS=192.168.1.35`). Never set it to `0.0.0.0`: that would publish the ports on every interface, public IPv6 address included (EXT-56).
+`BIND_ADDRESS` is the only host address on which Traefik (80, 443) is published; the lab Keycloak goes through it, in HTTPS on 443 (D-062). It defaults to `127.0.0.1`: the application is then reachable from the VM only. For access from other workstations, set the VM's local network address (for example `BIND_ADDRESS=192.168.1.35`). Never set it to `0.0.0.0`: that would publish the ports on every interface, public IPv6 address included (EXT-56).
 
 Add `COMPOSE_PROFILES=lab` to `.env`: the lab Keycloak then starts with the stack and the usual `docker compose` commands work without any
 option. Without that line, add `--profile lab` to every `docker compose` command (otherwise Keycloak does not start and oauth2-proxy keeps
@@ -74,12 +74,19 @@ docker compose --profile lab up -d keycloak traefik
 docker compose logs -f keycloak
 ```
 
-Keycloak has no published port and no Internet access (internal `app-internal` network): Traefik relays port 8080 of `BIND_ADDRESS` to it,
-hence starting `traefik` along with it.
+**Prerequisite: the lab certificate (§6 bis, `traefik/generate-lab-cert.sh`)**, generated before this step: Keycloak is served in HTTPS
+by Traefik with a `keycloak.lab.local` certificate from the lab CA (D-062), and oauth2-proxy verifies it with `traefik/certs/lab-ca.pem`
+(without that file it does not start). TLS verification is never disabled.
 
-Wait for `Keycloak ... started in ...s. Listening on: http://0.0.0.0:8080` (or `docker compose ps` → `healthy`).
+Keycloak has no published port and no Internet access (internal `app-internal` network): Traefik serves it on port 443 of `BIND_ADDRESS`
+(name `keycloak.lab.local`), hence starting `traefik` along with it. Port 8080 is no longer published (EXT-54).
 
-Open `http://keycloak.lab.local:8080`, log in with `admin` / the password typed in step 3.
+Wait for `Keycloak ... started in ...s. Listening on: http://0.0.0.0:8080` (the container's internal port; or `docker compose ps` →
+`healthy`).
+
+Open `https://keycloak.lab.local/admin/`, log in with `admin` / the password typed in step 3. The admin console and the `master` realm only
+answer the addresses of `KEYCLOAK_ADMIN_ALLOWED_IPS` (`.env`, for example `192.168.1.0/24` for the local network); unset: `127.0.0.1/32`,
+hence refused (403) for every workstation. Agents do not need them: they sign in through `/realms/lab/`.
 
 ### 5.1 Create the realm
 
@@ -152,7 +159,7 @@ Without this step, Traefik serves its default certificate: regenerated at every 
 accept a warning after each restart, and **the browser extension cannot reach the server** (an extension request fails on an
 untrusted certificate; observed on 2026-10-07).
 
-1. On the VM, once (then every 397 days for the server certificate):
+1. On the VM, once (then every 397 days for the server certificates; **before step 5**: Keycloak depends on it):
    ```bash
    sudo chown "$USER" traefik/certs     # once, if the folder belongs to root
    traefik/generate-lab-cert.sh
@@ -236,7 +243,7 @@ model: [`docs/extension-oidc.en.md`](./docs/extension-oidc.en.md) (D-057). Prere
 2. In `.env`:
    ```bash
    ENABLE_EXTENSION_OIDC=true
-   EXTENSION_OIDC_ISSUER=http://keycloak.lab.local:8080/realms/lab
+   EXTENSION_OIDC_ISSUER=https://keycloak.lab.local/realms/lab
    EXTENSION_OIDC_AUDIENCE=obfusk8-api
    EXTENSION_REQUIRE_BEARER=false   # true: the cookie no longer opens the API (production)
    ```
@@ -253,7 +260,7 @@ Good to know:
 - An invalid, expired or other-application token gets **403** (plain text); with `EXTENSION_REQUIRE_BEARER=true`, a request without a
   token gets a **401** JSON `bearer_required`.
 - The identity of every flow is the `sub` (pseudonymised audit): [`docs/audit-identity.md`](./docs/audit-identity.md).
-- An HTTP issuer is accepted in the lab only; in production, an HTTPS issuer is mandatory (D-045 point 21).
+- The issuer is HTTPS everywhere, the lab included (D-062 point 2); the extension refuses an `http:` issuer in every build.
 
 ## Changing the domain later
 
@@ -275,7 +282,8 @@ If the project's folder name also changes, the `traefik.docker.network=obfusk8_a
 |---|---|---|
 | `Fatal glibc error: CPU does not support x86-64-v2` (Keycloak logs) | VM's CPU type too generic | Step 0 — `host` type in Proxmox |
 | Page hangs with no clear error when opening the Keycloak console | `keycloak.lab.local` missing from the client's `/etc/hosts`; Keycloak always redirects to that name (`KC_HOSTNAME`) | Step 2 — add both entries, not just one |
-| Keycloak console unreachable on port 8081 | The actual mapped port is 8080 | Use `http://keycloak.lab.local:8080` |
+| Keycloak console: `403 Forbidden` on `/admin/` | Workstation address outside `KEYCLOAK_ADMIN_ALLOWED_IPS` (default: nobody) | Add the workstation's address or network in `.env`, then `docker compose up -d keycloak` |
+| oauth2-proxy does not start: `unable to load provider CA file(s)` or `x509: certificate signed by unknown authority` | `traefik/certs/lab-ca.pem` missing or from another CA | `traefik/generate-lab-cert.sh` (§6 bis), then `docker compose up -d --force-recreate oauth2-proxy` |
 | `PermissionError: ... '/data/audit/audit.log'` (app logs) | Host folder created by Docker as root before the application user (UID 1000) can write to it | Fixed automatically by the `fix-app-dirs-perms` service — if it still happens, check `docker compose ps fix-app-dirs-perms` (should show `Exited (0)`) |
 | `./generate-secrets.sh: ... Permission denied` writing to `secrets/` or `traefik/dynamic/` | The script was run after a failed `docker compose up` attempt; the folder is owned by `root` | `sudo chown -R $(whoami):$(whoami) ./secrets ./traefik/dynamic` then rerun with `--force` |
 | `cookie_secret must be 16, 24, or 32 bytes... but is 51 bytes` (oauth2-proxy, on a loop, **persists even after regenerating and verifying the file is 32 bytes**) | An `OAUTH2_PROXY_COOKIE_SECRET` line is sitting in `.env` and takes priority over the Docker secret — never add `OAUTH2_PROXY_CLIENT_SECRET`/`OAUTH2_PROXY_COOKIE_SECRET` to `.env`, even temporarily; 51 is the length of the placeholder text, not a real secret | Remove any `OAUTH2_PROXY_*_SECRET` line from `.env`; `docker compose up -d --force-recreate oauth2-proxy` |
@@ -290,7 +298,6 @@ If the project's folder name also changes, the `traefik.docker.network=obfusk8_a
 | `failed to create network obfusk8_app-internal ... networks have overlapping IPv4` at startup | The `app-internal` network has a fixed subnet (`10.89.18.0/24`, phase 2 bis) so that Traefik gets `10.89.18.10`, the only source oauth2-proxy trusts (`trusted_proxy_ips`). An existing network of the host already uses that range | Pick a free range outside Docker's default pools (172.17.0.0/12, 192.168.0.0/16) and set it in **three** places: `networks.app-internal.ipam` and Traefik's `ipv4_address` in `docker-compose.yml`, `trusted_proxy_ips` in `oauth2-proxy/oauth2-proxy.cfg` |
 | `[AuthFailure] Invalid authentication via OAuth2: unauthorized` (oauth2-proxy logs), **despite the user being a group member and the mapper existing** | The *Group Membership* mapper's *Token Claim Name* field was left empty — the greyed-out text shown ("groups") is a placeholder example, not an actually-typed value; the `groups` claim then never appears in the token, with no error to point at it | Decode the token to check (`curl` to `/realms/lab/protocol/openid-connect/token` with `grant_type=password`, then base64-decode the `id_token` payload); if `groups` is missing, reopen every *Group Membership* mapper (dedicated scope AND the `groups` Client Scope) and explicitly retype `groups` in *Token Claim Name* |
 | `500 Internal Server Error` / `email in id_token isn't verified` after an otherwise successful Keycloak login | *Email verified* unchecked on the user | Step 5.6 — check *Email verified* on the user's profile |
-| `Bind for 192.168.1.35:8080 failed: port is already allocated` when recreating the stack after the `lab` profile update | The former Keycloak container published port 8080 itself, now relayed by Traefik | `docker compose stop keycloak`, then `docker compose --profile lab up -d` |
 | oauth2-proxy keeps restarting, `Performing OIDC Discovery...` then a connection error | Stack started without the `lab` profile and without a real identity provider | Lab: `COMPOSE_PROFILES=lab` in `.env` (or `--profile lab`). Real deployment: see [Real deployment](#real-deployment-the-establishments-identity-provider) |
 | Page unreachable at `http://anonymiseur.lab.local` | Traefik only serves over HTTPS | Use `https://` |
 | `git clone`/`docker pull` asks for login even though the repo/package is supposed to be public | The visibility change wasn't confirmed all the way through on GitHub's side | Recheck `Settings → Danger Zone` (repo) or `Package settings` (package), redo the confirmation all the way to the end |
@@ -300,10 +307,10 @@ If the project's folder name also changes, the `traefik.docker.network=obfusk8_a
 A pilot or production does **not** use the lab Keycloak (D-046) and reuses **no** lab secret: new install, fresh secrets
 (`./generate-secrets.sh` on the new machine, D-049).
 
-1. **No `lab` profile**: do not put `COMPOSE_PROFILES=lab` in `.env` and do not use `--profile lab`. Keycloak does not start; Traefik's port
-   8080 then answers 404.
+1. **No `lab` profile**: do not put `COMPOSE_PROFILES=lab` in `.env` and do not use `--profile lab`. Keycloak does not start; the name
+   `keycloak.lab.local` then answers 404.
 2. **oauth2-proxy** (`oauth2-proxy/oauth2-proxy.cfg`): the establishment provider's `provider` and `oidc_issuer_url`, `client_id` in `.env`
-   (`OAUTH2_PROXY_CLIENT_ID`), the client secret in `secrets/oauth2_client_secret.txt`, `allowed_groups` set to the real group name. Keep
+   (`OAUTH2_PROXY_CLIENT_ID`), the client secret in `secrets/oauth2_client_secret.txt`, `allowed_groups` set to the real group name; remove `provider_ca_files` (lab CA), or point it at the establishment's CA. Keep
    `code_challenge_method = "S256"`: the client must require PKCE S256 on the provider's side (EXT-49). Accounts must carry a verified e-mail
    address (EXT-43).
 3. **Outbound access dedicated and limited to that provider**: oauth2-proxy is on the internal `app-internal` network, with no Internet

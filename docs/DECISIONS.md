@@ -988,3 +988,25 @@ Consignée aussi dans l'extension (D-019). Branches de la phase : `feat/option2-
 
 Ensuite : compte rendu complémentaire, diff proposé des deux `CLAUDE.md` si nécessaire (relu par l'humain avant application),
 procédure de test manuel (§7 du compte rendu serveur) mise à jour.
+
+## D-063 — Mise en œuvre du point 2 de D-062 (Keycloak en HTTPS) — décisions de la session du 2026-11-29 (à valider par l'humain)
+
+1. **Port 443 plutôt que 8080 en TLS.** Keycloak est servi par le point d'entrée `websecure` (443), sur le nom `keycloak.lab.local`, avec
+   son propre certificat choisi par SNI (`traefik/dynamic/lab-tls.yml`). Le point d'entrée `keycloak` (8080) et sa publication sont
+   retirés : plus rien n'en dépendait (oauth2-proxy passe par Traefik, `keycloak/lab/apply-clients.sh` joint Keycloak dans son conteneur).
+   Émetteur : `https://keycloak.lab.local/realms/lab`. Écarté : TLS sur 8080 (un port de plus pour le même service, EXT-54 non fermé).
+2. **oauth2-proxy joint Keycloak par Traefik.** L'alias réseau `keycloak.lab.local` passe du conteneur Keycloak à Traefik sur
+   `app-internal` ; oauth2-proxy vérifie le certificat avec la seule autorité du laboratoire (`provider_ca_files`,
+   `traefik/certs/lab-ca.pem`, copie publique écrite par `generate-lab-cert.sh`) ; aucune option de désactivation de TLS. Écarté : monter
+   l'autorité dans le magasin système de l'image (image tierce non modifiée) ; HTTP direct vers le conteneur (l'émetteur doit être le même
+   que celui des navigateurs, réclamation `iss`).
+3. **Console d'administration** : routeur `keycloak-admin` (priorité 100) sur `/admin` et `/realms/master`, middleware `ipAllowList`
+   `KEYCLOAK_ADMIN_ALLOWED_IPS`, **fermé par défaut** (`127.0.0.1/32` : personne à travers Traefik) ; laboratoire : `192.168.1.0/24`
+   (réseau local, suggestion de l'humain). Justification : recommandation de keycloak.org (*reverse proxy, exposed paths*) ; les agents
+   n'utilisent que `/realms/lab/`. Traefik voit l'adresse réelle du client (observé : `192.168.1.35` pour la VM, `192.168.1.12` pour le poste
+   de l'humain le 2026-10-13). Le royaume `master` est inclus car c'est là que l'administrateur se connecte.
+4. **Keycloak 26.8.2** (prévu avec ce point, D-062 point 0) sur le même volume (versions correctives), après sauvegarde ; migration
+   automatique observée sans erreur.
+5. **Retour arrière** : `docker-compose.rollback-keycloak-https.yml` (HTTP sur 8080, alias rendu au conteneur, émetteur HTTP par variables
+   d'oauth2-proxy) ; garde la restriction de la console (plus stricte qu'avant). L'extension doit alors être reconstruite avec l'émetteur
+   HTTP (`git revert` du commit de l'extension).

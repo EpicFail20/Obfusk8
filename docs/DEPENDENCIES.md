@@ -313,3 +313,14 @@ Traefik comprise : 20 × 200 puis 20 × 429) ; flux documents PDF, DOCX, CSV, im
 Contrôles : comptes 1 à 3 connectés, `/health` 200 ; `e2e_extension_oidc.py tokens` (vrais jetons du Keycloak du laboratoire) : 0 échec,
 dont les 12 refus d'oauth2-proxy (autre audience, ID token, signature ou charge utile altérée, autre émetteur, chaîne non JWT) et le
 renouvellement silencieux ; `check_tokens_not_logged.py` : 14 fragments cherchés dans 8 sources, 0 trouvé.
+
+## Point 2 — Keycloak du laboratoire en HTTPS derrière Traefik (2026-11-29, D-062 point 2)
+
+**Aucune nouvelle dépendance.** La confiance d'oauth2-proxy dans l'autorité du laboratoire utilise son option existante
+`provider_ca_files` (v7.15.6 : `pkg/apis/options/legacy_options.go`, appliquée au transport HTTP commun dans
+`pkg/validation/options.go`, donc aussi aux émetteurs supplémentaires de l'extension) ; la restriction de la console utilise le middleware
+`ipAllowList` de Traefik 3.7 ; les certificats sont émis par `openssl` de l'hôte (`traefik/generate-lab-cert.sh`, déjà utilisé).
+
+| Image | Avant | Retenue | Condensat (index) | Dernière stable observée | trivy (HIGH/CRITICAL) | Licence | Remarque |
+|---|---|---|---|---|---|---|---|
+| `keycloak` (laboratoire) | 26.8.0 (`b0f60d48…`) | **26.8.2** | `sha256:7e66a96e…` | 26.8.2 (2026-11-05) | 4 HIGH sans correctif (système) ; 1 HIGH corrigeable en amont : Guava 33.6.0 intégré (CVE-2026-102554, corrigé en 33.7.2), à suivre dans une prochaine version de Keycloak (avant : 2 CRITICAL et 11 HIGH corrigeables du système en plus) | Apache-2.0 | Correctifs de sécurité de 26.8.1 et 26.8.2 (notes de version lues : aucune action de migration requise). Même volume `keycloak-data-v26-8` (versions correctives) : sauvegarde `~/obfusk8-backups/keycloak-data-v26-8-avant-26.8.2-20261129.tar` (hors dépôt) ; démarrage observé : « migrated realm master to 26.8.2 », « migrated realm lab to 26.8.2 », comptes 1 à 3 connectés |

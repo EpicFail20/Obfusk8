@@ -90,7 +90,7 @@ The script (re)creates exactly, in the `lab` realm, the clients described by the
   refused. Accepted by nothing.
 
 oauth2-proxy's client (`anonymiseur-app`) is never modified. The admin password is read inside the container, never printed.
-Lab `.env`: `ENABLE_EXTENSION_OIDC=true`, `EXTENSION_OIDC_ISSUER=http://keycloak.lab.local:8080/realms/lab`,
+Lab `.env`: `ENABLE_EXTENSION_OIDC=true`, `EXTENSION_OIDC_ISSUER=https://keycloak.lab.local/realms/lab` (HTTPS through Traefik since D-062),
 `EXTENSION_OIDC_AUDIENCE=obfusk8-api`, `EXTENSION_REQUIRE_BEARER=false` (the extension in `session` mode remains usable).
 
 ### Entra ID (to configure at the establishment, not done; to validate with the IT department, D-058)

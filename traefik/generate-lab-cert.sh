@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # LAB ONLY (D-054 point 2): a certificate authority restricted to *.lab.local
-# and a server certificate for APP_DOMAIN, served by Traefik instead of its
-# default certificate. Traefik's default certificate (CN=TRAEFIK DEFAULT
+# and server certificates for APP_DOMAIN and keycloak.lab.local (D-062 point 2),
+# served by Traefik instead of its default certificate. Traefik's default certificate (CN=TRAEFIK DEFAULT
 # CERT) is regenerated at every start and does not name the service: no
 # workstation can trust it, and the browser extension can only reach a
 # server whose certificate the browser trusts (observed on 2026-10-07).
@@ -63,27 +63,40 @@ EOF
   echo "lab CA created: $ca_dir/ca.crt (private key $ca_dir/ca.key, never leaves this directory)"
 fi
 
-openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$work/server.key"
-cat > "$work/server.cnf" <<EOF
+# One server certificate per name: APP_DOMAIN (the application) and
+# keycloak.lab.local (the lab Keycloak behind Traefik in HTTPS, D-062 point 2),
+# picked by Traefik from the SNI (traefik/dynamic/lab-tls.yml).
+issue() {
+  local name="$1" out="$2"
+  openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$work/$out.key"
+  cat > "$work/$out.cnf" <<EOF
 [req]
 distinguished_name = dn
 prompt = no
 [dn]
-CN = ${domain}
+CN = ${name}
 [server]
 basicConstraints = critical, CA:false
 keyUsage = critical, digitalSignature
 extendedKeyUsage = serverAuth
-subjectAltName = DNS:${domain}
+subjectAltName = DNS:${name}
 authorityKeyIdentifier = keyid
 subjectKeyIdentifier = hash
 EOF
-openssl req -new -key "$work/server.key" -config "$work/server.cnf" -out "$work/server.csr"
-openssl x509 -req -in "$work/server.csr" -CA "$ca_dir/ca.crt" -CAkey "$ca_dir/ca.key" -CAcreateserial \
-  -days "$leaf_days" -sha256 -extfile "$work/server.cnf" -extensions server -out "$work/server.crt"
-openssl verify -CAfile "$ca_dir/ca.crt" "$work/server.crt" >/dev/null
+  openssl req -new -key "$work/$out.key" -config "$work/$out.cnf" -out "$work/$out.csr"
+  openssl x509 -req -in "$work/$out.csr" -CA "$ca_dir/ca.crt" -CAkey "$ca_dir/ca.key" -CAcreateserial \
+    -days "$leaf_days" -sha256 -extfile "$work/$out.cnf" -extensions server -out "$work/$out.crt"
+  openssl verify -CAfile "$ca_dir/ca.crt" "$work/$out.crt" >/dev/null
+  install -m 644 "$work/$out.key" "$certs/$out.key"
+  install -m 644 "$work/$out.crt" "$certs/$out.pem"
+  echo "server certificate for ${name}: $certs/$out.pem (valid ${leaf_days} days)"
+  openssl x509 -in "$certs/$out.pem" -noout -subject -enddate -fingerprint -sha256
+}
 
-install -m 644 "$work/server.key" "$certs/lab-server.key"
-install -m 644 "$work/server.crt" "$certs/lab-server.pem"
-echo "server certificate for ${domain}: $certs/lab-server.pem (valid ${leaf_days} days)"
-openssl x509 -in "$certs/lab-server.pem" -noout -subject -enddate -fingerprint -sha256
+issue "$domain" lab-server
+issue keycloak.lab.local lab-keycloak
+# The CA certificate (public, never its key) for oauth2-proxy, which reaches
+# Keycloak in HTTPS through Traefik and must verify it (provider_ca_files in
+# oauth2-proxy/oauth2-proxy.cfg; TLS verification is never disabled).
+install -m 644 "$ca_dir/ca.crt" "$certs/lab-ca.pem"
+echo "lab CA certificate for oauth2-proxy: $certs/lab-ca.pem"

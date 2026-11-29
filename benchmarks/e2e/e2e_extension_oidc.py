@@ -74,7 +74,8 @@ from obfusk8_client import (
     read_accounts,
 )
 
-ISSUER = os.environ.get("E2E_OIDC_ISSUER", "http://keycloak.lab.local:8080/realms/lab")
+# HTTPS through Traefik since D-062 point 2 (lab CA: REQUESTS_CA_BUNDLE).
+ISSUER = os.environ.get("E2E_OIDC_ISSUER", "https://keycloak.lab.local/realms/lab")
 CLIENT_ID = "obfusk8-extension"
 OTHER_CLIENT_ID = "obfusk8-test-autre-application"
 EXTENSION_ID = EXTENSION_ORIGIN.removeprefix("chrome-extension://")
