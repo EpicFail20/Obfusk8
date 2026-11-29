@@ -303,3 +303,13 @@ diffèrent).
 
 Contrôles : comptes 1 à 3 connectés, `/health` 200, `Seccomp: 2`, ports sur `BIND_ADDRESS` ; `e2e_text_api.py` 34/34 (limitation de débit
 Traefik comprise : 20 × 200 puis 20 × 429) ; flux documents PDF, DOCX, CSV, image (`exposed=0`).
+
+### Lot (c) — oauth2-proxy
+
+| Image | Avant | Retenue | Condensat (index) | Dernière stable observée | trivy (HIGH/CRITICAL) | Licence | Remarque |
+|---|---|---|---|---|---|---|---|
+| `oauth2-proxy` | v7.15.5 (`8498b0d0…`) | **v7.15.6** | `sha256:c3415e86…` | v7.15.6 (2026-11-05) | 0 (avant : 7 HIGH corrigeables, 1 sans correctif, dépendances Go) | MIT | 18 CVE corrigées ; section « Breaking Changes » des notes de version vide. Correctifs qui touchent notre usage : 403 au lieu de 500 pour un ID token d'audience invalide au retour de connexion (#3583), `--oidc-groups-claim` respecté pour les jetons d'`--extra-jwt-issuers` (#3540, sans effet : aucun groupe exigé par cette voie) |
+
+Contrôles : comptes 1 à 3 connectés, `/health` 200 ; `e2e_extension_oidc.py tokens` (vrais jetons du Keycloak du laboratoire) : 0 échec,
+dont les 12 refus d'oauth2-proxy (autre audience, ID token, signature ou charge utile altérée, autre émetteur, chaîne non JWT) et le
+renouvellement silencieux ; `check_tokens_not_logged.py` : 14 fragments cherchés dans 8 sources, 0 trouvé.

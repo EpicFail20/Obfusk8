@@ -252,9 +252,9 @@ services:
   # OIDC authentication in front of the app (Keycloak in lab, Entra ID in prod)
   # -------------------------------------------------------------------------
   oauth2-proxy:
-    # Pinned by digest (EXT-01): v7.15.5, latest release, checked on the official registry on 2026-10-05 (docs/DEPENDENCIES.md); fixes
-    # GHSA-63jm-59jj-478j and GHSA-wr5q-7wxw-x568 (authentication bypasses).
-    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.5@sha256:8498b0d0ef0a7b29686414000a08aee467f02d0299c9ed1e006a8f33fc017916
+    # Pinned by digest (EXT-01): v7.15.6, latest release, checked on the official registry on 2026-11-29 (docs/DEPENDENCIES.md);
+    # fixes 18 CVEs of 7.15.5 (D-062). 7.15.5 already fixed GHSA-63jm-59jj-478j and GHSA-wr5q-7wxw-x568 (authentication bypasses).
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
     restart: unless-stopped
     logging:
       driver: json-file
