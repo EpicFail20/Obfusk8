@@ -952,3 +952,39 @@ secours).
   `/api/v1/` ; l'interface web de secours reste sur le cookie.
 - Ne rien ajouter dans la phase en cours qui lie le flux documents au courriel ou au cookie : l'identité est le `sub` (D-057 point 9),
   ce qui permet de reprendre tels quels quotas, propriété et audit au lot (a).
+
+## D-062 — Décisions sur le test manuel du 2026-10-13 et reprise après cinq semaines — décision humaine du 2026-11-29
+
+Consignée aussi dans l'extension (D-019). Branches de la phase : `feat/option2-serveur` et `feat/option2` (extension), rien n'est poussé.
+
+0. **Reprise** : état vérifié le 2026-11-29 (branches, arbres propres, `app/run-tests.sh` 635 réussis, extension `check` 139/139 et
+   `browser` 55/55, pile démarrée, ports sur `BIND_ADDRESS` seulement). La veille des dépendances depuis le 2026-10-13 a relevé des
+   vulnérabilités HIGH et CRITICAL corrigeables sur des composants en service : **arrêt**, puis **lot de sécurité des dépendances
+   validé** par l'humain, avant le point 1 et dans cet ordre :
+   - (a) **Pillow 13.0.0** (`app` : 5 CRITICAL et 24 HIGH sur 12.3.0, aucun correctif en 12.x) et **certifi** (`app` et analyseur :
+     GHSA-6q48-6c7w-9gw2, CRITICAL) ; reconstruction des images, trace seccomp complète, suite et bancs ;
+   - (b) **Traefik 3.7.20** (HIGH, dont GHSA-cp28-5662-543f et GHSA-fh26-gfpp-7xxx) ;
+   - (c) **oauth2-proxy 7.15.6**, après lecture de ses changements incompatibles.
+   Accord donné pour modifier `docker-compose.yml` pour (b) et (c). Keycloak 26.8.2 est traité avec le point 2 ; image Python 3.14.10,
+   filelock, setuptools, docker-socket-proxy et la maintenance ordinaire suivent la cadence habituelle (D-044).
+1. **Renouvellement du jeton de l'extension : option 1 validée** (extension EXT-E-15, D-019 point 1). Aucun changement serveur prévu.
+2. **Keycloak en HTTPS derrière Traefik : option 2 validée, lot séparé, après le point 1**, commits distincts. Accord donné pour
+   modifier `docker-compose.yml`, la configuration Traefik et `oauth2-proxy.cfg`.
+   - Point d'entrée Keycloak en TLS par Traefik, certificat `keycloak.lab.local` émis par l'autorité du laboratoire
+     (`traefik/generate-lab-cert.sh`) ; `KC_HOSTNAME` en `https` ; oauth2-proxy : `oidc_issuer_url` en `https`, confiance dans
+     l'autorité du laboratoire par montage du certificat. **Interdit partout** : `ssl_insecure_skip_verify` ou toute désactivation de la
+     vérification TLS.
+   - Publication directe du port 8080 supprimée si plus rien n'en dépend (ferme EXT-54) ; sinon, explication et arrêt.
+   - Console d'administration (`/admin`) : restriction proposée, justifiée, appliquée et testée (refus hors de la liste).
+   - `EXTENSION_OIDC_ISSUER` en `https` ; extension : émetteur `https`, CSP, retrait de l'exception `http:` (D-019 point 2).
+   - Bancs et documentation FR/EN à jour ; retour arrière `docker-compose.rollback-keycloak-https.yml`, testé dans les deux sens avant
+     d'appliquer.
+   - Vérifications : 19 cas d'audience rejoués, `e2e-lab` complet, plus d'avertissement « Non-secure context », `ss -tlnp`, aucun
+     courriel ni contenu utilisateur dans les journaux. Sessions et jetons en cours invalidés (émetteur changé) : prévu dans la
+     procédure de test manuel.
+3. **Tests faits par l'humain** (rien à coder) : repli sur l'inactivité sous Linux (`oidc-idle1`) et test témoin de détection.
+4. **Pour la suite (ne pas commencer)** : après la clôture de l'option 2, EXT-46 (noms en minuscules), puis « Documents dans
+   l'extension » (D-061).
+
+Ensuite : compte rendu complémentaire, diff proposé des deux `CLAUDE.md` si nécessaire (relu par l'humain avant application),
+procédure de test manuel (§7 du compte rendu serveur) mise à jour.
