@@ -1,0 +1,31 @@
+# ---------------------------------------------------------------------------
+# Rollback of the dependency security batch of 2026-11-29 (D-062 point 0:
+# Pillow 13.0.0 and certifi in app and the analyzer, Traefik 3.7.20,
+# oauth2-proxy 7.15.6). Runs the stack on the images that were in service
+# before the batch, kept under local tags (never pushed, never pulled):
+#   docker compose -f docker-compose.yml -f docker-compose.rollback-secu1.yml up -d
+# Back to the current images:
+#   docker compose up -d
+#
+# Image IDs at tagging time (2026-11-29; containerd image store: index digest):
+# app 0db31b01..., analyzer 4c13883d..., traefik 24841fe2...,
+# oauth2-proxy 8498b0d0.... Keycloak, docker-socket-proxy and busybox are not
+# touched by this batch and keep their pinned images.
+# Configuration stays the current one; a full configuration rollback is
+# `git revert` of the batch commits, outside this file.
+# `pull_policy: never`: these local tags must never be resolved on a registry
+# (a namespace such as obfusk8-local/ could be registered by anyone).
+# ---------------------------------------------------------------------------
+services:
+  app:
+    image: obfusk8-local:avant-secu1-app
+    pull_policy: never
+  presidio-analyzer:
+    image: obfusk8-local:avant-secu1-presidio-analyzer
+    pull_policy: never
+  traefik:
+    image: obfusk8-local:avant-secu1-traefik
+    pull_policy: never
+  oauth2-proxy:
+    image: obfusk8-local:avant-secu1-oauth2-proxy
+    pull_policy: never
