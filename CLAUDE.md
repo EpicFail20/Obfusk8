@@ -24,7 +24,8 @@ personnalisés, **révision humaine obligatoire**, fonctionnement **100 % hors l
 
 ## 1. Particularités de ce dépôt
 
-Constatées dans le dépôt le 2 octobre 2026, complétées le 4 octobre 2026 (enseignements de la phase 1), le 5 octobre 2026 (phases 2 et 2 bis) le 7 octobre 2026 (phases « disponibilité », « Python » et 3) et le 12 octobre 2026 (phase « option 2 »). **Revérifie-les en début de session** : si une ligne ci-dessous n'est plus vraie, signale-le et propose la mise à jour de ce fichier.
+Constatées dans le dépôt le 2 octobre 2026, complétées le 4 octobre 2026 (enseignements de la phase 1), le 5 octobre 2026 (phases 2 et 2 bis) le 7 octobre 2026 (phases « disponibilité », « Python » et 3) le 12 octobre 2026 (phase « option 2 ») et le 29 novembre 2026 (lot de sécurité,
+Keycloak en HTTPS). **Revérifie-les en début de session** : si une ligne ci-dessous n'est plus vraie, signale-le et propose la mise à jour de ce fichier.
 
 **Chaîne de requête** : Traefik → `oauth2-proxy` (forward auth, en-têtes `X-Auth-Request-User` / `X-Auth-Request-Email`) → `app`
 (FastAPI, port 8000) → `presidio-analyzer` (image construite depuis `presidio/analyzer-build`), appelé en HTTP sur le réseau interne `backend`.
@@ -100,8 +101,8 @@ référence d'audit). Garde ce style : une valeur ou un choix non évident est j
 
 **Volumes sur chemins absolus de l'hôte** : `/var/lib/anonymiseur/workdir` (fichiers de travail) et `/var/log/anonymiseur-audit` (journaux d'audit :
 `audit.log` pour les documents, `audit-extension.log` pour l'API texte, rotation indépendante, D-007).
-Le nom du projet Compose est supposé être `obfusk8` (label `traefik.docker.network=obfusk8_app-internal`) et les ports 80, 443 et 8080 sont fixes,
-tous publiés par Traefik sur la seule adresse `BIND_ADDRESS` de `.env` (D-047), jamais sur `0.0.0.0` ni `[::]`.
+Le nom du projet Compose est supposé être `obfusk8` (label `traefik.docker.network=obfusk8_app-internal`) et les ports 80 et 443 sont fixes,
+publiés par Traefik sur la seule adresse `BIND_ADDRESS` de `.env` (D-047), jamais sur `0.0.0.0` ni `[::]` ; plus de 8080 (D-062).
 **Ne lance jamais une seconde pile sur le même hôte** : elle partagerait le journal d'audit et les fichiers de travail, et casserait le routage.
 
 **Images et versions** (phase 2 bis, D-040) : toutes les images tierces sont épinglées par condensat dans `docker-compose.yml` ; les images
@@ -116,19 +117,23 @@ serveur REST copié dans `presidio/analyzer-build/server/` (recopié et comparé
 EXT-60, vérifié par `check_lock.py`, que `pip check` ne couvre pas pour les extras).
 Paquets Python de `app` : `app/requirements.lock` (empreintes) ; `pip` est retiré des images. Versions de l'analyseur (Python compris) déclarées dans
 `presidio/analyzer-build/versions.json` (vérifiées à sa construction) et copiées dans `app/analyzer_versions.json` (empreinte `detection_config`) :
-les deux copies doivent rester identiques. Retour arrière : `docker-compose.rollback-py314.yml` (et `-2ter`, `-2bis`).
+les deux copies doivent rester identiques. Retour arrière : `docker-compose.rollback-secu1.yml`, `-keycloak-https`, `-py314` (et `-2ter`,
+`-2bis`).
 
 **Adresse fixe de Traefik** : `10.89.18.10` sur `app-internal` (`10.89.18.0/24`, hors des pools par défaut de Docker), seule source de confiance
 d'oauth2-proxy (`trusted_proxy_ips`) et de Keycloak (`KC_PROXY_TRUSTED_ADDRESSES`) pour les en-têtes de transfert. À changer aux quatre endroits ensemble. PKCE S256 exigé entre
-oauth2-proxy (`code_challenge_method`) et le client Keycloak (*PKCE method*) : l'un sans l'autre bloque toute connexion (EXT-49). Keycloak 26.8 sur le volume
+oauth2-proxy (`code_challenge_method`) et le client Keycloak (*PKCE method*) : l'un sans l'autre bloque toute connexion (EXT-49). Keycloak 26.8 (26.8.2) sur le volume
 `keycloak-data-v26-8` (la base H2 de développement ne se migre pas d'une version à l'autre : export puis import du royaume).
+(Versions correctives : même volume, migration automatique observée de 26.8.0 à 26.8.2 ; sauvegarde du volume avant.)
 **Certificat du laboratoire** : autorité restreinte à `.lab.local` (`traefik/generate-lab-cert.sh`, clé privée dans `~/.obfusk8-lab-ca`,
-jamais dans le dépôt), certificat servi par `traefik/dynamic/lab-tls.yml`. Bancs : `REQUESTS_CA_BUNDLE=~/.obfusk8-lab-ca/ca.crt`
+jamais dans le dépôt), certificats `APP_DOMAIN` et `keycloak.lab.local` (choisi par SNI) servis par `traefik/dynamic/lab-tls.yml` ; copie publique de l'autorité
+`traefik/certs/lab-ca.pem`, seule confiance d'oauth2-proxy envers Keycloak (`provider_ca_files`). Jamais de désactivation de TLS. Bancs : `REQUESTS_CA_BUNDLE=~/.obfusk8-lab-ca/ca.crt`
 plutôt que `BENCH_INSECURE_TLS`. Le compte de test n° 4 ne se connecte pas (EXT-63).
 
 **Keycloak = laboratoire uniquement** (D-046) : profil Compose `lab` (`COMPOSE_PROFILES=lab` dans le `.env` du laboratoire, sinon
-`docker compose --profile lab …`), mode développement, réseau `app-internal` seul (aucun accès sortant), joint par Traefik (point d'entrée
-`keycloak`, `BIND_ADDRESS:8080`). Sans le profil, oauth2-proxy redémarre en boucle : c'est attendu. Le pilote et la production utilisent le
+`docker compose --profile lab …`), mode développement, réseau `app-internal` seul (aucun accès sortant), servi en HTTPS par Traefik sur 443
+(`https://keycloak.lab.local`, émetteur `https://keycloak.lab.local/realms/lab`, D-062 point 2) ; l'alias `keycloak.lab.local` est porté
+par Traefik sur `app-internal` (oauth2-proxy passe par lui). `/admin` et `/realms/master` : `KEYCLOAK_ADMIN_ALLOWED_IPS` (fermé par défaut). Sans le profil, oauth2-proxy redémarre en boucle : c'est attendu. Le pilote et la production utilisent le
 fournisseur d'identité de l'établissement, avec des secrets neufs (D-045 §C point 16).
 Clients de l'extension : `keycloak/lab/apply-clients.sh` (fichiers versionnés), jamais à la main ; ne touche pas `anonymiseur-app`.
 Bancs : `benchmarks/e2e/e2e_extension_oidc.py` (vrais jetons), `check_tokens_not_logged.py`.
