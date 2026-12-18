@@ -1,7 +1,8 @@
 # Python base, digest-pinned (EXT-01), defined in ONE place for app and the
 # analyzer: the x-python-base anchor of docker-compose.build.yml (Python
-# phase, D-043 point 5, D-052), python:3.14.8-slim since 2026-10-07 (3.15 is a
-# release candidate and excluded by Presidio and the spaCy stack, <3.15). This
+# phase, D-043 point 5, D-052), Python 3.14 since 2026-10-07, 3.14.11 since
+# 2026-12-18 (D-065) (3.15 is a release candidate and excluded by Presidio and
+# the spaCy stack, <3.15). This
 # supersedes the choice of 3.12 in D-040 point 2; the seccomp profile was
 # revalidated on 3.14 (seccomp/README.md). No default: building without
 # --build-arg PYTHON_BASE fails rather than picking an unpinned image.

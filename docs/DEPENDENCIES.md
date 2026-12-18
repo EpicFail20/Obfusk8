@@ -371,3 +371,24 @@ Contrôles : comptes 1 à 3 connectés (compte 4 refusé, EXT-63), `Seccomp: 2` 
 comprise) ; `e2e_extension_oidc.py tokens` 0 échec ; flux documents 8 cas (PDF, DOCX, CSV, image, sans thème et `medical`), `exposed=0`,
 fichiers finaux téléchargés ; `check_no_content_in_logs.py` 0/633 ; `check_tokens_not_logged.py` 0/14 ; extension `e2e-lab` 3/3 ;
 ports 80 et 443 sur `BIND_ADDRESS` seulement.
+
+### Lot 2 — bases Debian de `app` et de l'analyseur, Python 3.14.11
+
+| Image | Avant | Retenue | Condensat (index) | Dernière stable observée | trivy (HIGH/CRITICAL) | Licence | Remarque |
+|---|---|---|---|---|---|---|---|
+| `python` (base de `app` et de l'analyseur, `x-python-base`) | 3.14.8-slim (`f85c5697…`) | **3.14.11-slim** (Debian 13) | `sha256:03d49e06…` | 3.14.11 (2026-12-08) | voir les deux images construites | PSF-2.0 | Le prompt de phase autorise un correctif de sécurité de Python lui-même, signalé : 3.14.9 à 3.14.11 corrigent des CVE de Python (libexpat 2.11.0, `tarfile`, `ssl`, `socket.getaddrinfo`, `http.cookies`, croissance mémoire des connexions TLS d'`asyncio`…). Mêmes roues `cp314` : les trois verrous et les deux verrous de construction s'installent inchangés (`pip --require-hashes` dans la nouvelle base) |
+| `app` (construite, sans cache) | 0.2.0-dev (`0bc3e379…`) | 0.2.0-dev | — | — | **0 corrigeable** ; 82 HIGH + 1 CRITICAL sans correctif Debian (`affected` 82, `fix_deferred` 1) (avant : 10 HIGH corrigeables, glibc, OpenSSL, shadow) | — | `apt-get upgrade` à la construction ; Python 3.14.11, expat 2.11.0, OpenSSL 3.5.10 ; pip-audit : aucune vulnérabilité |
+| analyseur (construit, sans cache) | 0.2.0-dev (`413ebf60…`) | 0.2.0-dev | — | — | 0 HIGH Debian corrigeable ; 49 HIGH sans correctif Debian (avant : 10 HIGH Debian corrigeables) ; reste `filelock` (lot 3) | — | Paquets Python identiques à l'image précédente (liste `importlib.metadata`, `diff` vide) |
+
+`versions.json` et `app/analyzer_versions.json` : `python` 3.14.11 (identiques, `cmp`) ; empreinte `detection_config` `0bb75f52…` →
+`bccc2fef…`, reconnaisseurs inchangés (`51fa36be…`). Seccomp : trace complète sous `app-audit.json`, **un appel nouveau, `sysinfo` (99),
+non ajouté** (mimalloc 2.5.2 de CPython 3.14.10, `seccomp/README.md`). Outils de développement réinstallés pour 3.14.11 dans
+`~/.cache/obfusk8-devtools` (ancien répertoire : `~/.cache/obfusk8-devtools.avant-maint`).
+
+Contrôles (observé) : `app/run-tests.sh` 817 sous `app-enforce.json` ; bancs de la pile **identiques** à la référence : qualité
+`quality-20261218T141214` (résultats identiques octet pour octet à `quality-20261218T122835`, 0,983 sous chaque thème), secrets
+`secrets-20261218T135357` (21/21, 0 faux), latence `latency-20261218T141805` (p95 2 000 caractères 78,7 ms contre 76,6 ; 20 000
+caractères 1 027,4 ms, identique) ; banc dédié EXT-46 en processus identique (515/552, pièges 17/111, principal par thème, complémentaire,
+secrets) ; zones du flux documents `doc-zones-20261218T143309` contre `doc-zones-20261218T131423` : 0 perdue, 0 étendue, 0 ajoutée ;
+bout en bout (comptes, API texte 34/34, jeton 0 échec sur 43 vérifications, documents 8/8 `exposed=0`, journaux sans contenu ni jeton,
+ports).

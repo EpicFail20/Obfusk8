@@ -154,6 +154,25 @@ Confirmé en blocage réel (`app-enforce.json`) : suite complète (`app/run-test
 bancs. Si l'hôte passe un jour en `vm.overcommit_memory=2`, mimalloc ne le saura pas ; l'interpréteur utilise par défaut l'allocateur
 `pymalloc`, pas mimalloc, pour les objets Python (observé : `PYTHONMALLOCSTATS=1` affiche les statistiques de pymalloc) : conséquence attendue nulle, à revoir seulement si `PYTHONMALLOC=mimalloc` était adopté.
 
+### Passage à Python 3.14.11 (maintenance de sécurité, 2026-12-18, D-065) : aucun appel système ajouté
+
+Méthode du §9 de `docs/maintenance-dependances.md` rejouée sur l'image `app` reconstruite sur `python:3.14.11-slim` : `app` sous
+`app-audit.json` (surcharge Compose hors dépôt, `security_opt: !override`), scénarios `e2e_text_api.py` (34/34),
+`e2e_document_flow.py` (8 cas, finalisation et téléchargement), `e2e_availability.py quota` (0 échec), puis redémarrage propre
+(« Application shutdown complete » puis « startup complete »). Journal du noyau (`journalctl -k`) filtré sur la session : 73 entrées
+`type=1326`.
+
+| Syscall | Origine | Décision |
+|---|---|---|
+| `io_uring_setup` (425), `io_uring_enter` (426) | uvloop/libuv, comme avant | Non ajoutés (repli sur epoll, déjà connu) |
+| `openat2` (437) | `runc:[2:INIT]`, comme avant | Non ajouté (déjà connu) |
+| `open` (2), une fois par démarrage | mimalloc (`unix_detect_overcommit`), comme en 3.14.8 | Non ajouté (déjà connu) |
+| **`sysinfo` (99)**, **nouveau**, une fois par démarrage de l'interpréteur | mimalloc 2.5.2, intégré à CPython 3.14.10 (gh-159111, commit `1bcc0d165a`) : `unix_detect_physical_memory()` (`Objects/mimalloc/prim/unix/prim.c`, étiquette v3.14.11 ; absent de v3.14.8) appelé par `_mi_prim_mem_init()`. Identifié par des démarrages minimaux sous `app-audit.json`, délai d'écriture du journal compris : `python -c pass` sur l'image 3.14.8 → `open` seul ; sur 3.14.11 → `open` et `sysinfo`, aussi avec `PYTHONMALLOC=malloc` (l'initialisation de mimalloc a lieu quand même) | **Non ajouté.** Refusé (`ENOSYS`), le champ `physical_memory_in_kib` garde sa valeur par défaut (32 Gio, `MI_DEFAULT_PHYSICAL_MEMORY_IN_KIB`) : c'est exactement le comportement de 3.14.8, qui ne lisait pas cette valeur. Aucun lecteur de ce champ trouvé dans `os.c`, `arena.c`, `segment.c`, `init.c`, `options.c`, `stats.c`, `page.c`, `heap.c`, `alloc.c`, `bitmap.c` (v3.14.11) ; l'interpréteur utilise pymalloc par défaut. `sysinfo` n'est pas un appel sensible (lecture seule : mémoire, charge, durée de fonctionnement), mais l'autoriser n'apporte rien |
+
+Confirmé en blocage réel (`app-enforce.json`) : suite complète (`app/run-tests.sh`, 817 tests), puis la pile de bout en bout et les bancs
+(compte rendu de la phase). À revoir si mimalloc devient l'allocateur des objets Python (`PYTHONMALLOC=mimalloc`) ou si une version
+de CPython se met à dépendre de cette valeur.
+
 ## Historique : prêt pour un passage en blocage réel, à activer manuellement
 
 **Aucun syscall légitime manquant n'a été détecté.** Sur la base de ce qui
