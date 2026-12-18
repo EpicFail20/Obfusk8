@@ -294,6 +294,7 @@ Toutes déclarées dans `docker-compose.yml` et dans `env.fr.example` / `env.en.
 | Variable | Défaut | Justification |
 |---|---|---|
 | `ENABLE_EXTENSION_API` | `false` | Fonction nouvelle désactivée par défaut (`CLAUDE.md` §3). |
+| `ENABLE_DOCUMENTS_API` | `false` | Routes `/api/v1/documents` de l'onglet Documents (§2.4, D-068). Exige `ENABLE_EXTENSION_API` et `ENABLE_EXTENSION_OIDC` (sinon échec du démarrage). Jeton toujours exigé sur ces routes. Corps de finalisation plafonné à 128 Kio (`MAX_JSON_BODY_BYTES`, égal au label Traefik `docs-bodylimit`). |
 | `MAX_TEXT_CHARS` | `20000` | Mesuré le 2026-10-02 sur la VM (analyseur seul, sans thème, médiane de 5 appels) : 0,29 s à 10 000 caractères, **0,71 s à 20 000**, 2,7 s à 50 000 (croissance plus que linéaire). L'analyseur n'a qu'**un seul worker** partagé avec le flux documents : 20 000 caractères bornent à moins d'une seconde l'attente qu'une requête texte impose à un lot de document. Un prompt courant fait moins de 5 000 caractères. |
 | `MAX_TEXT_ANALYSIS_SECONDS` | `10` | Délai total d'une requête (attente dans la file comprise), et délai passé à l'appel HTTP vers Presidio. Environ 14 fois le temps mesuré au plafond de taille : couvre l'attente derrière un lot de document (8 000 caractères au plus, environ 0,25 s) sans laisser un client interactif suspendu. |
 | `MAX_TEXT_CONCURRENCY` | `1` | Nombre d'analyses de texte **en cours** à la fois. L'analyseur traite les requêtes une par une ; plus d'une analyse de texte en vol n'accélère rien et allonge l'attente des lots de documents. Avec 1, un lot de document attend au plus une analyse de texte (moins de 1 s au plafond). |
@@ -392,6 +393,12 @@ traefik.http.middlewares.text-bodylimit.buffering.memRequestBodyBytes=244096
     jeton d'un même agent partagent un seau (`e2e_extension_oidc.py ratelimit`).
   - Vérifié de bout en bout en phase 2 (`benchmarks/results/multi-user-20261005T061725.md` : deux comptes, même IP, seaux distincts).
 - **Plafond de corps** : `buffering` met tout le corps en mémoire jusqu'à `memRequestBodyBytes` ; au plafond de 238 Kio, le tampon disque n'est jamais utilisé.
+
+**Documents (D-068)** : deux routeurs de plus, au-dessus d'`app-text` et sans `strip-authorization` (le jeton est l'authentification) :
+`app-docs-upload` (`POST /api/v1/documents` seulement : `upload-bodylimit`, égal à `MAX_REQUEST_BODY_BYTES`, et 5 dépôts par minute et
+par utilisateur, rafale de 10, comme l'interface web) et `app-docs` (le reste de `/api/v1/documents/` : 120 requêtes par minute et par
+utilisateur, rafale de 150, comme les aperçus, et corps de 128 Kio, égal à `MAX_JSON_BODY_BYTES`). Test d'alignement :
+`app/tests/test_documents_api.py`.
 
 ## 8. Authentification de l'extension
 

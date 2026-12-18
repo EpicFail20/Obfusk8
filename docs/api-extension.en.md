@@ -292,6 +292,7 @@ All declared in `docker-compose.yml` and in `env.fr.example` / `env.en.example`.
 | Variable | Default | Justification |
 |---|---|---|
 | `ENABLE_EXTENSION_API` | `false` | New feature disabled by default (`CLAUDE.md` §3). |
+| `ENABLE_DOCUMENTS_API` | `false` | `/api/v1/documents` routes of the Documents tab (§2.4, D-068). Requires `ENABLE_EXTENSION_API` and `ENABLE_EXTENSION_OIDC` (otherwise startup fails). Token always required on these routes. Finalization body capped at 128 KiB (`MAX_JSON_BODY_BYTES`, equal to the Traefik `docs-bodylimit` label). |
 | `MAX_TEXT_CHARS` | `20000` | Measured on 2026-10-02 on the VM (analyzer alone, no theme, median of 5 calls): 0.29 s at 10,000 characters, **0.71 s at 20,000**, 2.7 s at 50,000 (worse than linear). The analyzer has **a single worker** shared with the document flow: 20,000 characters keep the wait a text request imposes on a document batch under one second. A typical prompt is under 5,000 characters. |
 | `MAX_TEXT_ANALYSIS_SECONDS` | `10` | Total time of a request (queue wait included), and the timeout of the HTTP call to Presidio. About 14 times the time measured at the size cap: covers waiting behind a document batch (at most 8,000 characters, about 0.25 s) without leaving an interactive client hanging. |
 | `MAX_TEXT_CONCURRENCY` | `1` | Number of text analyses **in progress** at once. The analyzer handles requests one at a time; more than one text analysis in flight speeds nothing up and lengthens the wait of document batches. With 1, a document batch waits for at most one text analysis (under 1 s at the cap). |
@@ -389,6 +390,11 @@ traefik.http.middlewares.text-bodylimit.buffering.memRequestBodyBytes=244096
     bucket (`e2e_extension_oidc.py ratelimit`).
   - Checked end to end in phase 2 (`benchmarks/results/multi-user-20261005T061725.md`: two accounts, same IP, separate buckets).
 - **Body cap**: `buffering` keeps the whole body in memory up to `memRequestBodyBytes`; at the 238 KiB cap, the disk buffer is never used.
+
+**Documents (D-068)**: two more routers, above `app-text` and without `strip-authorization` (the token is the authentication):
+`app-docs-upload` (`POST /api/v1/documents` only: `upload-bodylimit`, equal to `MAX_REQUEST_BODY_BYTES`, and 5 uploads per minute and
+per user, burst 10, like the web interface) and `app-docs` (the rest of `/api/v1/documents/`: 120 requests per minute and per user,
+burst 150, like the previews, and a 128 KiB body, equal to `MAX_JSON_BODY_BYTES`). Alignment test: `app/tests/test_documents_api.py`.
 
 ## 8. Authentication of the extension
 
