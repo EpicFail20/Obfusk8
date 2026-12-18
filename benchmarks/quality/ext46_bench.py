@@ -60,23 +60,28 @@ def _api() -> Any:
     import main
     import text_api
 
-    deps = text_api.TextApiDeps(
-        detect_blocks=lambda blocks, theme, timeout: main._detect_text_blocks(
-            blocks, theme=theme, timeout=timeout
-        ),
-        themes=main.THEMES,
-        theme_labels=main.THEME_LABELS,
-        common_recognizers=main.COMMON_RECOGNIZERS,
-        strings=main.STRINGS,
-        send_alert=lambda alert: None,
-        request_user=lambda request: "bench",
-        audit_dir=Path("/data/audit"),
-        extension_dir=main.THEMES_DIR / "extension",
-        analyzer_url=main.ANALYZER_URL,
-        analyzer_language=main.LANGUAGE,
-        default_score_threshold=main.DEFAULT_SCORE_THRESHOLD,
-        detection_versions=main.detection_versions(),
-    )
+    # main's own wiring of the text API (name hints included since EXT-46);
+    # the same wiring rebuilt for the code before EXT-46 (baseline).
+    if hasattr(main, "_text_api_deps"):
+        deps = main._text_api_deps()
+    else:
+        deps = text_api.TextApiDeps(
+            detect_blocks=lambda blocks, theme, timeout: main._detect_text_blocks(
+                blocks, theme=theme, timeout=timeout
+            ),
+            themes=main.THEMES,
+            theme_labels=main.THEME_LABELS,
+            common_recognizers=main.COMMON_RECOGNIZERS,
+            strings=main.STRINGS,
+            send_alert=lambda alert: None,
+            request_user=lambda request: "bench",
+            audit_dir=Path("/data/audit"),
+            extension_dir=main.THEMES_DIR / "extension",
+            analyzer_url=main.ANALYZER_URL,
+            analyzer_language=main.LANGUAGE,
+            default_score_threshold=main.DEFAULT_SCORE_THRESHOLD,
+            detection_versions=main.detection_versions(),
+        )
     return text_api._TextApi(text_api.TextApiSettings(enabled=True), deps)
 
 

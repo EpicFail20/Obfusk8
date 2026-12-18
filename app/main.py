@@ -72,6 +72,7 @@ import pymupdf as fitz  # PyMuPDF — alias 'fitz' kept, 'import fitz' is deprec
 import pytesseract
 import requests
 import metrics
+import name_hints
 import text_api
 from antivirus import AntivirusUnavailableError, get_scanner, is_av_enforced
 from docx import Document as WordDocument
@@ -1461,7 +1462,12 @@ def _analyze_text(text: str, theme: dict | None = None, timeout: float = 30) -> 
 # routes the propagation (D-012) and the overlap merge (D-004) of text_api.
 # It enters the detection_config fingerprint (phase 2 bis step G): bump it
 # with any change to what these steps return for the same input.
-DETECTION_PIPELINE_VERSION = 1
+DETECTION_PIPELINE_VERSION = 2  # 2: name hints of the text API (EXT-46, D-064)
+
+# Score of a PERSON span added by name_hints.cue_names: the spaCy
+# recognizer's fixed score (uncalibrated, CLAUDE.md §0.2); added after the
+# threshold check, it is never filtered by a theme's score_threshold.
+NAME_HINT_SCORE = 0.85
 
 # Versions of presidio-analyzer, spaCy and the French model the analyzer
 # image is built with. A copy of presidio/analyzer-build/versions.json (the
@@ -1476,10 +1482,17 @@ def detection_versions() -> dict:
     for the detection_config fingerprint of /api/v1/version."""
     with open(ANALYZER_VERSIONS_FILE, encoding="utf-8") as f:
         analyzer = json.load(f)
-    return {"normalization": NORMALIZATION_VERSION, "pipeline": DETECTION_PIPELINE_VERSION, "analyzer": analyzer}
+    return {
+        "normalization": NORMALIZATION_VERSION,
+        "pipeline": DETECTION_PIPELINE_VERSION,
+        "name_hints": name_hints.VERSION,
+        "analyzer": analyzer,
+    }
 
 
-def _analyze_normalized(text: str, theme: dict | None = None, **analyze_kwargs) -> list[dict]:
+def _analyze_normalized(
+    text: str, theme: dict | None = None, *, name_hints_on: bool = False, **analyze_kwargs
+) -> list[dict]:
     """The single entry point of every flow (PDF, image, DOCX/CSV blocks and,
     through _detect_text_blocks, the text API) towards the analyzer.
 
@@ -1491,9 +1504,24 @@ def _analyze_normalized(text: str, theme: dict | None = None, **analyze_kwargs) 
     slice and redact `text` exactly as before, and an invisible character
     inside a value is covered by it. A text with nothing to normalize takes
     the identity path: the analyzer receives exactly what it received before
-    phase 2."""
+    phase 2.
+
+    `name_hints_on` (text API only, EXT-46, D-064): the analyzer receives
+    name_hints.recase() of that text (same length, likely names
+    capitalized), and each listed given name right after a context cue is
+    added as a PERSON span (name_hints.cue_names), unless the theme excludes
+    PERSON or allows that exact value. The document flow leaves it off: its
+    analyzer input is unchanged."""
     normalized = normalize_for_analysis(text)
-    entities = _analyze_text(_normalize_dashes(_normalize_allcaps(normalized.text)), theme=theme, **analyze_kwargs)
+    analyzed = _normalize_dashes(_normalize_allcaps(normalized.text))
+    entities = _analyze_text(name_hints.recase(analyzed) if name_hints_on else analyzed, theme=theme, **analyze_kwargs)
+    if name_hints_on and "PERSON" not in set(theme.get("excluded_entity_types", []) if theme else []):
+        allowed = set(theme.get("allow_list", []) if theme else [])
+        entities = entities + [
+            {"entity_type": "PERSON", "start": start, "end": end, "score": NAME_HINT_SCORE}
+            for start, end in name_hints.cue_names(analyzed)
+            if analyzed[start:end] not in allowed
+        ]
     remapped = []
     for entity in entities:
         start, end = normalized.to_original(entity["start"], entity["end"])
@@ -2927,6 +2955,7 @@ def _detect_text_blocks(
     theme: dict | None = None,
     extra_detections: list[dict] | None = None,
     timeout: float | None = None,
+    name_hints_on: bool = False,
 ) -> list[dict]:
     """
     Generic detection over a list of indexed text blocks (DOCX
@@ -2960,7 +2989,7 @@ def _detect_text_blocks(
             pos += len(text) + 1  # +1 for the "\n" separator inserted below
 
         combined_text = "\n".join(combined_parts)
-        entities = _analyze_normalized(combined_text, theme=theme, **analyze_kwargs)
+        entities = _analyze_normalized(combined_text, theme=theme, name_hints_on=name_hints_on, **analyze_kwargs)
 
         for entity in entities:
             for block_id, start_in_combined, length in offsets:
@@ -4774,9 +4803,13 @@ def read_audit_log(n: int = 50):
 TEXT_API_SETTINGS = text_api.TextApiSettings.from_env()
 
 
-def _build_text_api_router(settings: text_api.TextApiSettings) -> APIRouter:
-    deps = text_api.TextApiDeps(
-        detect_blocks=lambda blocks, theme, timeout: _detect_text_blocks(blocks, theme=theme, timeout=timeout),
+def _text_api_deps() -> text_api.TextApiDeps:
+    """The text API's dependencies (also used by benchmarks/quality/ext46_bench.py,
+    so that the benchmark measures exactly this wiring). Name hints on (EXT-46)."""
+    return text_api.TextApiDeps(
+        detect_blocks=lambda blocks, theme, timeout: _detect_text_blocks(
+            blocks, theme=theme, timeout=timeout, name_hints_on=True
+        ),
         themes=THEMES,
         theme_labels=THEME_LABELS,
         common_recognizers=COMMON_RECOGNIZERS,
@@ -4790,7 +4823,10 @@ def _build_text_api_router(settings: text_api.TextApiSettings) -> APIRouter:
         default_score_threshold=DEFAULT_SCORE_THRESHOLD,
         detection_versions=detection_versions(),
     )
-    return text_api.create_router(settings, deps)
+
+
+def _build_text_api_router(settings: text_api.TextApiSettings) -> APIRouter:
+    return text_api.create_router(settings, _text_api_deps())
 
 
 if TEXT_API_SETTINGS.enabled:

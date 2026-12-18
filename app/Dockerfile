@@ -68,6 +68,9 @@ COPY branding.py .
 COPY text_api.py text_api_models.py ./
 # Unicode normalization before detection (phase 2, D-014).
 COPY text_normalization.py ./
+# Name hints of the text API (EXT-46, D-064) and their given names (INSEE,
+# Licence Ouverte 2.0, derived by tools/firstnames/build_firstnames.py).
+COPY name_hints.py name_hints_firstnames.txt ./
 # Declared analyzer versions, part of the detection_config fingerprint
 # (phase 2 bis step G; copy of presidio/analyzer-build/versions.json).
 COPY analyzer_versions.json ./
