@@ -1,0 +1,361 @@
+# Copyright (C) 2026 CARROLAGGI Xavier
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published
+# by the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program. If not, see <https://www.gnu.org/licenses/>.
+"""
+The extension's document API (/api/v1/documents, D-068) THROUGH THE FULL
+CHAIN (Traefik, oauth2-proxy, gateway secret, app under seccomp, analyzer),
+with real tokens of the lab Keycloak, obtained like the extension does
+(e2e_extension_oidc.sign_in). Synthetic documents only, built at run time.
+
+Checks (exit code 1 on any failure):
+  - the session cookie is refused (401), a POST without the extension's
+    Origin is refused (403);
+  - PDF: upload, review, page preview, finalization with a manual zone over
+    a value the analyzer misses, preview of the result, download: in the
+    FINAL file the detected name and the manual zone's text are gone; a
+    second download is refused (deleted at the first one);
+  - DOCX: upload, image masked, final file checked;
+  - same result as the web interface for the same document (final text and
+    rendered pages identical);
+  - another account never reaches the first account's job (404);
+  - cancellation, Traefik's 128 KiB body cap on the finalization;
+  - `long`: duration of a long scanned PDF (OCR) through the chain, to set
+    the client's timeout (D-068 point 3).
+NO TOKEN IS EVER PRINTED (--fragments: see e2e_extension_oidc.py).
+
+Usage (throwaway client container of the app image, lab CA trusted):
+  docker run --rm -e REQUESTS_CA_BUNDLE=/ca.crt -v ~/.obfusk8-lab-ca/ca.crt:/ca.crt:ro \\
+    -e BENCH_RESOLVE_ADDRESS=192.168.1.35 -e BENCH_ACCOUNTS_FILE=/accounts \\
+    -v ~/.obfusk8-test-accounts:/accounts:ro -v "$PWD:/repo:ro" -w /repo \\
+    --entrypoint python ghcr.io/epicfail20/obfusk8-app:0.2.0-dev \\
+    benchmarks/e2e/e2e_documents_api.py flow
+"""
+
+import argparse
+import hashlib
+import io
+import os
+import re
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+import pymupdf
+import requests
+from docx import Document as WordDocument
+from PIL import Image, ImageDraw, ImageFont
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import e2e_extension_oidc as oidc
+
+from obfusk8_client import BASE_URL, EXTENSION_ORIGIN, login, read_accounts
+
+DOCS = "/api/v1/documents"
+NAME = "Camille Martin"
+MISSED = "repere zzq leurre"
+FAILURES: list[str] = []
+
+
+def check(label: str, ok: bool, observed: object) -> None:
+    print(f"[{'OK' if ok else 'ÉCHEC'}] {label} : {observed}")
+    if not ok:
+        FAILURES.append(label)
+
+
+def pdf(lines: list[str]) -> bytes:
+    doc = pymupdf.open()
+    page = doc.new_page()
+    for i, line in enumerate(lines):
+        page.insert_text((60, 90 + 28 * i), line, fontsize=12)
+    data: bytes = doc.tobytes()
+    doc.close()
+    return data
+
+
+def png() -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", (40, 20), (20, 90, 160)).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def docx() -> bytes:
+    document = WordDocument()
+    document.add_paragraph(f"Patiente : {NAME}, suivie en consultation.")
+    document.add_paragraph("Compte rendu fictif sans autre nom.")
+    document.add_picture(io.BytesIO(png()))
+    buffer = io.BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()
+
+
+def scanned_pdf(pages: int) -> bytes:
+    """A long scanned document: every page is an image of text (OCR)."""
+    font = ImageFont.load_default(size=28)
+    doc = pymupdf.open()
+    for number in range(pages):
+        image = Image.new("L", (1240, 1754), 255)
+        draw = ImageDraw.Draw(image)
+        for line in range(30):
+            draw.text(
+                (80, 80 + 52 * line), f"Page {number + 1}, ligne {line + 1} : {NAME}, compte rendu fictif.", font=font
+            )
+        buffer = io.BytesIO()
+        # A scanner's output: grayscale JPEG (a PNG page is ~1.5 MB, over
+        # the upload cap at 20 pages).
+        image.save(buffer, format="JPEG", quality=60)
+        page = doc.new_page(width=595, height=842)
+        page.insert_image(page.rect, stream=buffer.getvalue())
+    data: bytes = doc.tobytes()
+    doc.close()
+    return data
+
+
+def text_pdf(pages: int) -> bytes:
+    """A long text PDF: 45 dense lines per page, a name on every line."""
+    doc = pymupdf.open()
+    for number in range(pages):
+        page = doc.new_page()
+        for line in range(45):
+            page.insert_text(
+                (40, 40 + 17 * line),
+                f"P{number + 1} L{line + 1} : {NAME}, rendez-vous fictif au 06 12 34 56 78.",
+                fontsize=9,
+            )
+    data: bytes = doc.tobytes()
+    doc.close()
+    return data
+
+
+def big_image() -> bytes:
+    """A large photograph of a page (OCR): A4 at 400 dpi, dense text."""
+    font = ImageFont.load_default(size=40)
+    image = Image.new("L", (3307, 4677), 255)
+    draw = ImageDraw.Draw(image)
+    for line in range(70):
+        draw.text((120, 120 + 64 * line), f"Ligne {line + 1} : {NAME}, compte rendu fictif, 06 12 34 56 78.", font=font)
+    buffer = io.BytesIO()
+    image.save(buffer, format="JPEG", quality=70)
+    return buffer.getvalue()
+
+
+def text_of(final: bytes) -> str:
+    doc = pymupdf.open(stream=final, filetype="pdf")
+    try:
+        return "".join(page.get_text() for page in doc)
+    finally:
+        doc.close()
+
+
+def pages_hash(final: bytes) -> str:
+    doc = pymupdf.open(stream=final, filetype="pdf")
+    try:
+        digest = hashlib.sha256()
+        for page in doc:
+            digest.update(page.get_pixmap(matrix=pymupdf.Matrix(1, 1)).samples)
+        return digest.hexdigest()[:16]
+    finally:
+        doc.close()
+
+
+def upload(
+    token: str | None, data: bytes, name: str, origin: str | None = EXTENSION_ORIGIN, session: Any = None
+) -> requests.Response:
+    headers = {"Origin": origin} if origin is not None else {}
+    if token is not None:
+        headers["Authorization"] = f"Bearer {token}"
+    client = session if session is not None else requests
+    response: requests.Response = client.post(
+        f"{BASE_URL}{DOCS}", files={"file": (name, data)}, headers=headers, allow_redirects=False, timeout=600
+    )
+    return response
+
+
+def flow_pdf(token: str) -> None:
+    document = pdf([f"Patient : {NAME}", "Service fictif de consultation", "", f"Note : {MISSED}"])
+    started = time.monotonic()
+    response = upload(token, document, "essai-fictif.pdf")
+    check(
+        "PDF : dépôt avec le jeton",
+        response.status_code == 201,
+        f"HTTP {response.status_code}, {time.monotonic() - started:.1f} s",
+    )
+    review = response.json()
+    job = review["job_id"]
+    doc = pymupdf.open(stream=document, filetype="pdf")
+    (name_hit,) = doc[0].search_for(NAME)
+    (missed_hit,) = doc[0].search_for(MISSED)
+    doc.close()
+
+    def covered(hit: Any) -> bool:
+        return any(pymupdf.Rect(z["rect"]).intersects(hit) for z in review["zones"])
+
+    check("PDF : nom détecté", covered(name_hit), [z["entity_types"] for z in review["zones"]])
+    check("PDF : valeur de la zone manuelle non détectée (faux négatif simulé)", not covered(missed_hit), MISSED)
+    preview = oidc.api("GET", f"{DOCS}/{job}/pages/0", token)
+    check(
+        "PDF : aperçu de page",
+        preview.status_code == 200 and preview.content[:4] == b"\x89PNG",
+        f"HTTP {preview.status_code}",
+    )
+    hit = missed_hit
+    zone = {"page": 0, "rect": [hit.x0 - 1, hit.y0 - 1, hit.x1 + 1, hit.y1 + 1]}
+    done = oidc.api("POST", f"{DOCS}/{job}/finalize", token, json={"manual_zones": [zone]})
+    body = done.json()
+    check(
+        "PDF : finalisation",
+        done.status_code == 200 and body.get("manually_added") == 1,
+        {k: body.get(k) for k in ("entities_found", "filename")},
+    )
+    shown = oidc.api("GET", f"{DOCS}/{job}/result/pages/0", token)
+    check("PDF : aperçu du résultat", shown.status_code == 200, f"HTTP {shown.status_code}")
+    result = oidc.api("GET", f"{DOCS}/{job}/result", token)
+    final = result.content
+    text = text_of(final) if result.status_code == 200 else ""
+    check(
+        "PDF : fichier final, nom et zone manuelle masqués",
+        result.status_code == 200 and NAME not in text and "zzq" not in text and "Service fictif" in text,
+        f"HTTP {result.status_code}, {result.headers.get('content-disposition')}",
+    )
+    again = oidc.api("GET", f"{DOCS}/{job}/result", token)
+    check("PDF : effacé au premier téléchargement", again.status_code == 404, f"HTTP {again.status_code}")
+
+
+def flow_docx(token: str) -> None:
+    response = upload(token, docx(), "essai-fictif.docx")
+    review = response.json()
+    check(
+        "DOCX : dépôt, image listée",
+        response.status_code == 201 and len(review.get("images", [])) == 1,
+        f"HTTP {response.status_code}",
+    )
+    image = oidc.api("GET", f"{DOCS}/{review['job_id']}/images/0", token)
+    check("DOCX : image servie", image.status_code == 200 and image.content == png(), f"HTTP {image.status_code}")
+    done = oidc.api("POST", f"{DOCS}/{review['job_id']}/finalize", token, json={"redacted_images": [0]})
+    check(
+        "DOCX : finalisation",
+        done.status_code == 200 and done.json()["entities_found"].get("IMAGE") == 1,
+        done.json().get("entities_found"),
+    )
+    final = oidc.api("GET", f"{DOCS}/{review['job_id']}/result", token).content
+    document = WordDocument(io.BytesIO(final))
+    blobs = [rel.target_part.blob for rel in document.part.rels.values() if "image" in rel.reltype]
+    text = "\n".join(p.text for p in document.paragraphs)
+    check(
+        "DOCX : fichier final, nom et image masqués",
+        NAME not in text and png() not in blobs and bool(blobs),
+        f"{len(blobs)} image(s)",
+    )
+
+
+def parity(token: str, session: requests.Session) -> None:
+    """Same document, no change in review: web interface and API give the
+    same final file (text and rendered pages)."""
+    document = pdf(
+        [f"Patient : {NAME}", "Rendez-vous le 12/03/2026 au 06 12 34 56 78", "camille.martin@exemple.invalid"]
+    )
+    origin = {"Origin": BASE_URL}
+    web = session.post(f"{BASE_URL}/api/detect", files={"file": ("p.pdf", document)}, headers=origin, timeout=600)
+    web_job = re.search(r'name="job_id" value="([0-9a-f]{32})"', web.text)
+    finalized = session.post(
+        f"{BASE_URL}/api/finalize", data={"job_id": web_job.group(1) if web_job else ""}, headers=origin, timeout=600
+    )
+    web_final = session.get(f"{BASE_URL}{finalized.json()['download_url']}", timeout=60).content
+    review = upload(token, document, "p.pdf").json()
+    oidc.api("POST", f"{DOCS}/{review['job_id']}/finalize", token, json={})
+    api_final = oidc.api("GET", f"{DOCS}/{review['job_id']}/result", token).content
+    check(
+        "Même résultat que l'interface web (texte et rendu des pages)",
+        text_of(web_final) == text_of(api_final) and pages_hash(web_final) == pages_hash(api_final),
+        f"web {pages_hash(web_final)}, API {pages_hash(api_final)}",
+    )
+
+
+def access(token: str, other_token: str, session: requests.Session) -> None:
+    cookie = upload(None, pdf(["x"]), "x.pdf", session=session)
+    check("Cookie de session refusé", cookie.status_code == 401, f"HTTP {cookie.status_code}")
+    no_origin = upload(token, pdf(["x"]), "x.pdf", origin=None)
+    check("POST sans Origin refusé", no_origin.status_code == 403, f"HTTP {no_origin.status_code}")
+    review = upload(token, pdf([NAME]), "x.pdf").json()
+    job = review["job_id"]
+    for method, suffix in (("GET", ""), ("GET", "/pages/0"), ("DELETE", "")):
+        other = oidc.api(method, f"{DOCS}/{job}{suffix}", other_token, headers={"Origin": EXTENSION_ORIGIN})
+        check(f"Autre compte, {method} {suffix or '/'} : 404", other.status_code == 404, f"HTTP {other.status_code}")
+    big = b'{"excluded": [' + b",".join([b'"aaaaaaaaaaaa"'] * 9000) + b"]}"
+    capped = oidc.api("POST", f"{DOCS}/{job}/finalize", token, data=big, headers={"Content-Type": "application/json"})
+    check("Plafond de corps de Traefik (128 Kio)", capped.status_code == 413, f"HTTP {capped.status_code}")
+    gone = oidc.api("DELETE", f"{DOCS}/{job}", token, headers={"Origin": EXTENSION_ORIGIN})
+    check("Annulation", gone.status_code == 200 and gone.json() == {"status": "cancelled"}, gone.text[:60])
+
+
+def long_document(token: str, pages: int, kind: str) -> None:
+    documents = {
+        "scanned": (lambda: scanned_pdf(pages), "long.pdf", f"PDF numérisé de {pages} pages"),
+        "text": (lambda: text_pdf(pages), "long.pdf", f"PDF texte de {pages} pages"),
+        "image": (big_image, "grande.jpg", "image A4 à 400 dpi (OCR)"),
+    }
+    build, name, label = documents[kind]
+    data = build()
+    started = time.monotonic()
+    response = upload(token, data, name)
+    elapsed = time.monotonic() - started
+    check(
+        f"{label} à travers la chaîne",
+        response.status_code in (201, 400),
+        f"HTTP {response.status_code}, {elapsed:.1f} s, {len(response.request.body or b'') // 1024} Kio envoyés",
+    )
+    if response.status_code == 201:
+        review = response.json()
+        print(f"    zones : {len(review['zones'])}")
+        oidc.api("DELETE", f"{DOCS}/{review['job_id']}", token, headers={"Origin": EXTENSION_ORIGIN})
+    elif response.headers.get("content-type", "").startswith("application/json"):
+        print(f"    détail : {response.json().get('detail')}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("mode", choices=["flow", "long"])
+    parser.add_argument("--pages", type=int, default=20)
+    parser.add_argument("--kind", choices=["scanned", "text", "image"], default="text")
+    parser.add_argument("--fragments", type=Path, help="file (mode 600) receiving the segments of every token used")
+    args = parser.parse_args()
+    accounts = read_accounts()
+    print(f"Comptes : {accounts[0][0]}, {accounts[1][0]}")
+    config = oidc.discovery()
+    try:
+        _, tokens = oidc.sign_in(config, accounts[0][1], accounts[0][2])
+        token = tokens["access_token"]
+        if args.mode == "long":
+            long_document(token, args.pages, args.kind)
+        else:
+            _, other = oidc.sign_in(config, accounts[1][1], accounts[1][2])
+            session = login(accounts[0][1], accounts[0][2])
+            access(token, other["access_token"], session)
+            flow_pdf(token)
+            flow_docx(token)
+            parity(token, session)
+    finally:
+        if args.fragments is not None:
+            fd = os.open(args.fragments, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="ascii") as out:
+                for used in oidc.USED_TOKENS:
+                    for segment in used.split(".")[1:]:
+                        if len(segment) >= 16:
+                            out.write(segment[-40:] + "\n")
+    print(f"{len(FAILURES)} échec(s)")
+    return 1 if FAILURES else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
