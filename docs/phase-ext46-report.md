@@ -95,7 +95,15 @@ bancs de la pile. Retour arrière : l'image d'avant est étiquetée `obfusk8-app
    - « mme garnier nathan a rappelé » ; « merci chloé da silva pour ton aide » ; « JEAN DUPONT sort demain » ;
    - « équipe de nuit :\n- jérôme\n- inès » ; « on a vu helene lefevre hier en consultation ».
 4. Pièges (rien ne doit être détecté) : « la tension est normale, pas de fièvre » ; « rendez-vous à la mairie lundi » ;
-   « je suis fatigué, j'ai mal dormi ». Pièges connus et acceptés (détection à décocher) : « avec rose et menthe », « dis à pierre que
+   « je suis fatigué, j'ai mal dormi » ; « je suis infirmière aux urgences » ; « équipe de nuit :\n- infirmière\n- aide-soignant » ;
+   « le médecin traitant a renouvelé l'ordonnance ».
+4 bis. Mots de fonction (D-065) : le nom est détecté, **jamais** le mot de fonction (résultats observés sur l'analyseur, 2026-12-18) :
+   - « l'infirmière a vu marie dupont » → « vu marie dupont » (le « vu » voisin est pris avec le nom, propagation connue, à décocher) ;
+   - « dis à l'interne que claire attend » → « claire » ; « merci infirmière claire pour la relève » → « claire » ;
+   - « l'interne lucas martin est de garde cette nuit » → « lucas martin » ; « la cadre nathalie a validé le planning » → « nathalie » ;
+   - « le kiné hugo a appelé pour le patient de la 12 » → « hugo » ; « l'aide-soignante a prévenu le docteur martin » → « martin » ;
+   - « la sage-femme chloé da silva est arrivée » → « chloé da silva ».
+   Notez quelques phrases à vous (synthétiques, jamais de vraies données) : elles formeront le jeu indépendant (D-038, D-065). Pièges connus et acceptés (détection à décocher) : « avec rose et menthe », « dis à pierre que
    la pierre est tombée » (le second « pierre » suit le premier par propagation).
 5. Limites connues : « kowalski a appelé » (aucun indice, pas de prénom listé) et « rose a appelé ce matin » (prénom seul en tête)
    restent à la révision humaine.
@@ -114,4 +122,104 @@ bancs de la pile. Retour arrière : l'image d'avant est étiquetée `obfusk8-app
 +dérivée par `tools/firstnames/build_firstnames.py`, archive épinglée). API texte seulement (`name_hints_on`) ; le flux documents ne les a
 +pas. Toute modification se mesure avec `benchmarks/quality/ext46_bench.py` (corpus dédié, corpus principal **sous chaque thème** avec la
 +liste des valeurs exposées : un thème qui exclut un type peut défaire une remise en capitale).
+```
+
+## 8. Compte rendu complémentaire — décisions du 2026-12-18 (D-065)
+
+### 8.1 Correction des mots de fonction (point 1)
+
+**Observé avant correction** : « je suis infirmière aux urgences » et « - infirmière » mis en capitale par la piste C et lus PERSON
+(piège e46-0545) ; « merci infirmière claire » donnait la personne « infirmière claire » (`cue_names`). Sur le vrai analyseur, en plus :
+« le kiné hugo » donnait la PERSON « kiné hugo » **sans** que « kiné » soit mis en capitale (lecture du NER lui-même).
+
+**Correctif** (`app/name_hints.py`, règles des indices en version 2) :
+- `ROLES` : 149 formes (soignants, médecins, internes et externes, médico-techniques, administratifs, patients ; masculin et féminin,
+  singulier et pluriel, avec et sans accents) ajoutées aux mots outils : jamais mis en capitale, jamais pris pour un nom ni pour un nom
+  de famille. Aucune n'est dans la liste de prénoms (test).
+- Indices pour `cue_names` seulement (« l'infirmière claire » → « claire ») ; pas pour la piste C, pour ne pas mettre en capitale
+  « traitant » ni « deux » (« le médecin traitant », « kiné deux fois »).
+- `trim_roles` : un mot de fonction **tapé en minuscules** est retiré des bords d'une PERSON du NER ; une PERSON faite seulement de tels
+  mots est retirée. Un mot de fonction avec capitale est gardé (« Mme Cadre » peut être un nom). API texte seulement (test du flux
+  documents inchangé).
+
+Tests écrits avant chaque correctif : 118 échecs puis 0 (mots de fonction), 5 échecs puis 0 (rognage). Suite `app/run-tests.sh` sous
+`seccomp/app-enforce.json` : **817 réussis** (674 avant). ruff sans erreur sur les fichiers touchés (`main.py` : 72 erreurs avant et après,
+existant non reformaté) ; `mypy --strict` sans erreur sur `name_hints.py` ; bandit sans constat ; couverture de `name_hints.py` **100 %**.
+
+### 8.2 Bancs rejoués (observé)
+
+| Mesure | Avant D-065 | Après D-065 | Source |
+|---|---|---|---|
+| Corpus dédié, noms masqués | 515/552 | **515/552** (aucun nom nouvellement exposé) | `ext46-correctif-elision` → `ext46-mots-de-fonction-final` (en processus) |
+| Prénom seul, minuscules / majuscules | 52/60 · 48/60 | 52/60 · 48/60 | idem (backlog, point 9) |
+| Pièges touchés | 18/111 (16,2 %) | **17/111 (15,3 %)** : « infirmière » ne l'est plus, aucun nouveau | idem |
+| Corpus principal, pile, chaque thème | 0,982 (18 exposées) | **0,983 (17)** ; aucune valeur nouvellement exposée ; garde-fou 0,953 | `quality-20261218T111614` → `quality-20261218T122835` |
+| Valeur gagnée | — | q-0217 (liste de garde « Interne MOREL Inès, Cadre GUÉRIN Théo… ») : le rôle sert d'indice | banc en processus |
+| Chevauchement P / R, principal | 0,885 / 0,984 | 0,888 / 0,984 (rappel strict 0,829 → 0,861 : noms mieux délimités) | pile |
+| Faux positifs, principal (en processus) | 132 | 132 | banc dédié |
+| Secrets, pile, chaque thème | 21/21, 0 faux | **21/21, 0 faux** | `secrets-20261218T121018` |
+| p95, prompt de 2 000 caractères, pile | 75,0 ms | **76,6 ms** | `latency-20261218T112204` → `latency-20261218T123426` |
+| p95 `analyze` 20 000 caractères, pile | 1 006,2 ms | 1 027,4 ms | idem |
+
+Pile : image `app` reconstruite (`obfusk8-app:ext46-roles`, `sha256:0bc3e379…`) et redéployée sous le profil bloquant ; l'image d'avant la
+phase reste `obfusk8-app:avant-ext46`. Journal d'audit : `audit.log` 370 → 376 lignes, `audit-extension.log` 2 430 → 4 698 (bancs),
+rien d'effacé. Analyseur de mesure jetable sur un réseau interne dédié (`ext46-bench`), arrêté à la fin.
+
+Sortie utile des phrases du test manuel sur l'analyseur (sans thème ; identique sous `medical`) :
+
+```
+l'infirmière a vu marie dupont                  => vu marie dupont (PERSON)
+dis à l'interne que claire attend               => claire
+merci infirmière claire pour la relève          => claire
+je suis infirmière aux urgences                 => (rien)
+équipe de nuit :\n- infirmière\n- aide-soignant => (rien)
+le kiné hugo a appelé pour le patient de la 12  => hugo          (avant le rognage : « kiné hugo »)
+la cadre nathalie a validé le planning          => nathalie
+le médecin traitant a renouvelé l'ordonnance    => (rien)
+```
+
+### 8.3 Licence, flux documents, sécurité (points 2 à 4)
+
+- Licence : `NOTICE` (FR/EN), README FR/EN (« Données tierces »), `DEPENDENCIES.md`, en-tête du fichier ; nom exact et date lus sur la
+  page de l'INSEE le 2026-12-18 (« Fichier des prénoms », État civil, paru le 16/07/2026, aucune mise à jour ultérieure affichée) ;
+  adresse de la licence donnée par l'API des licences de data.gouv.fr (`lov2`). Fichier régénéré depuis l'archive épinglée : prénoms
+  identiques. Relecture juridique (D-045) : à faire.
+- Flux documents : rien dans cette phase (`BACKLOG-detection.md` point 10).
+- Sécurité : calendrier consigné (D-065 point 4). **Rien n'a été mis à jour ici** ; `govulncheck` sur oauth2-proxy est prévu dans le lot
+  de maintenance (outil à installer dans un conteneur jetable, `CLAUDE.md` §6).
+
+### 8.4 Supposé ou non vérifié
+
+- La liste `ROLES` est écrite à la main ; un mot de fonction absent (« orthoptiste », abréviation locale) garde l'ancien comportement.
+- Le rognage suppose qu'un mot de fonction en minuscules n'est jamais un nom de famille tapé en minuscules (« dupont cadre ») ; non mesuré,
+  aucun cas dans les corpus.
+- « vu marie dupont » : le mot voisin d'un prénom listé est mis en capitale avec lui (règle B existante) ; faux positif décochable.
+
+### 8.5 Revue sécurité
+
+Vérifié : aucun contenu utilisateur dans les logs (aucun log ajouté) ; positions conservées (`trim_roles` ne fait que réduire une zone
+sur des frontières de mots du texte analysé, test) ; coût linéaire (test existant de 20 000 caractères vert) ; aucun paramètre client ;
+flux documents inchangé (test). Ouvert : jeu indépendant (D-038). À différer au pentest : rien de nouveau (aucune route, aucune surface).
+
+### 8.6 Diffs proposés de `CLAUDE.md` (non appliqués)
+
+Serveur (`CLAUDE.md` §1, remplace le diff du § 7) :
+
+```diff
+ **Extension** (phase 3) : …
++**Indices de noms de l'API texte** (EXT-46, D-064, D-065) : `app/name_hints.py` et `app/name_hints_firstnames.txt` (INSEE, **Licence
++Ouverte 2.0, jamais relicenciée en AGPL** : `NOTICE`, README, en-tête ; dérivée par `tools/firstnames/build_firstnames.py`, archive
++épinglée). API texte seulement (`name_hints_on`) ; le flux documents ne les a pas (lot ultérieur, après ses bancs). Mots de fonction
++hospitaliers (`ROLES`) : jamais en capitale ni dans une PERSON, mais indices. Toute modification se mesure avec
++`benchmarks/quality/ext46_bench.py` (corpus dédié et pièges, corpus principal **sous chaque thème** avec la liste des valeurs exposées)
++et se vérifie sur le vrai analyseur : le NER peut inclure un mot que les règles ne touchent pas (« kiné Hugo »).
++**Vulnérabilités** (D-065) : aucun pilote ni pentest avec une vulnérabilité HIGH ou CRITICAL corrigeable ; les non corrigeables sont
++listées avec leur justification. Un lot de maintenance passe avant toute nouvelle fonctionnalité quand il est en attente.
+```
+
+Extension (`CLAUDE.md`, en plus du diff de son compte rendu, § 5) :
+
+```diff
++**Empreinte de détection** (D-021) : un changement des indices de noms du serveur change `detection_config` sans changer
++`text_api.pseudonymize` ; seul un changement de `pseudonymize` impose de rejouer la conformité.
 ```

@@ -1054,3 +1054,55 @@ englobant la ville : 10 lieux détectés avant EXT-46 étaient exposés (masquag
 un mot élidé n'est jamais mis en capitale ; le banc dédié mesure désormais le corpus principal **sous chaque thème** avec la liste des
 valeurs exposées, et vérifie qu'aucune ne l'est devenue. Après correctif : 0,982 sous tous les thèmes (référence 0,973), aucune valeur
 nouvellement exposée. Limites mesurées : voir EXT-46.
+
+## D-065 — Décisions sur le compte rendu de la phase « EXT-46 et nouveau travail » — décision humaine du 2026-12-18
+
+Consignée aussi dans l'extension (D-021). Branches `feat/ext46` et `feat/nouveau-travail`, rien n'est poussé.
+
+1. **Détection : piste B+C+E validée, API texte seulement** (D-064). Résultats acceptés : corpus dédié 55 % → 93 %, corpus principal
+   0,973 → 0,982, aucune valeur nouvellement exposée, secrets 21/21, latence inchangée. **Hausse des pièges (4,5 % → 16,2 %) acceptée**
+   au titre de la doctrine (`CLAUDE.md` §0.1).
+   - **Correction demandée, faite** : les mots de fonction hospitaliers (`name_hints.ROLES` : infirmière, aide-soignante, docteur,
+     interne, externe, patient, cadre, sage-femme, kiné, médecin, chirurgien, secrétaire, brancardier, anesthésiste, manip, IDE…, au
+     masculin et au féminin, au singulier et au pluriel, avec et sans accents ; 149 formes) ne sont **jamais mis en capitale ni pris pour
+     un nom** (ajoutés aux mots outils), et sont des **indices** pour `cue_names` seulement : « l'infirmière claire » détecte toujours
+     « claire ». Ils ne déclenchent pas la mise en capitale des mots suivants (piste C), pour ne pas toucher « le médecin traitant » ni
+     « kiné deux fois ». Justification de la liste : le personnel soignant, médical, médico-technique et administratif d'un service, tel
+     qu'on le tape dans une consigne ou une liste de garde ; aucun de ces mots n'est dans la liste de prénoms (vérifié par test).
+     Défauts constatés avant correction : « je suis infirmière aux urgences » et « - infirmière » mis en capitale et lus comme PERSON par
+     le NER (piège e46-0545), « merci infirmière claire » donnant la personne « infirmière claire ». Règles des indices en version 2
+     (`name_hints.VERSION`, empreinte `detection_config`).
+   - **Trouvé sur le vrai analyseur, corrigé** (`name_hints.trim_roles`) : le NER lit lui-même « le kiné Hugo » comme la personne
+     « kiné Hugo », sans mise en capitale du mot de fonction. Dans l'API texte, un mot de fonction **tapé en minuscules** est retiré des
+     bords d'une PERSON du NER, et une PERSON faite seulement de tels mots est retirée (« infirmière » n'est pas un nom) ; le nom reste
+     détecté. Un mot de fonction tapé avec une capitale est gardé : il peut être un nom de famille (« Mme Cadre »). Les autres types ne
+     sont pas touchés ; le flux documents non plus (test).
+   - Formes restantes (prénom seul, en minuscules ou en majuscules) : `docs/BACKLOG-detection.md` point 9.
+   - **Biais du corpus (D-038)** : le jeu indépendant reste à constituer ; l'humain fournira des phrases écrites par lui au test manuel,
+     ajoutées ensuite comme jeu indépendant (synthétique, jamais de vraies données ; `BACKLOG-detection.md` point 8).
+2. **Licence de la liste de prénoms : validée, à deux conditions, appliquées.** Le fichier **reste sous Licence Ouverte / Open Licence
+   version 2.0** (pas de relicence en AGPL) : `NOTICE` (FR/EN), section « Données tierces » / « Third-party data » des deux README,
+   `DEPENDENCIES.md` et en-tête du fichier. Mention complète : INSEE, « Fichier des prénoms » (État civil), dernière mise à jour de la
+   source 16/07/2026 (page lue le 2026-12-18), URL, transformations (regroupement des prénoms rares retiré, minuscules et NFC, doublons
+   fusionnés, seuil de 500 naissances, tri). Fichier régénéré depuis l'archive épinglée : prénoms identiques, seul l'en-tête change.
+   **D-045** : relecture par le service juridique de l'établissement (risque faible), avant le pilote.
+3. **Flux documents** : extension des indices de noms **oui, dans un lot ultérieur**, après le lot de maintenance, avec les bancs
+   documents (8 cas, fichiers finaux) avant et après. Rien dans cette phase (`BACKLOG-detection.md` point 10).
+4. **Mises à jour de sécurité : calendrier.**
+   - **Lot de maintenance immédiatement après la fusion de cette phase**, avant toute nouvelle fonctionnalité. Ordre : Traefik 3.7.23
+     (composant exposé) ; bases Debian de `app` et de l'analyseur (glibc, OpenSSL, shadow) ; `filelock` 4.2.1 ; docker-socket-proxy 0.6.0
+     (compatibilité de configuration à vérifier) ; Keycloak 26.8.3. Procédure : `docs/maintenance-dependances.md` (vérification à la
+     source au moment du lot, `CLAUDE.md` §6).
+   - **oauth2-proxy** : pas de version corrective publiée ; mesurer l'atteignabilité des vulnérabilités Go par
+     `govulncheck -mode=binary` sur le binaire de l'image, consigner, surveiller la prochaine version. Fait dans le lot de maintenance
+     (`govulncheck` à installer dans un conteneur jetable, `CLAUDE.md` §6).
+   - **D-045 complété** : **aucun pilote ni pentest avec une vulnérabilité HIGH ou CRITICAL corrigeable** ; les non corrigeables sont
+     listées avec leur justification.
+5. **`CLAUDE.md`** : diffs des deux dépôts proposés dans le compte rendu complémentaire, relus par l'humain avant application.
+
+**Alternatives écartées** : retirer les mots de fonction des indices (perdrait « l'infirmière claire ») ; en faire des indices de la piste C
+(mettrait en capitale « traitant », « deux »… et créerait de nouveaux faux positifs) ; reléguer la liste de prénoms sous AGPL (contraire à
+la Licence Ouverte, qui ne l'exige pas, et à la décision).
+
+**Conséquences** : `detection_config` change (règles 2, empreinte de la liste à cause de l'en-tête) ; l'extension le voit, sans autre
+modification (`text_api.pseudonymize` inchangé, aucune conformité à rejouer).
