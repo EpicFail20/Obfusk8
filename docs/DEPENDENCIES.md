@@ -392,3 +392,21 @@ caractères 1 027,4 ms, identique) ; banc dédié EXT-46 en processus identique 
 secrets) ; zones du flux documents `doc-zones-20261218T143309` contre `doc-zones-20261218T131423` : 0 perdue, 0 étendue, 0 ajoutée ;
 bout en bout (comptes, API texte 34/34, jeton 0 échec sur 43 vérifications, documents 8/8 `exposed=0`, journaux sans contenu ni jeton,
 ports).
+
+### Lot 3 — dépendances Python de l'analyseur (et outil de développement)
+
+| Paquet | Avant | Retenue | Dernière stable observée (PyPI, 2026-12-18) | Audit | Licence | Remarque |
+|---|---|---|---|---|---|---|
+| `filelock` (analyseur, et `app/requirements-dev.txt`) | 4.0.12 | **4.6.2** | 4.6.2 (publiée le 2026-12-18) | pip-audit avant : 7 avis (CVE-2026-112939 et -112940, GHSA-v4x8-3wr5-3wq8, corrigées en 4.2.1 ; CVE-2026-144336, -144352, -144385, -144386, -144404, corrigées en **4.3.0**) ; après : aucun ; OSV 4.6.2 : aucun | MIT | Écart au prompt : 4.2.1 ne suffit plus, le minimum corrigé est 4.3.0. Seul dépendant : `tldextract` (`filelock>=3.0.8`, cache). Notes de version 4.0.13 à 4.6.2 lues : correctifs (verrous `Soft*`, `ReadWriteLock`, refus d'un fichier de verrou d'un autre compte sous `/tmp`), aucune suppression d'API. Version publiée le jour même : à surveiller au prochain cycle |
+| `setuptools` (analyseur) | 84.0.0 | **84.2.1** | 84.2.1 (2026-10-20) | pip-audit avant : GHSA-xmj3-9gf7-h52w (corrigée en 84.1.0) ; après : aucun | MIT | Requis par spaCy et thinc |
+
+Verrou régénéré dans `python:3.14.11-slim` selon le §4 de `maintenance-dependances.md` : mêmes versions en contraintes, ces deux paquets
+à leur cible ; la résolution rend **exactement** l'ensemble contraint (56 paquets, aucun ajouté ni retiré ; modèles spaCy conservés à la
+main). `git diff` du verrou : seules ces deux entrées. Construction : `pip check`, `check_lock.py` (58 distributions conformes).
+**Reproductibilité** : deux constructions sans cache, même ensemble de 58 paquets et même contenu installé (empreinte des 5 382
+fichiers hors `.pyc` : `db49aac9…` dans les deux). Outils de développement réinstallés (`filelock` 4.6.2).
+
+trivy de l'analyseur : **0 HIGH ou CRITICAL corrigeable** ; 49 HIGH sans correctif Debian (`affected` 48, `fix_deferred` 1 : util-linux,
+sqlite, systemd, ncurses, dpkg…) ; pip-audit : aucune vulnérabilité. Contrôles (observé) : bancs de la pile **identiques** à la
+référence (`quality-20261218T150224` identique octet pour octet, `secrets-20261218T144406` 21/21, `latency-20261218T150814` p95 2 000
+caractères 74,2 ms) ; banc EXT-46 en processus identique ; bout en bout et zones du flux documents : voir le compte rendu.
