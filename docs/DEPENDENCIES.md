@@ -324,3 +324,15 @@ renouvellement silencieux ; `check_tokens_not_logged.py` : 14 fragments cherché
 | Image | Avant | Retenue | Condensat (index) | Dernière stable observée | trivy (HIGH/CRITICAL) | Licence | Remarque |
 |---|---|---|---|---|---|---|---|
 | `keycloak` (laboratoire) | 26.8.0 (`b0f60d48…`) | **26.8.2** | `sha256:7e66a96e…` | 26.8.2 (2026-11-05) | 4 HIGH sans correctif (système) ; 1 HIGH corrigeable en amont : Guava 33.6.0 intégré (CVE-2026-102554, corrigé en 33.7.2), à suivre dans une prochaine version de Keycloak (avant : 2 CRITICAL et 11 HIGH corrigeables du système en plus) | Apache-2.0 | Correctifs de sécurité de 26.8.1 et 26.8.2 (notes de version lues : aucune action de migration requise). Même volume `keycloak-data-v26-8` (versions correctives) : sauvegarde `~/obfusk8-backups/keycloak-data-v26-8-avant-26.8.2-20261129.tar` (hors dépôt) ; démarrage observé : « migrated realm master to 26.8.2 », « migrated realm lab to 26.8.2 », comptes 1 à 3 connectés |
+
+## Phase « EXT-46 et nouveau travail » — liste de prénoms de l'API texte (2026-12-18, D-064)
+
+**Aucun paquet ajouté ni mis à jour.** Une **donnée** est ajoutée à l'image `app` : `app/name_hints_firstnames.txt`, liste des prénoms
+utilisée par les indices de noms de l'API texte (`app/name_hints.py`, EXT-46). Seuls des prénoms : ni effectif, ni sexe, ni année.
+
+| Donnée | Source | Édition | Empreinte de la source | Fichier dérivé | Licence | Remarque |
+|---|---|---|---|---|---|---|
+| Prénoms (minuscules, au moins 500 naissances de 1900 à 2025) | INSEE, « Fichier des prénoms », fichier national, `https://www.insee.fr/fr/statistiques/fichier/8595130/prenoms-2025-nat_csv.zip` | parue le 16/07/2026 (naissances 1900-2025), observée le 2026-12-18 | archive `sha256:4c3662bbc75a021a2203b9bed0beff7e85c7928779b88602814ed407cfee512e` | 5 287 prénoms, `sha256:157c76c3…` à la création (l'empreinte du fichier entre dans `detection_config` par `name_hints.VERSION`) | Licence Ouverte / Open Licence 2.0 (Etalab), métadonnées de data.gouv.fr (`license: lov2`, jeu « Fichier des prénoms depuis 1900 ») ; licence permissive, réutilisation libre avec mention de la source (portée en tête du fichier dérivé) | Dérivation déterministe et épinglée : `tools/firstnames/build_firstnames.py` refuse une archive d'une autre empreinte. Les prénoms rares sont déjà regroupés par l'INSEE (`_PRENOMS_RARES`, secret statistique) et retirés. Hors ligne : l'archive est téléchargée à la main, jamais par l'application |
+
+Compatibilité avec l'AGPL-3.0 (supposée, à confirmer par l'humain) : la Licence Ouverte 2.0 est une licence de données permissive, compatible
+avec CC-BY 2.0 et l'ODC-BY ; elle n'impose que la mention de la source, présente dans le fichier.
