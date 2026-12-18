@@ -100,11 +100,13 @@ services:
   # -------------------------------------------------------------------------
   traefik:
     # v3.6 EOL since v3.6.25 (2026-07-31, no more patches); 3.7 is the maintained stable line.
-    # Pinned by digest (EXT-01): v3.7.20, latest 3.7 patch release, checked on the official registry on 2026-11-29
-    # (docs/DEPENDENCIES.md); fixes HIGH advisories of 3.7.13, among them GHSA-cp28-5662-543f (path dot-segments
-    # /..;x/ not removed, which could route around the dedicated routers) and GHSA-fh26-gfpp-7xxx (SNI check skipped
-    # over HTTP/2). 3.8.0 (minor, 2026-11-23) left to the usual cadence (D-062 point 0).
-    image: traefik:v3.7.20@sha256:8301d6f60957a422f98918aacf2b01482abde3e74ead3719aabdb7c64045fe28
+    # Pinned by digest (EXT-01): v3.7.23, latest 3.7 patch release (2026-12-17), checked on the official registry on
+    # 2026-12-18 (docs/DEPENDENCIES.md, maintenance phase D-065). 3.7.20 carried 21 HIGH fixable by trivy (Go stdlib,
+    # x/net, busybox, OpenSSL of its Alpine base); 3.7.21 and 3.7.23 fix 7 Traefik HIGH advisories, none on a feature we
+    # use (mTLS options, TCP routers, WASM plugins, Kubernetes providers, compress middleware). Earlier: 3.7.20 fixed
+    # GHSA-cp28-5662-543f (dot-segments /..;x/, could route around the dedicated routers) and GHSA-fh26-gfpp-7xxx (SNI
+    # check skipped over HTTP/2). 3.8 (minor) left to the usual cadence (D-062 point 0).
+    image: traefik:v3.7.23@sha256:a403779c9b2fccbfb5f23155847e2d9ba316f452b695ca7652fb7598c442c502
     restart: unless-stopped
     logging:
       driver: json-file

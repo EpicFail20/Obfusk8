@@ -350,3 +350,24 @@ avec CC-BY 2.0 et l'ODC-BY ; elle n'impose que la mention de la source, présent
 - En-tête du fichier enrichi (régénéré depuis l'archive épinglée par `tools/firstnames/build_firstnames.py`) : **prénoms identiques**
   (5 287, `diff` des lignes hors commentaires vide), empreinte du fichier `sha256:47edbdbd0b6741db…` (était `157c76c3…`).
 - Relecture par le service juridique de l'établissement (D-045) : à faire, risque jugé faible.
+
+## Phase « maintenance de sécurité » (2026-12-18, D-065 point 4)
+
+Branche `feat/maintenance-2026-12` (depuis `feat/ext46`). Versions et condensats vérifiés à la source le 2026-12-18 (versions GitHub,
+`docker buildx imagetools inspect`) ; trivy (`aquasec/trivy@sha256:8f6bb947…`, base du jour) avant et après chaque lot ; compte rendu :
+`docs/phase-maintenance-report.md`. Retour arrière : `docker-compose.rollback-maint.yml` (testé dans les deux sens).
+
+### Lot 1 — Traefik
+
+| Image | Avant | Retenue | Condensat (index) | Dernière stable observée | trivy (HIGH/CRITICAL) | Licence | Remarque |
+|---|---|---|---|---|---|---|---|
+| `traefik` | v3.7.20 (`8301d6f6…`) | **v3.7.23** | `sha256:a403779c…` | v3.7.23 et v3.8.3 (2026-12-17) | 3 HIGH corrigeables dans Alpine, non atteignables (avant : 21 HIGH corrigeables, 13 Alpine et 8 Go) | MIT | 7 avis HIGH de Traefik corrigés (3.7.21 : GHSA-h422-c34x-hh7w, -m3gr-xf9r-m4pm, -mr26-95m4-7g93, -wggr-xpvg-397w ; 3.7.23 : GHSA-7vpc-68c2-vjw4, -h7j7-gm2j-mq6j, -jh7r-pf92-7jp8), aucun sur une fonction utilisée (options mTLS, routeurs TCP, plugins WASM, Kubernetes, compression). Restent busybox, busybox-binsh, ssl_client 1.38.0-r9 (CVE-2026-124747, corrigée en r12) : `wget` en FTP, jamais exécuté dans l'image ; aucune image Traefik publiée ne l'embarque (v3.8.3 identique) ; levée : prochaine image publiée |
+
+Guide de migration lu (v3.7.21 à v3.7.23) : aucun changement sur notre configuration (ni `curvePreferences`, `compress`, `rootCAs`,
+`caFiles`, transport serveur, plugin). Nouvel avertissement au démarrage (3.7.21) : options TLS « default » sans échange de clés
+post-quantique, simple journal, comportement inchangé. L'avertissement `aliasHeadersStrategy` existait déjà (EXT-71).
+
+Contrôles : comptes 1 à 3 connectés (compte 4 refusé, EXT-63), `Seccomp: 2` ; `e2e_text_api.py` 34/34 (limitation de débit Traefik
+comprise) ; `e2e_extension_oidc.py tokens` 0 échec ; flux documents 8 cas (PDF, DOCX, CSV, image, sans thème et `medical`), `exposed=0`,
+fichiers finaux téléchargés ; `check_no_content_in_logs.py` 0/633 ; `check_tokens_not_logged.py` 0/14 ; extension `e2e-lab` 3/3 ;
+ports 80 et 443 sur `BIND_ADDRESS` seulement.
