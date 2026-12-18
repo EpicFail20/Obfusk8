@@ -67,6 +67,8 @@ COPY branding.py .
 # Text API for the browser extension (phase 1), only active when
 # ENABLE_EXTENSION_API=true — see docs/api-extension.en.md.
 COPY text_api.py text_api_models.py ./
+# Document API of the browser extension (D-068).
+COPY documents_api.py ./
 # Unicode normalization before detection (phase 2, D-014).
 COPY text_normalization.py ./
 # Name hints of the text API (EXT-46, D-064) and their given names (INSEE,

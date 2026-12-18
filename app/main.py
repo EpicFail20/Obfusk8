@@ -74,6 +74,7 @@ import requests
 import metrics
 import name_hints
 import text_api
+import documents_api
 from antivirus import AntivirusUnavailableError, get_scanner, is_av_enforced
 from docx import Document as WordDocument
 from docx.oxml import parse_xml
@@ -755,6 +756,9 @@ def _neutralize_csv_formula(value: str) -> str:
     return value
 
 
+EXTENSION_RESULTS_DIRNAME = "extension"
+
+
 def _sweep_orphaned_files():
     """
     Deletes any output file older than FILE_TTL_SECONDS.
@@ -767,7 +771,9 @@ def _sweep_orphaned_files():
     startup and then repeated periodically, catches these cases.
     """
     now = time.time()
-    for path in WORKDIR.glob("*-anonymise.*"):
+    # The extension's results (documents_api.py) live in a sub-directory, out
+    # of the web download's glob (D-068): swept by the same rule.
+    for path in [*WORKDIR.glob("*-anonymise.*"), *(WORKDIR / EXTENSION_RESULTS_DIRNAME).glob("*-anonymise.*")]:
         try:
             age = now - path.stat().st_mtime
             if age > FILE_TTL_SECONDS:
@@ -3383,8 +3389,20 @@ async def detect_document(
     return await _run_document_work(_detect_document_sync, request, raw, file.filename, theme)
 
 
-def _detect_document_sync(request: Request, raw: bytes, upload_filename: str | None, theme: str):
-    """Body of detect_document, on the document thread."""
+def _detect_document_sync(
+    request: Request,
+    raw: bytes,
+    upload_filename: str | None,
+    theme: str,
+    job_id: str | None = None,
+    render: bool = True,
+):
+    """Body of detect_document, on the document thread. The extension's
+    document API (documents_api.py, D-068) runs this very function, so that
+    both accesses share the engine, the rules, the quotas and the audit: it
+    chooses the job id itself and asks for no HTML (`render=False`); the
+    review data it serves is the job's "review" entry, filled by the same
+    handlers for both accesses."""
 
     size_mb = len(raw) / (1024 * 1024)
     if size_mb > MAX_UPLOAD_MB:
@@ -3410,13 +3428,13 @@ def _detect_document_sync(request: Request, raw: bytes, upload_filename: str | N
     with _PENDING_JOBS_LOCK:
         _reserve_pending_place(user_sub)
     try:
-        return _detect_reserved(raw, kind, theme, filename_hash, user_sub, size_mb)
+        return _detect_reserved(raw, kind, theme, filename_hash, user_sub, size_mb, job_id, render)
     finally:
         with _PENDING_JOBS_LOCK:
             _release_pending_place(user_sub)
 
 
-def _detect_reserved(raw, kind, theme, filename_hash, user_sub, size_mb):
+def _detect_reserved(raw, kind, theme, filename_hash, user_sub, size_mb, job_id=None, render=True):
     """Rest of _detect_document_sync, once a pending place is reserved."""
 
     # The `theme` field is a form field freely controlled by the
@@ -3437,18 +3455,96 @@ def _detect_reserved(raw, kind, theme, filename_hash, user_sub, size_mb):
     if theme and selected_theme is None:
         log.warning("Thème inconnu demandé (%r), poursuite sans thème", theme)
 
-    job_id = uuid.uuid4().hex
+    job_id = job_id or uuid.uuid4().hex
 
     if kind == "docx":
-        return _handle_detect_docx(raw, theme, selected_theme, job_id, filename_hash, user_sub, size_mb)
+        return _handle_detect_docx(raw, theme, selected_theme, job_id, filename_hash, user_sub, size_mb, render)
     if kind == "csv":
-        return _handle_detect_csv(raw, theme, selected_theme, job_id, filename_hash, user_sub, size_mb)
+        return _handle_detect_csv(raw, theme, selected_theme, job_id, filename_hash, user_sub, size_mb, render)
     if kind == "image":
-        return _handle_detect_image(raw, theme, selected_theme, job_id, filename_hash, user_sub, size_mb)
-    return _handle_detect_pdf(raw, theme, selected_theme, job_id, filename_hash, user_sub, size_mb)
+        return _handle_detect_image(raw, theme, selected_theme, job_id, filename_hash, user_sub, size_mb, render)
+    return _handle_detect_pdf(raw, theme, selected_theme, job_id, filename_hash, user_sub, size_mb, render)
 
 
-def _handle_detect_pdf(raw, theme, selected_theme, job_id, filename_hash, user_sub, size_mb):
+def _group_attr(cluster: dict) -> str:
+    """Same occurrence-group marker as the review pages' data-group attribute."""
+    return hashlib.md5(cluster["group_key"].encode()).hexdigest()[:12] if cluster.get("group_key") else ""
+
+
+def _pixel_review_data(page_sizes: list[tuple[float, float]], zoom: float, clusters: list[dict]) -> dict:
+    """Review data of a PDF or image job for the extension's document API
+    (D-068): the same clusters as the review page, rectangles in page units
+    (PDF points; image pixels), i.e. preview pixels divided by `zoom`."""
+    return {
+        "zoom": zoom,
+        "pages": [[width, height] for width, height in page_sizes],
+        "zones": [
+            {
+                "id": c["id"],
+                "page": c["page"],
+                "rect": [value / zoom for value in c["display_rect"]],
+                "entity_types": c["entity_types"],
+                "group": _group_attr(c),
+            }
+            for c in clusters
+        ],
+    }
+
+
+def _text_review_zones(clusters: list[dict], shown_blocks: set) -> list[dict]:
+    """Text clusters of the blocks the review page shows, as the API serves them."""
+    return [
+        {
+            "id": c["id"],
+            "block": c["block_id"],
+            "start": c["start"],
+            "end": c["end"],
+            "entity_types": c["entity_types"],
+            "group": _group_attr(c),
+        }
+        for c in clusters
+        if c["block_id"] in shown_blocks
+    ]
+
+
+def _docx_review_data(blocks: list, block_texts: list[str], clusters: list[dict], document: WordDocument) -> dict:
+    """Review data of a DOCX job (D-068): the non-empty blocks the review page
+    shows (same MAX_REVIEW_ROWS cut), their clusters, the document's images."""
+    shown = []
+    truncated = False
+    for block_id, (label, _, _table_ref) in enumerate(blocks):
+        if not block_texts[block_id].strip():
+            continue
+        if len(shown) >= MAX_REVIEW_ROWS:
+            truncated = True
+            break
+        shown.append({"id": block_id, "label": label, "text": block_texts[block_id]})
+    images = [
+        {"id": str(part.partname), "content_type": part.content_type or "application/octet-stream", "bytes": len(part.blob)}
+        for part in _collect_docx_image_parts(document)[:MAX_DOCX_IMAGES]
+    ]
+    return {
+        "blocks": shown,
+        "truncated": truncated,
+        "zones": _text_review_zones(clusters, {block["id"] for block in shown}),
+        "images": images,
+    }
+
+
+def _csv_review_data(rows: list[list[str]], clusters: list[dict]) -> dict:
+    """Review data of a CSV job (D-068): the rows the review page shows (same
+    MAX_REVIEW_ROWS cut), their clusters (block id "row:column")."""
+    shown_rows = rows[:MAX_REVIEW_ROWS]
+    shown = {f"{r}:{c}" for r, row in enumerate(shown_rows) for c in range(len(row))}
+    return {
+        "rows": shown_rows,
+        "truncated": len(rows) > MAX_REVIEW_ROWS,
+        "total_rows": len(rows),
+        "zones": _text_review_zones(clusters, shown),
+    }
+
+
+def _handle_detect_pdf(raw, theme, selected_theme, job_id, filename_hash, user_sub, size_mb, render=True):
     """PDF detection logic — unchanged from the PDF-only version,
     only extracted into its own function to allow dispatching."""
     try:
@@ -3477,9 +3573,11 @@ def _handle_detect_pdf(raw, theme, selected_theme, job_id, filename_hash, user_s
         clusters = _cluster_detections(detections)
 
         page_sizes = []
+        page_points = []
         for page in doc:
             r = page.rect
             page_sizes.append((round(r.width * PREVIEW_ZOOM), round(r.height * PREVIEW_ZOOM)))
+            page_points.append((r.width, r.height))
     except HTTPException:
         raise
     except Exception as exc:
@@ -3506,6 +3604,7 @@ def _handle_detect_pdf(raw, theme, selected_theme, job_id, filename_hash, user_s
             "detections": detections,
             "localization_issues": localization_issues,
             "clusters": {c["id"]: c["member_ids"] for c in clusters},
+            "review": _pixel_review_data(page_points, PREVIEW_ZOOM, clusters),
             "theme": theme,
             "filename_hash": filename_hash,
             "user_sub": user_sub,
@@ -3532,6 +3631,8 @@ def _handle_detect_pdf(raw, theme, selected_theme, job_id, filename_hash, user_s
             "Job %s: localisation PDF (EXT-35, D-026) : %s",
             job_id, json.dumps(localization_issues, sort_keys=True),
         )
+    if not render:
+        return None
     warning_html = ""
     if issue_counts:
         types = ", ".join(f"{entity_type} ({count})" for entity_type, count in sorted(issue_counts.items()))
@@ -3744,7 +3845,7 @@ def _build_pixel_review_page(
     """)
 
 
-def _handle_detect_image(raw, theme, selected_theme, job_id, filename_hash, user_sub, size_mb):
+def _handle_detect_image(raw, theme, selected_theme, job_id, filename_hash, user_sub, size_mb, render=True):
     """
     Image detection: input validation (_open_and_validate_image), OCR +
     PII detection (_detect_image), then the same pixel review screen as
@@ -3783,6 +3884,7 @@ def _handle_detect_image(raw, theme, selected_theme, job_id, filename_hash, user
             "image_format": image_format,
             "detections": detections,
             "clusters": {c["id"]: c["member_ids"] for c in clusters},
+            "review": _pixel_review_data([(width, height)], 1.0, clusters),
             "theme": theme,
             "filename_hash": filename_hash,
             "user_sub": user_sub,
@@ -3796,11 +3898,13 @@ def _handle_detect_image(raw, theme, selected_theme, job_id, filename_hash, user
         job_id, filename_hash, len(detections), len(clusters), theme or "aucun",
     )
 
+    if not render:
+        return None
     pages_html = _build_page_containers_html(job_id, [(width, height)], clusters)
     return _build_pixel_review_page(job_id, len(clusters), pages_html)
 
 
-def _handle_detect_docx(raw, theme, selected_theme, job_id, filename_hash, user_sub, size_mb):
+def _handle_detect_docx(raw, theme, selected_theme, job_id, filename_hash, user_sub, size_mb, render=True):
     try:
         document = WordDocument(io.BytesIO(raw))
     except Exception as exc:
@@ -3834,6 +3938,7 @@ def _handle_detect_docx(raw, theme, selected_theme, job_id, filename_hash, user_
             "raw_docx": raw,
             "detections": detections,
             "clusters": {c["id"]: c["member_ids"] for c in clusters},
+            "review": _docx_review_data(blocks, block_texts, clusters, document),
             "theme": theme,
             "filename_hash": filename_hash,
             "user_sub": user_sub,
@@ -3847,6 +3952,8 @@ def _handle_detect_docx(raw, theme, selected_theme, job_id, filename_hash, user_
         job_id, filename_hash, len(detections), len(clusters), theme or "aucun",
     )
 
+    if not render:
+        return None
     clusters_by_block: dict[int, list[dict]] = {}
     for c in clusters:
         clusters_by_block.setdefault(c["block_id"], []).append(c)
@@ -3888,7 +3995,7 @@ def _handle_detect_docx(raw, theme, selected_theme, job_id, filename_hash, user_
     )
 
 
-def _handle_detect_csv(raw, theme, selected_theme, job_id, filename_hash, user_sub, size_mb):
+def _handle_detect_csv(raw, theme, selected_theme, job_id, filename_hash, user_sub, size_mb, render=True):
     text, _encoding = _decode_csv_bytes(raw)
     delimiter = _detect_csv_delimiter(text)
     rows = _parse_csv_rows(text, delimiter)
@@ -3922,6 +4029,7 @@ def _handle_detect_csv(raw, theme, selected_theme, job_id, filename_hash, user_s
             "csv_delimiter": delimiter,
             "detections": detections,
             "clusters": {c["id"]: c["member_ids"] for c in clusters},
+            "review": _csv_review_data(rows, clusters),
             "theme": theme,
             "filename_hash": filename_hash,
             "user_sub": user_sub,
@@ -3935,6 +4043,8 @@ def _handle_detect_csv(raw, theme, selected_theme, job_id, filename_hash, user_s
         job_id, filename_hash, len(detections), len(clusters), theme or "aucun", delimiter,
     )
 
+    if not render:
+        return None
     clusters_by_block: dict[str, list[dict]] = {}
     for c in clusters:
         clusters_by_block.setdefault(c["block_id"], []).append(c)
@@ -4496,8 +4606,13 @@ def _finalize_document_sync(
     manual_zones: str,
     redacted_image_ids: str,
     response_format: str,
+    channel: str | None = None,
 ):
-    """Body of finalize_document, on the document thread (unchanged)."""
+    """Body of finalize_document, on the document thread. `channel` is set
+    only by the extension's document API (documents_api.py, D-068), never by
+    a form field: it goes into the audit event, and the function then hands
+    back the output file instead of a response (the API moves it out of the
+    web download's reach and deletes it at the first download)."""
     # Ownership checked BEFORE removing the job from the queue (see
     # _get_pending_job_for): a third party can neither finalize nor destroy
     # another user's job under review.
@@ -4596,7 +4711,19 @@ def _finalize_document_sync(
         manually_excluded=excluded_count,
         manually_added=manual_count,
         **extra_audit,
+        **({"channel": channel} if channel else {}),
     )
+
+    if channel is not None:
+        return {
+            "output_path": output_path,
+            "kind": kind,
+            "theme": theme,
+            "summary": summary,
+            "total": total,
+            "excluded": excluded_count,
+            "manual": manual_count,
+        }
 
     _schedule_cleanup(output_path)
 
@@ -4834,3 +4961,46 @@ def _build_text_api_router(settings: text_api.TextApiSettings) -> APIRouter:
 
 if TEXT_API_SETTINGS.enabled:
     app.include_router(_build_text_api_router(TEXT_API_SETTINGS))
+
+
+# ---------------------------------------------------------------------------
+# Document API of the browser extension (/api/v1/documents, D-068).
+# ---------------------------------------------------------------------------
+# Disabled by default (ENABLE_DOCUMENTS_API=false): the router is never built
+# and the document flow is strictly unchanged. The router borrows the web
+# flow's own functions (same engine, rules, quotas, audit): see
+# documents_api.py for what differs (token, Origin, owner of the result).
+DOCUMENTS_API_SETTINGS = documents_api.DocumentsApiSettings.from_env()
+
+
+def _documents_api_deps() -> documents_api.DocumentsApiDeps:
+    return documents_api.DocumentsApiDeps(
+        run_document_work=_run_document_work,
+        detect=lambda request, raw, filename, theme, job_id: _detect_document_sync(
+            request, raw, filename, theme, job_id=job_id, render=False
+        ),
+        pending_job=lambda job_id, request, pop: _get_pending_job_for(job_id, request, pop=pop),
+        preview=_preview_image_sync,
+        finalize=lambda request, job_id, excluded, zones, images: _finalize_document_sync(
+            request, job_id, excluded, zones, images, "json", channel="extension"
+        ),
+        docx_image_parts=lambda raw: _collect_docx_image_parts(WordDocument(io.BytesIO(raw)))[:MAX_DOCX_IMAGES],
+        document_user=_document_user,
+        record_audit=_record_audit_event,
+        schedule_cleanup=lambda path, delay: _schedule_cleanup(path, delay),
+        strings=STRINGS,
+        themes=THEMES,
+        allowed_origins=TEXT_API_SETTINGS.allowed_origins,
+        results_dir=WORKDIR / EXTENSION_RESULTS_DIRNAME,
+        file_ttl_seconds=FILE_TTL_SECONDS,
+        review_ttl_seconds=JOB_REVIEW_TTL_SECONDS,
+        max_manual_zones=MAX_MANUAL_ZONES,
+        max_excluded_ids=MAX_EXCLUDED_IDS,
+        max_docx_images=MAX_DOCX_IMAGES,
+        max_docx_image_preview_bytes=MAX_DOCX_IMAGE_PREVIEW_BYTES,
+        preview_zoom=PREVIEW_ZOOM,
+    )
+
+
+if DOCUMENTS_API_SETTINGS.enabled:
+    app.include_router(documents_api.create_router(_documents_api_deps()))

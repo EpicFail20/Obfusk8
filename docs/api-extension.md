@@ -36,6 +36,11 @@ majeure et nouveau préfixe sinon).
 | `GET` | `/api/v1/version` | Version de l'API et de la configuration de détection, thèmes disponibles, plafond de taille |
 | `POST` | `/api/v1/text/analyze` | Détection : liste des entités avec leurs positions |
 | `POST` | `/api/v1/text/pseudonymize` | Texte pseudonymisé et table de correspondance |
+| `POST` | `/api/v1/documents` | Documents (D-068, §2.4) : dépôt d'un fichier, détection, données de révision |
+| `GET`, `DELETE` | `/api/v1/documents/{job_id}` | Révision (onglet rechargé) ; annulation d'une révision ou effacement d'un résultat |
+| `GET` | `/api/v1/documents/{job_id}/pages/{n}`, `…/images/{i}` | Aperçu d'une page (PDF, image) ; image d'un DOCX |
+| `POST` | `/api/v1/documents/{job_id}/finalize` | Génération du fichier final selon la révision |
+| `GET` | `/api/v1/documents/{job_id}/result`, `…/result/pages/{n}` | Fichier final (effacé au premier téléchargement complet) ; aperçu de ses pages |
 
 Toutes les routes passent par la chaîne existante : Traefik → `oidc-auth` (oauth2-proxy) → limitation de débit → plafond de corps →
 `gateway-secret@file` → application. Elles ont leur **propre routeur Traefik** (§7), sans `oauth2-errors` depuis la phase 2 (§8).
@@ -155,6 +160,73 @@ Règles :
    il n'existe pas d'endpoint de restauration.
 7. `mapping` est trié par ordre de première apparition dans le texte. **Il contient les données sensibles en clair** : l'extension doit le garder
    en mémoire seulement le temps de la conversation, jamais dans un stockage persistant ni dans des journaux.
+
+### 2.4 Documents : `/api/v1/documents` (D-068)
+
+Onglet « Documents » de l'extension : le **flux documents existant** (même détection, mêmes règles, même fil de traitement, mêmes
+quotas, même journal d'audit que l'interface web), exposé en JSON. Drapeau `ENABLE_DOCUMENTS_API` (désactivé par défaut ; exige
+`ENABLE_EXTENSION_API` et `ENABLE_EXTENSION_OIDC`). Code : `app/documents_api.py`.
+
+**Contrôles, dans cet ordre, sur toutes les routes** : identité (403 `forbidden`), **jeton d'accès toujours exigé** (401
+`bearer_required`, laboratoire compris, quelle que soit la valeur d'`EXTENSION_REQUIRE_BEARER` : une requête authentifiée par le cookie
+est refusée), `Origin` (§8.1 : exigée et autorisée sur `POST` et `DELETE` ; vérifiée si présente sur `GET`, 403 `origin_refused`), puis
+lecture du corps. Un `job_id` mal formé, inconnu, expiré **ou appartenant à un autre utilisateur** reçoit la même réponse 404
+(`Job introuvable ou expiré`), sans rien modifier. Toutes les réponses : `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
+`Content-Security-Policy: default-src 'none'`, en-tête `X-Request-ID`. Erreurs : JSON `{"detail": …, "request_id": …}`, message traduit
+(`UI_LANG`) ; les erreurs du flux documents gardent leur code et leur message (413 taille, 400 type ou fichier illisible, 429 quota par
+utilisateur avec `Retry-After`, 503 plafond global).
+
+**`POST /api/v1/documents`** — `multipart/form-data` : `file` (obligatoire) et `theme` (facultatif ; clé d'un thème de
+`GET /api/v1/version`, 422 sinon). Tout autre champ : 400. Taille `MAX_UPLOAD_MB`, antivirus, type déterminé par le contenu, quota
+**commun avec l'interface web** (`MAX_PENDING_JOBS_PER_USER`, `MAX_PENDING_JOBS`). **Synchrone** : la réponse arrive à la fin de la
+détection (au plus `MAX_DETECTION_SECONDS`, 90 s, plus l'attente du fil documents). Réponse 201 :
+
+```json
+{"job_id": "<32 hex>", "kind": "pdf", "theme": null, "expires_in_seconds": 900, "unlocated": {},
+ "zoom": 2.0, "pages": [[595.0, 842.0]],
+ "zones": [{"id": "<12 hex>", "page": 0, "rect": [72.0, 70.1, 160.4, 83.6], "entity_types": ["PERSON"], "group": "<12 hex ou vide>"}]}
+```
+
+- **PDF, image** : `pages` = taille de chaque page **en unités de page** (points PDF ; pixels d'une image), `rect` en unités de page,
+  origine en haut à gauche ; `zoom` = facteur des aperçus (`pages/{n}` est rendu à `zoom` × la taille de la page). `unlocated` : types et
+  nombres de valeurs détectées mais non localisées sur la page (avertissement de l'interface web, EXT-35).
+- **DOCX** : `blocks` (`id`, `label`, `text`), blocs non vides dans l'ordre, coupés à `MAX_REVIEW_ROWS` (`truncated`) ; `zones` avec
+  `block`, `start`, `end` (points de code) et `start_utf16`, `end_utf16` (unités UTF-16) ; `images` (`index`, `content_type`, `bytes`,
+  `previewable`), non masquées par défaut.
+- **CSV** : `rows` (cellules), coupées à `MAX_REVIEW_ROWS` (`truncated`, `total_rows`) ; `zones` avec `block` = `"ligne:colonne"`.
+- `group` : zones d'une même valeur répétée ; l'interface web décoche toutes les zones d'un groupe d'un seul clic.
+- Ces données contiennent le texte du document : à garder en mémoire de la page seulement, jamais dans un stockage.
+
+**`GET /api/v1/documents/{job_id}`** — la même révision tant que le travail est en attente (`JOB_REVIEW_TTL_SECONDS`, 15 min).
+**`GET …/pages/{n}`** — aperçu PNG (PDF) ou image d'origine (image) de la page `n`. **`GET …/images/{i}`** — image `i` d'un DOCX
+(PNG, JPEG, GIF, BMP jusqu'à `MAX_DOCX_IMAGE_PREVIEW_BYTES` ; sinon 404 « aperçu indisponible »).
+
+**`POST …/finalize`** — `application/json`, strict (champ inconnu, type ou valeur invalide : 400 ; corps de plus de 128 Kio : 413) :
+
+```json
+{"excluded": ["<id de zone>"], "manual_zones": [{"page": 0, "rect": [x0, y0, x1, y1]}], "redacted_images": [0]}
+```
+
+Les zones détectées sont **masquées par défaut** ; `excluded` liste celles que l'agent a décochées. `manual_zones` (PDF et image
+seulement, sinon 400) : rectangles en unités de page, `x0 < x1`, `y0 < y1`, finis, page existante. `redacted_images` (DOCX seulement) :
+index des images à remplacer par un carré noir. Plafonds : `MAX_EXCLUDED_IDS`, `MAX_MANUAL_ZONES`, `MAX_DOCX_IMAGES` (400, mêmes messages
+que l'interface web). Réponse : `job_id`, `kind`, `filename` (`caviarde_<thème>_<8 car.>.<ext>`, convention de l'interface web),
+`entities_found`, `total_redactions`, `manually_excluded`, `manually_added`, `expires_in_seconds` (`FILE_TTL_SECONDS`).
+
+**`GET …/result`** — le fichier final, **à son propriétaire seulement**, `Content-Disposition: attachment`. Il est **effacé dès le premier
+téléchargement complet** ; sinon à `DELETE` ou au bout de `FILE_TTL_SECONDS` (10 min). Il est rangé hors de portée de
+`/api/download/{job_id}` de l'interface web, qui n'a pas de contrôle de propriétaire (audit 1.18). **`GET …/result/pages/{n}`** — aperçu du
+fichier final (PDF, image) avant téléchargement.
+
+**`DELETE …/{job_id}`** — annule une révision (`{"status": "cancelled"}`, place du quota rendue) ou efface un résultat
+(`{"status": "deleted"}`). Disponible même si `ENABLE_JOB_CANCEL=false` : l'extension s'en sert à chaque effacement.
+
+**Audit** : `audit.log`, mêmes événements que l'interface web (finalisation, `cancellation`), avec `"channel": "extension"`, plus
+`deletion` (résultat effacé avant téléchargement). Aucun nom de fichier ni contenu ; journal applicatif : identifiants, tailles, nombres.
+
+**Délais d'attente** : Traefik 3.7 n'en impose aucun à l'attente de la réponse (`writeTimeout` 0, `responseHeaderTimeout` 0, valeurs
+par défaut) ; `readTimeout` (60 s par défaut) borne la **lecture de la requête**, corps compris. Mesures et délai du client : compte rendu
+de la phase (`docs/phase-documents-report.md`).
 
 ## 3. Erreurs
 
