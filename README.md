@@ -147,3 +147,11 @@ Les dépendances (paquets Python, images de base et tierces) se mettent à jour 
 
 This project is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0).
 See [LICENSE](./LICENSE) for details.
+
+### Données tierces
+
+La liste de prénoms `app/name_hints_firstnames.txt` (indices de noms de l'API texte) n'est **pas** sous AGPL-3.0 : elle reste sous
+[Licence Ouverte / Open Licence version 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence) (Etalab). Source : INSEE,
+« [Fichier des prénoms](https://www.insee.fr/fr/statistiques/8595130) » (État civil), fichier national, naissances 1900-2025, paru et mis à
+jour le 16/07/2026. Transformations : prénoms rares regroupés par l'INSEE retirés, minuscules, naissances additionnées (doublons fusionnés),
+prénoms d'au moins 500 naissances. Mention complète : [NOTICE](./NOTICE).

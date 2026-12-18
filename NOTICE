@@ -1,0 +1,52 @@
+Obfusk8
+Copyright (C) 2026 CARROLAGGI Xavier
+
+The code of this project is licensed under the GNU Affero General Public
+License v3.0 (AGPL-3.0), see LICENSE.
+
+Third-party data / Données tierces
+==================================
+
+app/name_hints_firstnames.txt
+-----------------------------
+
+EN - List of given names used by the name hints of the text API
+(app/name_hints.py, EXT-46). This file is NOT under the AGPL-3.0: it stays
+under the Licence Ouverte / Open Licence version 2.0 (Etalab),
+https://www.etalab.gouv.fr/licence-ouverte-open-licence
+
+  Source: INSEE (Institut national de la statistique et des études
+  économiques), "Fichier des prénoms" (État civil), national file, births in
+  France 1900-2025, https://www.insee.fr/fr/statistiques/8595130
+  Published 2026-07-16; last update of the source: 2026-07-16 (no later
+  update shown on the page on 2026-12-18).
+  Archive: prenoms-2025-nat_csv.zip,
+  SHA-256 4c3662bbc75a021a2203b9bed0beff7e85c7928779b88602814ed407cfee512e
+  Transformations (tools/firstnames/build_firstnames.py, deterministic):
+  the INSEE rare-name group ("_PRENOMS_RARES") is removed; names are put in
+  lower case and Unicode NFC; births are summed over sex and years
+  (duplicates merged, one line per name); only given names with at least
+  500 births are kept, sorted; counts, sex and years are dropped. At run
+  time the application also ignores function words and adds the forms
+  without accents (in memory only).
+
+FR - Liste de prénoms utilisée par les indices de noms de l'API texte
+(app/name_hints.py, EXT-46). Ce fichier n'est PAS sous AGPL-3.0 : il reste
+sous Licence Ouverte / Open Licence version 2.0 (Etalab),
+https://www.etalab.gouv.fr/licence-ouverte-open-licence
+
+  Source : INSEE (Institut national de la statistique et des études
+  économiques), « Fichier des prénoms » (État civil), fichier national,
+  naissances en France de 1900 à 2025,
+  https://www.insee.fr/fr/statistiques/8595130
+  Paru le 16/07/2026 ; dernière mise à jour de la source : 16/07/2026
+  (aucune mise à jour ultérieure affichée sur la page le 18/12/2026).
+  Archive : prenoms-2025-nat_csv.zip,
+  SHA-256 4c3662bbc75a021a2203b9bed0beff7e85c7928779b88602814ed407cfee512e
+  Transformations (tools/firstnames/build_firstnames.py, déterministe) :
+  retrait du regroupement des prénoms rares de l'INSEE (« _PRENOMS_RARES ») ;
+  mise en minuscules et en forme Unicode NFC ; naissances additionnées sur
+  les sexes et les années (doublons fusionnés, un prénom par ligne) ;
+  conservation des seuls prénoms d'au moins 500 naissances, triés ; ni
+  effectif, ni sexe, ni année. À l'exécution, l'application ignore en outre
+  les mots outils et ajoute les formes sans accents (en mémoire seulement).

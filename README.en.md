@@ -144,3 +144,11 @@ Dependencies (Python packages, base and third-party images) are updated with the
 
 This project is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0).
 See [LICENSE](./LICENSE) for details.
+
+### Third-party data
+
+The list of given names `app/name_hints_firstnames.txt` (name hints of the text API) is **not** under the AGPL-3.0: it stays under the
+[Licence Ouverte / Open Licence version 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence) (Etalab). Source: INSEE,
+"[Fichier des prénoms](https://www.insee.fr/fr/statistiques/8595130)" (État civil), national file, births 1900-2025, published and last
+updated on 2026-07-16. Transformations: INSEE rare-name group removed, lower case, births summed (duplicates merged), given names with at
+least 500 births. Full notice: [NOTICE](./NOTICE).

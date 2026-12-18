@@ -40,12 +40,19 @@ ARCHIVE_SHA256 = "4c3662bbc75a021a2203b9bed0beff7e85c7928779b88602814ed407cfee51
 MEMBER = "prenoms-2025-nat.csv"
 MIN_BIRTHS = 500
 OUT = Path(__file__).resolve().parents[2] / "app" / "name_hints_firstnames.txt"
+# The source notice required by the Licence Ouverte 2.0 (decision of 2026-12-18, D-065): kept under
+# that licence, not relicensed; same text in NOTICE and docs/DEPENDENCIES.md.
 HEADER = (
     "# EXT-46 (D-064): given names for the name hints of the text API (app/name_hints.py).\n"
-    "# Source: INSEE, Fichier des prenoms, national file, edition of 2026-07-16 (births 1900-2025),\n"
-    "# https://www.insee.fr/fr/statistiques/8595130 - Licence Ouverte / Open Licence 2.0 (Etalab).\n"
+    '# Source: INSEE, "Fichier des prenoms" (Etat civil), national file (France, births 1900-2025),\n'
+    "# published 2026-07-16, last update of the source 2026-07-16 (no later update shown on 2026-12-18),\n"
+    "# https://www.insee.fr/fr/statistiques/8595130\n"
+    "# Licence: Licence Ouverte / Open Licence version 2.0 (Etalab), https://www.etalab.gouv.fr/licence-ouverte-open-licence\n"
+    "# This derived file stays under the Licence Ouverte 2.0 (not under the AGPL-3.0 of the code).\n"
     f"# Archive prenoms-2025-nat_csv.zip, SHA-256 {ARCHIVE_SHA256}.\n"
-    f"# Derived by tools/firstnames/build_firstnames.py: lower case, total births >= {MIN_BIRTHS}.\n"
+    "# Transformations (tools/firstnames/build_firstnames.py): INSEE rare-name group removed,\n"
+    "# lower case and Unicode NFC, births summed over sex and years (duplicates merged, one line\n"
+    f"# per name), given names with at least {MIN_BIRTHS} births kept, sorted; counts, sex and years dropped.\n"
 )
 
 

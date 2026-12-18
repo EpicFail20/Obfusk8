@@ -1,8 +1,13 @@
 # EXT-46 (D-064): given names for the name hints of the text API (app/name_hints.py).
-# Source: INSEE, Fichier des prenoms, national file, edition of 2026-07-16 (births 1900-2025),
-# https://www.insee.fr/fr/statistiques/8595130 - Licence Ouverte / Open Licence 2.0 (Etalab).
+# Source: INSEE, "Fichier des prenoms" (Etat civil), national file (France, births 1900-2025),
+# published 2026-07-16, last update of the source 2026-07-16 (no later update shown on 2026-12-18),
+# https://www.insee.fr/fr/statistiques/8595130
+# Licence: Licence Ouverte / Open Licence version 2.0 (Etalab), https://www.etalab.gouv.fr/licence-ouverte-open-licence
+# This derived file stays under the Licence Ouverte 2.0 (not under the AGPL-3.0 of the code).
 # Archive prenoms-2025-nat_csv.zip, SHA-256 4c3662bbc75a021a2203b9bed0beff7e85c7928779b88602814ed407cfee512e.
-# Derived by tools/firstnames/build_firstnames.py: lower case, total births >= 500.
+# Transformations (tools/firstnames/build_firstnames.py): INSEE rare-name group removed,
+# lower case and Unicode NFC, births summed over sex and years (duplicates merged, one line
+# per name), given names with at least 500 births kept, sorted; counts, sex and years dropped.
 aaliyah
 aaron
 abby

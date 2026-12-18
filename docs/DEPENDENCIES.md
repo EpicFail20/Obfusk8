@@ -336,3 +336,17 @@ utilisée par les indices de noms de l'API texte (`app/name_hints.py`, EXT-46). 
 
 Compatibilité avec l'AGPL-3.0 (supposée, à confirmer par l'humain) : la Licence Ouverte 2.0 est une licence de données permissive, compatible
 avec CC-BY 2.0 et l'ODC-BY ; elle n'impose que la mention de la source, présente dans le fichier.
+
+**Décision humaine du 2026-12-18 (D-065)** : licence validée, à deux conditions, appliquées :
+- le fichier **reste sous Licence Ouverte / Open Licence version 2.0** (Etalab, `https://www.etalab.gouv.fr/licence-ouverte-open-licence`,
+  adresse donnée par l'API des licences de data.gouv.fr, identifiant `lov2`) ; il n'est **pas** placé sous AGPL-3.0. Indiqué dans
+  `NOTICE` (FR/EN), dans la section « Données tierces » / « Third-party data » des deux README et dans l'en-tête du fichier ;
+- mention complète : INSEE, « Fichier des prénoms » (État civil), fichier national, naissances 1900-2025,
+  `https://www.insee.fr/fr/statistiques/8595130` ; paru le 16/07/2026, **dernière mise à jour de la source : 16/07/2026** (page lue le
+  2026-12-18 : « Paru le 16/07/2026 », aucune mise à jour ultérieure affichée) ; transformations : retrait du regroupement
+  `_PRENOMS_RARES`, minuscules et forme NFC, naissances additionnées sur les sexes et les années (doublons fusionnés, un prénom par
+  ligne), seuil de 500 naissances, tri ; ni effectif, ni sexe, ni année. À l'exécution : mots outils ignorés, formes sans accents
+  ajoutées en mémoire.
+- En-tête du fichier enrichi (régénéré depuis l'archive épinglée par `tools/firstnames/build_firstnames.py`) : **prénoms identiques**
+  (5 287, `diff` des lignes hors commentaires vide), empreinte du fichier `sha256:47edbdbd0b6741db…` (était `157c76c3…`).
+- Relecture par le service juridique de l'établissement (D-045) : à faire, risque jugé faible.
