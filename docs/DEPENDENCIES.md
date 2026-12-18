@@ -431,3 +431,16 @@ caractères 74,2 ms) ; banc EXT-46 en processus identique ; bout en bout et zone
 
 Contrôles : Traefik relit ses routes par le proxy (une erreur passagère `unexpected EOF` pendant le redémarrage, puis 200) ; comptes 1 à
 3, API texte 34/34, jeton 0 échec, documents 8/8 `exposed=0`, journaux sans contenu ni jeton, ports sur `BIND_ADDRESS`.
+
+### Lot 5 — Keycloak (laboratoire seulement)
+
+| Image | Avant | Retenue | Condensat (index) | Dernière stable observée | trivy (HIGH/CRITICAL) | Licence | Remarque |
+|---|---|---|---|---|---|---|---|
+| `quay.io/keycloak/keycloak` | 26.8.2 (`7e66a96e…`) | **26.8.3** | `sha256:d4b6ba7b…` | 26.8.3 (GitHub, 2026-12-15) | 1 HIGH sans correctif (`will_not_fix` : CVE-2026-91403, défiance des AC intermédiaires eMudhra dans OpenJDK ; Keycloak ne contacte aucun service externe au laboratoire, `app-internal` sans sortie) (avant : 7 HIGH corrigeables, 6 système et 1 Java, plus le même sans correctif) | Apache-2.0 | Correctifs de sécurité de 26.8.3 : CVE-2026-18967 (SAML OneTimeUse), -97176 (`acr` essentiel contourné), -105302 (mappeur de note de session), -107604 (`view-clients` et secret client), -109082 (CIBA), -114438 (OTP). Même volume `keycloak-data-v26-8`, sauvegardé avant (`~/obfusk8-backups/keycloak-data-v26-8-avant-maint-20261218.tgz`, mode 600, Keycloak arrêté) ; migration automatique observée (« migrated realm master to 26.8.3 », « migrated realm lab to 26.8.3 ») |
+
+Contrôles : comptes 1 à 3 connectés, `e2e_extension_oidc.py tokens` 0 échec, API texte 34/34, documents 8/8 `exposed=0`, journaux sans
+contenu ni jeton ; restriction d'administration vérifiée depuis une adresse hors de `KEYCLOAK_ADMIN_ALLOWED_IPS` (pont Docker) :
+`/admin/` et `/realms/master/` 403, `/realms/lab/…` 200 ; depuis l'hôte, dans la plage du laboratoire : 302 et 200 (attendu).
+Avertissements au démarrage (fonctions dépréciées `identity-brokering-api:v1`, `twitter-broker:v1`, option `shouldAttachRoute`) :
+journaux seulement.
+
