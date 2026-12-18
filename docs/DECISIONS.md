@@ -1159,3 +1159,30 @@ nouveaux artefacts à maintenir ; mises à jour au fil de l'eau pendant le proto
 **Conséquences** : la passe de fin de prototype comprend la veille complète (§7), la revérification d'EXT-72 et EXT-73, les évolutions de
 détection en attente (`BACKLOG-detection.md`, dont le flux documents, D-065 point 3) et Playwright. Le lot de maintenance « avant
 toute nouvelle fonctionnalité » (D-065 point 4) est fait (D-066).
+
+## D-068 — Phase « Documents dans l'extension » — décisions humaines du 2026-12-18
+
+Consignée aussi dans l'extension (D-023). Branches `feat/documents-api` (serveur) et `feat/documents` (extension) ; rien n'est poussé.
+Feuille de route : D-061 (extension D-018). Priorités : D-067 (mises à jour de sécurité et évolutions de détection reportées ;
+garde-fous seulement).
+
+1. **Le caviardage de documents s'intègre à l'extension**, dans un **onglet « Documents »** (page de l'extension, comme l'espace de
+   travail), authentifié par le **jeton de l'extension**. L'interface web reste disponible **en secours** ; son retrait sera décidé
+   après le pilote. **Même moteur, mêmes règles** : aucune différence de détection entre les deux accès (le flux documents n'a pas les
+   indices de noms, D-064). Trois lots : a, API documents sous `/api/v1/` ; b, onglet Documents ; c, zones manuelles.
+2. **Jeton obligatoire sur `/api/v1/documents`, partout, laboratoire compris** : une requête authentifiée par le cookie de session est
+   refusée (401 `bearer_required`), quelle que soit la valeur d'`EXTENSION_REQUIRE_BEARER`.
+3. **Analyse synchrone** (comme l'interface web) pour le prototype. Si un effacement complet (verrouillage, inactivité, « Tout effacer
+   et se déconnecter ») survient pendant l'analyse, l'extension, dès qu'elle reçoit la réponse, **supprime immédiatement le travail côté
+   serveur** au lieu de l'afficher (test). Si la page a été fermée entre-temps, la durée de conservation du serveur s'applique.
+   L'analyse en arrière-plan avec suivi d'état va au backlog. Délais d'attente de Traefik et du `fetch` vérifiés pour un document long
+   (OCR compris), valeurs consignées dans le compte rendu.
+4. **Résultat effacé au premier téléchargement réussi**, avec un bouton d'effacement disponible à tout moment.
+5. **Quota commun** au web et à l'extension pour un même utilisateur (mêmes `MAX_PENDING_JOBS_PER_USER` et `MAX_PENDING_JOBS`).
+6. **« Ajout d'un terme à masquer »** (D-061, extension D-018) : hors phase, au backlog.
+7. **Accord** pour modifier `docker-compose.yml` (deux routeurs Traefik et le nouveau drapeau) et les deux `env.*.example`
+   (`CLAUDE.md` §9).
+
+**Alternatives écartées** : cookie accepté au laboratoire (le jeton est la cible, et il ferme la falsification de requête) ; analyse
+asynchrone dès maintenant (plus lourde, au backlog) ; conservation du résultat pendant `FILE_TTL_SECONDS` après téléchargement
+(règle du web, plus longue).

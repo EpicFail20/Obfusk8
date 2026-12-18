@@ -25,6 +25,11 @@ nouvelle dépendance ou revalidation seccomp).
 
 ## Points liés, hors détection proprement dite
 
+- **Documents dans l'extension — analyse en arrière-plan avec suivi d'état** (D-068 point 3) : dépôt qui répond tout de suite, analyse
+  suivie par l'extension, annulation possible pendant l'analyse. Aujourd'hui synchrone : un travail dont la page a été fermée pendant
+  l'analyse reste jusqu'à `JOB_REVIEW_TTL_SECONDS` et occupe une place du quota.
+- **Ajout d'un terme à masquer pendant la révision** (D-061, extension D-018 ; D-068 point 6) : hors de la phase « Documents dans
+  l'extension », absent aussi de l'interface web.
 - **D-030** (version de la normalisation dans l'empreinte `detection_config`) : traité en phase 2 bis, étape G.
 - **EXT-19** (analyse toujours en français, noms anglais manqués) : changement de langue d'analyse, coût L (second modèle, mémoire de
   l'analyseur).
