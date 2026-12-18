@@ -167,6 +167,22 @@ prouvant qu'aucune exportation n'a lieu) ; docker-socket-proxy (D-040 point 8) ;
 
 Urgence validée : analyse d'exposition sous **24 h ouvrées**, correctif sous **72 h** si exposé. Sources d'alerte : §8.
 
+**Complément proposé le 2026-12-18 (phase « maintenance de sécurité », D-065 ; à valider)** :
+
+- **Veille mensuelle** inchangée (première semaine du mois) : §2 entier, `trivy` sur **toutes** les images en service (tierces
+  comprises), `pip-audit` sur les deux images Python, `npm audit` de l'extension, versions amont des images tierces.
+- **Veille immédiate** (analyse sous 24 h ouvrées, correctif sous 72 h si exposé) pour tout avis **HIGH ou CRITICAL sur un composant
+  exposé** : Traefik, oauth2-proxy, l'image `app`, le fournisseur d'identité en production. Exposé = joignable par une requête d'un
+  utilisateur, authentifié ou non. Sources : avis de sécurité GitHub des dépôts amont (§8), annonces de python.org.
+- **Règle D-065** : aucun pilote ni pentest avec une vulnérabilité HIGH ou CRITICAL **corrigeable** ; chaque vulnérabilité restante est
+  listée avec sa justification (sans correctif Debian, non atteignable, composant de laboratoire) et sa condition de levée.
+- **« Corrigeable » selon trivy n'est pas toujours corrigeable par nous** (constaté le 2026-12-18) : busybox d'Alpine dans l'image
+  Traefik (aucune image publiée ne l'embarque) ; bibliothèque standard de Go dans oauth2-proxy (aucune version d'oauth2-proxy ne la
+  corrige). Méthode : atteignabilité (`govulncheck -mode=binary` pour un binaire Go, lecture de l'usage pour un paquet système),
+  consignée dans `FINDINGS.md` avec la condition de levée, puis **décision humaine**.
+- **Étiquettes amont** : vérifier à chaque cycle qu'une version annoncée est bien publiée en image (docker-socket-proxy a déprécié ses
+  étiquettes de version à partir de v0.6.0 : `lts`, `latest` et `3.4`, reconstruites chaque semaine, à épingler par condensat).
+
 ## 8. Sources d'alerte entre deux cycles
 
 **Alertes de sécurité GitHub** (D-044 point 2) : *Settings → Code security* du dépôt, **Dependabot alerts** activées ;

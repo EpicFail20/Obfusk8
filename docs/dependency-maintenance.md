@@ -165,6 +165,22 @@ exported); docker-socket-proxy (D-040 point 8); capped numpy and thinc; gunicorn
 
 Approved emergency: exposure analysis within **24 business hours**, fix within **72 h** if exposed. Alert sources: §8.
 
+**Addition proposed on 2026-12-18 ("security maintenance" phase, D-065; to be approved)**:
+
+- **Monthly watch** unchanged (first week of the month): whole §2, `trivy` on **every** running image (third-party ones included),
+  `pip-audit` on both Python images, the extension's `npm audit`, upstream versions of the third-party images.
+- **Immediate watch** (analysis within 24 business hours, fix within 72 h if exposed) for any **HIGH or CRITICAL advisory on an exposed
+  component**: Traefik, oauth2-proxy, the `app` image, the identity provider in production. Exposed = reachable by a user's request,
+  authenticated or not. Sources: GitHub security advisories of the upstream repositories (§8), python.org announcements.
+- **D-065 rule**: no pilot and no pentest with a **fixable** HIGH or CRITICAL vulnerability; every remaining one is listed with its
+  justification (no Debian fix, not reachable, lab-only component) and its lifting condition.
+- **"Fixable" according to trivy is not always fixable by us** (observed on 2026-12-18): Alpine's busybox in the Traefik image (no
+  published image ships the fix); Go standard library in oauth2-proxy (no oauth2-proxy release fixes it). Method: reachability
+  (`govulncheck -mode=binary` for a Go binary, reading of our usage for a system package), recorded in `FINDINGS.md` with the lifting
+  condition, then a **human decision**.
+- **Upstream tags**: check at every cycle that an announced release is actually published as an image (docker-socket-proxy deprecated
+  its version tags from v0.6.0 on: `lts`, `latest` and `3.4`, rebuilt weekly, to be pinned by digest).
+
 ## 8. Alert sources between cycles
 
 **GitHub security alerts** (D-044 point 2): repository *Settings → Code security*, **Dependabot alerts** enabled; **Dependabot security

@@ -12,6 +12,13 @@
 # 413ebf60..., traefik 8301d6f6... (v3.7.20), keycloak 7e66a96e... (26.8.2),
 # oauth2-proxy c3415e86... (v7.15.6), docker-socket-proxy 1f5038b5...
 # (v0.5.0), busybox fd7dc986... (1.38.0).
+# Keycloak: the keycloak-data-v26-8 volume was migrated to 26.8.3 at the first
+# start of 26.8.3 (lot 5). Do not start 26.8.2 on it: stop keycloak, restore
+# ~/obfusk8-backups/keycloak-data-v26-8-avant-maint-20261218.tgz (taken with
+# Keycloak stopped) into the volume, then start this override. Tested on
+# 2026-12-18 after the phase without Keycloak:
+#   docker compose -f docker-compose.yml -f docker-compose.rollback-maint.yml \
+#     up -d --no-deps app presidio-analyzer traefik docker-socket-proxy
 # Configuration stays the current one; a full configuration rollback is
 # `git checkout ad8d444 -- <files>`, outside this file.
 # `pull_policy: never`: these local tags must never be resolved on a registry

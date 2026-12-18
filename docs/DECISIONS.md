@@ -1106,3 +1106,30 @@ la Licence Ouverte, qui ne l'exige pas, et à la décision).
 
 **Conséquences** : `detection_config` change (règles 2, empreinte de la liste à cause de l'en-tête) ; l'extension le voit, sans autre
 modification (`text_api.pseudonymize` inchangé, aucune conformité à rejouer).
+
+## D-066 — Phase « maintenance de sécurité » (2026-12-18) : choix faits pendant la phase
+
+Prompt de phase validé par l'humain (« je valide tout », plan de l'étape A). Branche `feat/maintenance-2026-12`, depuis `feat/ext46` (la
+phase EXT-46 n'était ni fusionnée ni poussée, écart signalé à l'étape A ; option validée). Compte rendu : `docs/phase-maintenance-report.md`.
+
+1. **Python 3.14.8 → 3.14.11** dans les deux images (une seule ancre, `x-python-base`) : le prompt autorise un correctif de sécurité de
+   Python lui-même, signalé ; 3.14.9 à 3.14.11 en contiennent (libexpat, `tarfile`, `ssl`, `socket.getaddrinfo`, `http.cookies`, TLS
+   d'`asyncio`). Mêmes roues `cp314`, verrous inchangés.
+2. **`sysinfo` (99) non ajouté au profil seccomp** : appel nouveau de mimalloc 2.5.2 (CPython 3.14.10), refusé sans effet (valeur par
+   défaut, comportement de 3.14.8) ; `seccomp/README.md`.
+3. **`filelock` 4.6.2** (et non 4.2.1, écart au prompt : 5 avis plus récents corrigés en 4.3.0) ; `setuptools` 84.2.1 (signalé par
+   pip-audit). Aucune montée de Presidio, spaCy ou des modèles.
+4. **docker-socket-proxy `3.4` épinglée par condensat** : v0.6.0 n'est publiée sous aucune étiquette de version (étiquettes dépréciées).
+   Droits comparés par sonde : aucun droit effectif ajouté ; 6 lectures `/libpod/` passent désormais le filtre et reçoivent 404 du moteur
+   Docker (`DEPENDENCIES.md`, lot 4).
+5. **Traefik reste en 3.7** (3.7.23) ; 3.8.3 hors périmètre (mineure).
+6. **Vulnérabilités « corrigeables » que l'amont seul peut corriger** : EXT-72 (oauth2-proxy, Go) et EXT-73 (busybox de Traefik et
+   docker-socket-proxy), ouvertes avec leur condition de levée. Au sens strict de D-065, elles bloquent le pilote : **décision humaine**.
+7. **Extension** : image de construction `node` 24.21.0 → 24.24.0 (versions de sécurité) ; image Playwright inchangée.
+
+**Alternatives écartées** : images dérivées locales de Traefik et de docker-socket-proxy (`apk upgrade`) et oauth2-proxy recompilé avec
+un Go récent (nouveaux artefacts à maintenir, hors « aucun changement de comportement ») ; filelock 4.2.1 (ne corrige pas tout) ;
+`lts` plutôt que `3.4` (changera de branche HAProxy sans prévenir).
+
+**Conséquences** : empreinte `detection_config` changée (`python`), résultats de détection identiques (bancs) ; retour arrière par
+`docker-compose.rollback-maint.yml`, Keycloak par restauration de sa sauvegarde.
