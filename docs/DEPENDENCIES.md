@@ -444,3 +444,10 @@ contenu ni jeton ; restriction d'administration vérifiée depuis une adresse ho
 Avertissements au démarrage (fonctions dépréciées `identity-brokering-api:v1`, `twitter-broker:v1`, option `shouldAttachRoute`) :
 journaux seulement.
 
+### Lot 6 — oauth2-proxy
+
+Aucune version corrective : v7.15.6 (2026-11-05) reste la dernière publiée (versions GitHub lues le 2026-12-18). Image inchangée
+(`sha256:c3415e86…`). trivy : 7 HIGH « corrigeables » de Go (bibliothèque standard 5, `golang.org/x/net` 2), qu'aucune version
+d'oauth2-proxy ne corrige. Atteignabilité mesurée par `govulncheck` v1.11.0 (`golang.org/x/vuln`, dernière version, 2026-12-10, aucun
+avis OSV ; image `golang:1.27.5-trixie@sha256:0927a69e…`, conteneur jetable, cache sur disque, `-mode=binary` sur `/bin/oauth2-proxy`) :
+3 exposées (déni de service), 2 non atteignables, 1 peu probable ; détail et condition de levée : **EXT-72** de `FINDINGS.md`.
