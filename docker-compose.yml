@@ -498,6 +498,12 @@ services:
       # which any extension holding a host permission could ride. false
       # (default, lab): the session-mode extension keeps working.
       - EXTENSION_REQUIRE_BEARER=${EXTENSION_REQUIRE_BEARER:-false}
+      # Document API of the extension (/api/v1/documents, app/documents_api.py,
+      # D-068). false (default) = the routes do not exist. true requires
+      # ENABLE_EXTENSION_API and ENABLE_EXTENSION_OIDC (startup fails
+      # otherwise): the access token is required on these routes everywhere,
+      # lab included, whatever EXTENSION_REQUIRE_BEARER says.
+      - ENABLE_DOCUMENTS_API=${ENABLE_DOCUMENTS_API:-false}
       # MAX_TEXT_CHARS: measured on this VM (analyzer alone): 0.71 s at
       # 20000 characters, 2.7 s at 50000 — the analyzer has ONE worker shared
       # with the document flow. If changed, recompute the text-bodylimit
@@ -688,6 +694,42 @@ services:
       # buffered in memory (memRequestBodyBytes = the cap): never on disk.
       - "traefik.http.middlewares.text-bodylimit.buffering.maxRequestBodyBytes=244096"
       - "traefik.http.middlewares.text-bodylimit.buffering.memRequestBodyBytes=244096"
+      # Document API of the extension (/api/v1/documents, D-068), two routers
+      # above app-text (priority 100), both without strip-authorization: the
+      # extension's access token is the authentication (oauth2-proxy verifies
+      # it, the app refuses a request without one). The routes only exist
+      # when ENABLE_DOCUMENTS_API=true; otherwise these routers lead to a 404.
+      # 1. Upload (POST /api/v1/documents only): the web upload's body cap
+      #    (upload-bodylimit, = MAX_REQUEST_BODY_BYTES of the app) and the
+      #    web upload's rate, per USER (5/min, burst 10).
+      - "traefik.http.routers.app-docs-upload.rule=Host(`${APP_DOMAIN}`) && Method(`POST`) && Path(`/api/v1/documents`)"
+      - "traefik.http.routers.app-docs-upload.entrypoints=websecure"
+      - "traefik.http.routers.app-docs-upload.tls=true"
+      - "traefik.http.routers.app-docs-upload.priority=120"
+      - "traefik.http.routers.app-docs-upload.middlewares=oidc-auth,docs-upload-ratelimit,upload-bodylimit,gateway-secret@file"
+      - "traefik.http.routers.app-docs-upload.service=app"
+      - "traefik.http.middlewares.docs-upload-ratelimit.ratelimit.average=5"
+      - "traefik.http.middlewares.docs-upload-ratelimit.ratelimit.period=1m"
+      - "traefik.http.middlewares.docs-upload-ratelimit.ratelimit.burst=10"
+      - "traefik.http.middlewares.docs-upload-ratelimit.ratelimit.sourcecriterion.requestheadername=X-Auth-Request-User"
+      # 2. Everything else under /api/v1/documents/ (review, page previews,
+      #    finalization, result, deletion): the preview rate (120/min, burst
+      #    150: a 50-page PDF shows 50 previews), per USER, and a 128 KiB body
+      #    cap = documents_api.MAX_JSON_BODY_BYTES (largest finalization body:
+      #    2000 excluded ids and 500 manual zones, < 96 KiB). Realign both if
+      #    one changes.
+      - "traefik.http.routers.app-docs.rule=Host(`${APP_DOMAIN}`) && PathPrefix(`/api/v1/documents/`)"
+      - "traefik.http.routers.app-docs.entrypoints=websecure"
+      - "traefik.http.routers.app-docs.tls=true"
+      - "traefik.http.routers.app-docs.priority=110"
+      - "traefik.http.routers.app-docs.middlewares=oidc-auth,docs-ratelimit,docs-bodylimit,gateway-secret@file"
+      - "traefik.http.routers.app-docs.service=app"
+      - "traefik.http.middlewares.docs-ratelimit.ratelimit.average=120"
+      - "traefik.http.middlewares.docs-ratelimit.ratelimit.period=1m"
+      - "traefik.http.middlewares.docs-ratelimit.ratelimit.burst=150"
+      - "traefik.http.middlewares.docs-ratelimit.ratelimit.sourcecriterion.requestheadername=X-Auth-Request-User"
+      - "traefik.http.middlewares.docs-bodylimit.buffering.maxRequestBodyBytes=131072"
+      - "traefik.http.middlewares.docs-bodylimit.buffering.memRequestBodyBytes=131072"
       # Dedicated router for /metrics: a Prometheus scraper cannot do
       # the oidc-auth OAuth dance (see main.py, /metrics endpoint) — but
       # Traefik remains exposed to the Internet (non-internal frontend network),
