@@ -410,3 +410,24 @@ trivy de l'analyseur : **0 HIGH ou CRITICAL corrigeable** ; 49 HIGH sans correct
 sqlite, systemd, ncurses, dpkg…) ; pip-audit : aucune vulnérabilité. Contrôles (observé) : bancs de la pile **identiques** à la
 référence (`quality-20261218T150224` identique octet pour octet, `secrets-20261218T144406` 21/21, `latency-20261218T150814` p95 2 000
 caractères 74,2 ms) ; banc EXT-46 en processus identique ; bout en bout et zones du flux documents : voir le compte rendu.
+
+### Lot 4 — docker-socket-proxy
+
+| Image | Avant | Retenue | Condensat (index) | Dernière stable observée | trivy (HIGH/CRITICAL) | Licence | Remarque |
+|---|---|---|---|---|---|---|---|
+| `tecnativa/docker-socket-proxy` | v0.5.0 (`1f5038b5…`, HAProxy 3.4.2) | **3.4** du 2026-12-13 (HAProxy 3.4.9) | `sha256:0467aabf…` | version v0.6.0 (GitHub, 2026-11-17), **sans image v0.6.0** : étiquettes de version dépréciées, seules `lts`, `latest` et `3.4` sont publiées, reconstruites chaque semaine | 3 HIGH corrigeables, non atteignables (avant : 22 HIGH corrigeables, Alpine : busybox, OpenSSL, musl, pcre2, zlib) | Apache-2.0 | Restent busybox, busybox-binsh, ssl_client (CVE-2026-124747, `wget` en FTP, jamais exécuté : seul HAProxy tourne). `3.4` plutôt que `lts` : reste sur HAProxy 3.4 quand `lts` changera de branche. Condensat à revérifier à chaque revue mensuelle |
+
+**Configuration et droits comparés** (exigence : aucun droit de plus) :
+- variables d'environnement par défaut de l'image : **identiques** (même liste, mêmes valeurs ; `POST=0`, `EXEC=0`…) ; script d'entrée
+  identique ; notre configuration inchangée (`CONTAINERS=1`, `NETWORKS=1`, `EVENTS=1`, plus `PING` et `VERSION` par défaut) ;
+- modèle HAProxy : chaque règle accepte aussi la variante Podman `/libpod/…` du même chemin, sous la même variable ; une règle refuse
+  les routes Podman à risque (`/libpod/secrets/…/json`, export et import de volumes, `system/prune` et `check`, `images/scp`) ;
+- **sonde** (38 requêtes, réseau interne jetable puis conteneur en service, mêmes variables) : réponses identiques à v0.5.0 pour tous
+  les chemins Docker (6 lectures autorisées en 200, 11 lectures et toutes les écritures `POST`, `DELETE`, `PUT` en 403) ; écritures
+  `/libpod/` toujours 403 ; **6 lectures `/libpod/` de nos catégories** (`_ping`, `version`, `containers/json`, `networks/json`,
+  `events`, et `/v1.43/libpod/containers/json`) passent désormais le filtre et reçoivent **404 du moteur Docker** (l'API libpod n'existe
+  pas sur Docker) au lieu de 403 du proxy. Aucun droit effectif ajouté sur cet hôte ; le filtre est un peu plus large en théorie (il le
+  serait réellement sur un hôte Podman).
+
+Contrôles : Traefik relit ses routes par le proxy (une erreur passagère `unexpected EOF` pendant le redémarrage, puis 200) ; comptes 1 à
+3, API texte 34/34, jeton 0 échec, documents 8/8 `exposed=0`, journaux sans contenu ni jeton, ports sur `BIND_ADDRESS`.

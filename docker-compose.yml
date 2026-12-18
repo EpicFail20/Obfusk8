@@ -74,10 +74,16 @@ services:
   # VOLUMES, SECRETS, SWARM...) stays blocked by default (403).
   # -------------------------------------------------------------------------
   docker-socket-proxy:
-    # Pinned by digest (EXT-01): v0.5.0, latest release, checked on the official registry on 2026-10-05 (docs/DEPENDENCIES.md).
-    # Fixable Alpine advisories (openssl, pcre2) await an upstream release
-    # (D-040, point 8).
-    image: tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
+    # Pinned by digest (EXT-01). Release v0.6.0 (2026-11-17) deprecated the version tags: only lts, latest and 3.4
+    # (HAProxy 3.4, rebuilt weekly with `apk upgrade`) are published. 3.4 of 2026-12-13, checked on the official registry
+    # on 2026-12-18 (docs/DEPENDENCIES.md, maintenance phase D-065): 22 fixable Alpine HIGH of v0.5.0 -> 3, busybox
+    # CVE-2026-124747 (wget over FTP, never run: only HAProxy runs); fix expected from a weekly rebuild (unverified). Same
+    # environment defaults and same entrypoint as v0.5.0; the HAProxy template now also matches the Podman /libpod/
+    # variant of each allowed path, under the same variable, and denies risky Podman routes. Probed through this
+    # proxy with the variables below: same answers as v0.5.0 for every Docker path, 403 kept for every write; the
+    # 6 GET /libpod/ variants of our allowed categories now reach the Docker engine, which answers 404 (no such
+    # API on Docker): no right added on this host. Re-pin the digest at each monthly review.
+    image: tecnativa/docker-socket-proxy:3.4@sha256:0467aabfeed03217eda01a041ac7b207d764370658c6f3e1d48a08cbe2d8204d
     restart: unless-stopped
     logging:
       driver: json-file
