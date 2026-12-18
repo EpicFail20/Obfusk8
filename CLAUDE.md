@@ -25,7 +25,7 @@ personnalisés, **révision humaine obligatoire**, fonctionnement **100 % hors l
 ## 1. Particularités de ce dépôt
 
 Constatées dans le dépôt le 2 octobre 2026, complétées le 4 octobre 2026 (enseignements de la phase 1), le 5 octobre 2026 (phases 2 et 2 bis) le 7 octobre 2026 (phases « disponibilité », « Python » et 3) le 12 octobre 2026 (phase « option 2 ») et le 29 novembre 2026 (lot de sécurité,
-Keycloak en HTTPS). **Revérifie-les en début de session** : si une ligne ci-dessous n'est plus vraie, signale-le et propose la mise à jour de ce fichier.
+Keycloak en HTTPS) et le 18 décembre 2026 (EXT-46, maintenance de sécurité). **Revérifie-les en début de session** : si une ligne ci-dessous n'est plus vraie, signale-le et propose la mise à jour de ce fichier.
 
 **Chaîne de requête** : Traefik → `oauth2-proxy` (forward auth, en-têtes `X-Auth-Request-User` / `X-Auth-Request-Email`) → `app`
 (FastAPI, port 8000) → `presidio-analyzer` (image construite depuis `presidio/analyzer-build`), appelé en HTTP sur le réseau interne `backend`.
@@ -65,6 +65,19 @@ rejouer sa conformité (`benchmarks/conformity/`, puis `tools/run.sh conformity`
 Effacement côté extension (D-058) : l'échéance du travail (30 min) n'efface pas la connexion ; le verrouillage (immédiat), l'inactivité
 (60 min par défaut, une stratégie gérée ne peut que raccourcir), « Tout effacer » et la déconnexion effacent tout, jeton compris, et
 imposent une reconnexion interactive (`prompt=login`).
+**Indices de noms de l'API texte** (EXT-46, D-064, D-065) : `app/name_hints.py` et `app/name_hints_firstnames.txt` (INSEE, **Licence
+Ouverte 2.0, jamais relicenciée en AGPL** : `NOTICE`, README, en-tête ; dérivée par `tools/firstnames/build_firstnames.py`, archive
+épinglée). API texte seulement (`name_hints_on`) ; le flux documents ne les a pas (lot ultérieur, après ses bancs). Mots de fonction
+hospitaliers (`ROLES`) : jamais en capitale ni dans une PERSON, mais indices. Toute modification se mesure avec
+`benchmarks/quality/ext46_bench.py` (corpus dédié et pièges, corpus principal **sous chaque thème** avec la liste des valeurs exposées)
+et se vérifie sur le vrai analyseur : le NER peut inclure un mot que les règles ne touchent pas (« kiné Hugo »).
+**Vulnérabilités** (D-065, D-066, D-067) : aucun pilote ni pentest avec une vulnérabilité HIGH ou CRITICAL corrigeable, c'est-à-dire
+corrigée par une version publiée de l'image amont ; les autres sont listées avec leur justification. trivy « corrigeable » n'implique
+pas une image amont corrigée (EXT-72, EXT-73) ; atteignabilité (`govulncheck -mode=binary` pour un binaire Go) consignée dans
+`FINDINGS.md`, décision humaine avant tout pilote.
+**Jusqu'à la fin du prototype** (D-067) : mises à jour de sécurité et évolutions de détection **reportées à la fin du prototype** et
+traitées en une passe unique (veille complète, revérification d'EXT-72 et EXT-73, `BACKLOG-detection.md`, Playwright de l'extension) ;
+ensuite, cadence de `docs/maintenance-dependances.md` §7 (mensuelle, immédiate pour un avis HIGH ou CRITICAL sur un composant exposé).
 
 **Plafonds en double** : la taille des requêtes est bornée en bordure (Traefik) **et** dans l'application (`MAX_REQUEST_BODY_BYTES` dans `main.py`).
 Les deux valeurs doivent rester cohérentes et leur lien doit être commenté.
@@ -76,8 +89,9 @@ Tous les tests de bout en bout se font **sous ce profil**. En cas de besoin, sui
 **Dépendance implicite à uvloop** (EXT-11) : le profil autorise `epoll_pwait` mais ni `epoll_wait`, ni `select`, ni `shutdown`. La boucle asyncio
 standard est donc inutilisable sous ce profil ; la production fonctionne parce qu'uvicorn choisit uvloop (`uvicorn[standard]`). Tout code ou test
 qui crée sa propre boucle ou son propre sélecteur doit être exécuté sous le profil.
-Python 3.14 appelle `open` (n° 2) une fois par démarrage (mimalloc, `/proc/sys/vm/overcommit_memory`) : refusé volontairement, sans
-effet (D-053, `seccomp/README.md`). Un changement de version de Python impose la trace complète sous `app-audit.json`.
+Python 3.14 appelle `open` (n° 2) et, depuis 3.14.10, `sysinfo` (n° 99) une fois par démarrage (mimalloc) : refusés volontairement,
+sans effet (D-053, D-066, `seccomp/README.md`). Un changement de version de Python, même corrective, impose la trace complète sous
+`app-audit.json`.
 
 **Ressources contraintes** : `app` dispose d'un CPU, 1 Go de RAM, 256 processus et d'un worker unique. Un traitement bloquant ou coûteux pénalise
 **tous** les utilisateurs, y compris le flux documents. `presidio-analyzer` : 1,5 CPU, 2 Go.
@@ -108,7 +122,7 @@ publiés par Traefik sur la seule adresse `BIND_ADDRESS` de `.env` (D-047), jama
 **Images et versions** (phase 2 bis, D-040) : toutes les images tierces sont épinglées par condensat dans `docker-compose.yml` ; les images
 construites (`app`, analyseur) portent une version (`0.2.0-dev`, **locale**, jamais publiée) et se construisent par
 `docker compose -f docker-compose.yml -f docker-compose.build.yml build` (Compose refuse une étiquette de construction avec condensat).
-**Python 3.14.8 dans les deux images, défini à un seul endroit** : `x-python-base` de `docker-compose.build.yml`, argument
+**Python 3.14.11 dans les deux images, défini à un seul endroit** : `x-python-base` de `docker-compose.build.yml`, argument
 `PYTHON_BASE` des deux Dockerfiles, sans valeur par défaut (`docker build` seul échoue) ; le workflow lit la même ligne. Changer de
 Python : `docs/maintenance-dependances.md` §9 (trois verrous, `versions.json`, seccomp, bancs).
 **L'analyseur est construit sur notre base** (D-052) : Presidio par sa roue PyPI dans `presidio/analyzer-build/requirements.lock`,
@@ -117,14 +131,15 @@ serveur REST copié dans `presidio/analyzer-build/server/` (recopié et comparé
 EXT-60, vérifié par `check_lock.py`, que `pip check` ne couvre pas pour les extras).
 Paquets Python de `app` : `app/requirements.lock` (empreintes) ; `pip` est retiré des images. Versions de l'analyseur (Python compris) déclarées dans
 `presidio/analyzer-build/versions.json` (vérifiées à sa construction) et copiées dans `app/analyzer_versions.json` (empreinte `detection_config`) :
-les deux copies doivent rester identiques. Retour arrière : `docker-compose.rollback-secu1.yml`, `-keycloak-https`, `-py314` (et `-2ter`,
+les deux copies doivent rester identiques. Retour arrière : `docker-compose.rollback-maint.yml`, `-secu1`, `-keycloak-https`, `-py314` (et `-2ter`,
 `-2bis`).
 
 **Adresse fixe de Traefik** : `10.89.18.10` sur `app-internal` (`10.89.18.0/24`, hors des pools par défaut de Docker), seule source de confiance
 d'oauth2-proxy (`trusted_proxy_ips`) et de Keycloak (`KC_PROXY_TRUSTED_ADDRESSES`) pour les en-têtes de transfert. À changer aux quatre endroits ensemble. PKCE S256 exigé entre
-oauth2-proxy (`code_challenge_method`) et le client Keycloak (*PKCE method*) : l'un sans l'autre bloque toute connexion (EXT-49). Keycloak 26.8 (26.8.2) sur le volume
+oauth2-proxy (`code_challenge_method`) et le client Keycloak (*PKCE method*) : l'un sans l'autre bloque toute connexion (EXT-49). Keycloak 26.8 (26.8.3) sur le volume
 `keycloak-data-v26-8` (la base H2 de développement ne se migre pas d'une version à l'autre : export puis import du royaume).
-(Versions correctives : même volume, migration automatique observée de 26.8.0 à 26.8.2 ; sauvegarde du volume avant.)
+Versions correctives : même volume, migration automatique (26.8.0 → 26.8.2, puis 26.8.3 le 2026-12-18) ; sauvegarde du volume avant,
+Keycloak arrêté ; un retour arrière de Keycloak passe par la restauration de cette sauvegarde.
 **Certificat du laboratoire** : autorité restreinte à `.lab.local` (`traefik/generate-lab-cert.sh`, clé privée dans `~/.obfusk8-lab-ca`,
 jamais dans le dépôt), certificats `APP_DOMAIN` et `keycloak.lab.local` (choisi par SNI) servis par `traefik/dynamic/lab-tls.yml` ; copie publique de l'autorité
 `traefik/certs/lab-ca.pem`, seule confiance d'oauth2-proxy envers Keycloak (`provider_ca_files`). Jamais de désactivation de TLS. Bancs : `REQUESTS_CA_BUNDLE=~/.obfusk8-lab-ca/ca.crt`

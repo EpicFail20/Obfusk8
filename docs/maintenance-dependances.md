@@ -167,19 +167,23 @@ prouvant qu'aucune exportation n'a lieu) ; docker-socket-proxy (D-040 point 8) ;
 
 Urgence validée : analyse d'exposition sous **24 h ouvrées**, correctif sous **72 h** si exposé. Sources d'alerte : §8.
 
-**Complément proposé le 2026-12-18 (phase « maintenance de sécurité », D-065 ; à valider)** :
+**Complément du 2026-12-18 (phase « maintenance de sécurité », D-065), validé par l'humain le 2026-12-18 pour la phase pilote et la
+production (D-067)**. **Jusqu'à la fin du prototype** (D-067 point 2) : les mises à jour de sécurité et les évolutions de détection sont
+reportées à la fin du prototype et traitées en **une passe unique**, qui revérifie aussi les vulnérabilités acceptées (EXT-72, EXT-73).
 
 - **Veille mensuelle** inchangée (première semaine du mois) : §2 entier, `trivy` sur **toutes** les images en service (tierces
   comprises), `pip-audit` sur les deux images Python, `npm audit` de l'extension, versions amont des images tierces.
 - **Veille immédiate** (analyse sous 24 h ouvrées, correctif sous 72 h si exposé) pour tout avis **HIGH ou CRITICAL sur un composant
   exposé** : Traefik, oauth2-proxy, l'image `app`, le fournisseur d'identité en production. Exposé = joignable par une requête d'un
   utilisateur, authentifié ou non. Sources : avis de sécurité GitHub des dépôts amont (§8), annonces de python.org.
-- **Règle D-065** : aucun pilote ni pentest avec une vulnérabilité HIGH ou CRITICAL **corrigeable** ; chaque vulnérabilité restante est
+- **Règle D-065** (précisée par D-067 : « corrigeable » = une version publiée de l'image amont corrige la faille) : aucun pilote ni
+  pentest avec une vulnérabilité HIGH ou CRITICAL **corrigeable** ; chaque vulnérabilité restante est
   listée avec sa justification (sans correctif Debian, non atteignable, composant de laboratoire) et sa condition de levée.
 - **« Corrigeable » selon trivy n'est pas toujours corrigeable par nous** (constaté le 2026-12-18) : busybox d'Alpine dans l'image
   Traefik (aucune image publiée ne l'embarque) ; bibliothèque standard de Go dans oauth2-proxy (aucune version d'oauth2-proxy ne la
   corrige). Méthode : atteignabilité (`govulncheck -mode=binary` pour un binaire Go, lecture de l'usage pour un paquet système),
-  consignée dans `FINDINGS.md` avec la condition de levée, puis **décision humaine**.
+  consignée dans `FINDINGS.md` avec la condition de levée, puis **décision humaine** (D-067 : acceptées en attendant l'amont, sans
+  image dérivée).
 - **Étiquettes amont** : vérifier à chaque cycle qu'une version annoncée est bien publiée en image (docker-socket-proxy a déprécié ses
   étiquettes de version à partir de v0.6.0 : `lts`, `latest` et `3.4`, reconstruites chaque semaine, à épingler par condensat).
 

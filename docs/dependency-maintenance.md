@@ -165,19 +165,22 @@ exported); docker-socket-proxy (D-040 point 8); capped numpy and thinc; gunicorn
 
 Approved emergency: exposure analysis within **24 business hours**, fix within **72 h** if exposed. Alert sources: §8.
 
-**Addition proposed on 2026-12-18 ("security maintenance" phase, D-065; to be approved)**:
+**Addition of 2026-12-18 ("security maintenance" phase, D-065), approved by the human on 2026-12-18 for the pilot phase and
+production (D-067)**. **Until the end of the prototype** (D-067 point 2): security updates and detection changes are deferred to the end
+of the prototype and handled in **a single pass**, which also re-checks the accepted vulnerabilities (EXT-72, EXT-73).
 
 - **Monthly watch** unchanged (first week of the month): whole §2, `trivy` on **every** running image (third-party ones included),
   `pip-audit` on both Python images, the extension's `npm audit`, upstream versions of the third-party images.
 - **Immediate watch** (analysis within 24 business hours, fix within 72 h if exposed) for any **HIGH or CRITICAL advisory on an exposed
   component**: Traefik, oauth2-proxy, the `app` image, the identity provider in production. Exposed = reachable by a user's request,
   authenticated or not. Sources: GitHub security advisories of the upstream repositories (§8), python.org announcements.
-- **D-065 rule**: no pilot and no pentest with a **fixable** HIGH or CRITICAL vulnerability; every remaining one is listed with its
+- **D-065 rule** (clarified by D-067: "fixable" = a published release of the upstream image fixes the flaw): no pilot and no
+  pentest with a **fixable** HIGH or CRITICAL vulnerability; every remaining one is listed with its
   justification (no Debian fix, not reachable, lab-only component) and its lifting condition.
 - **"Fixable" according to trivy is not always fixable by us** (observed on 2026-12-18): Alpine's busybox in the Traefik image (no
   published image ships the fix); Go standard library in oauth2-proxy (no oauth2-proxy release fixes it). Method: reachability
   (`govulncheck -mode=binary` for a Go binary, reading of our usage for a system package), recorded in `FINDINGS.md` with the lifting
-  condition, then a **human decision**.
+  condition, then a **human decision** (D-067: accepted while waiting for upstream, no derived image).
 - **Upstream tags**: check at every cycle that an announced release is actually published as an image (docker-socket-proxy deprecated
   its version tags from v0.6.0 on: `lts`, `latest` and `3.4`, rebuilt weekly, to be pinned by digest).
 

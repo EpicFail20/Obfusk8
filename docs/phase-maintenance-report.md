@@ -139,3 +139,10 @@ Keycloak en mode 600. Constaté au passage, hors périmètre : `~/obfusk8-backup
 +**Vulnérabilités** (D-065, D-066) : trivy « corrigeable » n'implique pas une image amont corrigée (EXT-72, EXT-73) ; atteignabilité
 +(`govulncheck -mode=binary` pour un binaire Go) consignée dans `FINDINGS.md`, décision humaine avant tout pilote.
 ```
+
+## 9. Décisions humaines du 2026-12-18 (D-067)
+
+Les 13 vulnérabilités restantes sont acceptées en attendant l'amont, sans image dérivée (« corrigeable » = corrigé par une image amont
+publiée) et revérifiées à la passe finale avant le pilote ; cadence validée pour le pilote et la production, mises à jour et évolutions
+de détection reportées d'ici là à une passe unique de fin de prototype ; diffs de `CLAUDE.md` appliqués (deux dépôts) ; Playwright
+reporté ; fusions préparées (avance rapide), rien n'est poussé.

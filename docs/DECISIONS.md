@@ -1133,3 +1133,29 @@ un Go récent (nouveaux artefacts à maintenir, hors « aucun changement de comp
 
 **Conséquences** : empreinte `detection_config` changée (`python`), résultats de détection identiques (bancs) ; retour arrière par
 `docker-compose.rollback-maint.yml`, Keycloak par restauration de sa sauvegarde.
+
+## D-067 — Décisions sur le compte rendu de la phase « maintenance de sécurité » — décision humaine du 2026-12-18
+
+Consignée aussi dans l'extension (D-022). Compte rendu : `docs/phase-maintenance-report.md` ; choix de la phase : D-066.
+Numérotation : la décision humaine nomme « D-066 » la règle de report du point 2 ; D-066 était déjà attribuée aux choix faits pendant
+la phase, la règle est donc consignée ici (écart signalé à l'humain).
+
+1. **Les 13 vulnérabilités restantes (EXT-72, EXT-73) sont acceptées en attendant l'amont, sans image dérivée.** **D-065 est précisé** :
+   « corrigeable » signifie qu'**une version publiée de l'image amont corrige la faille** ; une faille que trivy dit corrigeable mais
+   qu'aucune image amont publiée ne corrige n'est pas corrigeable au sens de D-065. Elles sont **revérifiées lors de la passe finale
+   avant le pilote** (conditions de levée dans `FINDINGS.md`).
+2. **Cadence de veille validée pour la phase pilote et la production** (`docs/maintenance-dependances.md` §7, FR/EN). **D'ici là**,
+   les mises à jour de sécurité et les évolutions de détection sont **reportées à la fin du prototype et traitées en une passe unique**.
+3. **Diffs de `CLAUDE.md` validés** (comptes rendus EXT-46 §8.6 et maintenance §8, extension compte rendu §5 et D-021), avec la règle
+   du point 2 en plus ; appliqués dans les deux dépôts.
+4. **Montée de Playwright de l'extension reportée** (passe de fin de prototype).
+5. **Fusions préparées sans pousser** : `feat/maintenance-2026-12` contient `feat/ext46` (vérifié) ; extension :
+   `chore/maintenance-2026-12` rebasée sur `feat/nouveau-travail`, `tools/run.sh check` et `browser` rejoués. L'humain fusionne
+   (avance rapide seulement) et pousse.
+
+**Alternatives écartées** : images dérivées locales (Traefik et docker-socket-proxy avec `apk upgrade`, oauth2-proxy recompilé) :
+nouveaux artefacts à maintenir ; mises à jour au fil de l'eau pendant le prototype : remplacées par une passe unique.
+
+**Conséquences** : la passe de fin de prototype comprend la veille complète (§7), la revérification d'EXT-72 et EXT-73, les évolutions de
+détection en attente (`BACKLOG-detection.md`, dont le flux documents, D-065 point 3) et Playwright. Le lot de maintenance « avant
+toute nouvelle fonctionnalité » (D-065 point 4) est fait (D-066).
