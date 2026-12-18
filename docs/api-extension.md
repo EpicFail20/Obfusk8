@@ -14,7 +14,9 @@ pour y **détecter** les données sensibles, ou les **pseudonymiser** (remplacem
 
 Principes, hérités de la doctrine du projet :
 
-- **Même moteur que le flux documents** : mêmes thèmes, mêmes seuils, même normalisation, même propagation des valeurs. Aucun chemin de détection parallèle.
+- **Même moteur que le flux documents** : mêmes thèmes, mêmes seuils, même normalisation, même propagation des valeurs. Une seule étape en
+  plus, propre à l'API texte (EXT-46, D-064) : les **indices de noms** (`app/name_hints.py`) pour les noms tapés en minuscules (prénoms de
+  la liste INSEE et mots de contexte, sur la copie analysée, longueur conservée) ; le flux documents ne l'a pas.
 - **Aucun paramètre client ne peut affaiblir la détection** : pas de seuil, pas de liste d'entités désactivables, pas de reconnaisseur fourni par le client.
   Tout champ inconnu est rejeté (422).
 - **Sans état** : rien sur disque, rien conservé au-delà de la requête, pas d'endpoint de restauration.
@@ -62,7 +64,8 @@ Réponse 200 :
   des reconnaisseurs communs, des reconnaisseurs propres à l'API texte, de `DEFAULT_SCORE_THRESHOLD`, de la langue d'analyse et, depuis la
   phase 2 bis (D-030), des **versions** de ce qui façonne le résultat hors configuration : version de la normalisation Unicode
   (`NORMALIZATION_VERSION`), version des autres étapes de détection du code (`DETECTION_PIPELINE_VERSION` : majuscules, tirets,
-  découpage en blocs, propagation D-012, fusion des chevauchements D-004), versions **déclarées** de presidio-analyzer, de spaCy et du
+  découpage en blocs, propagation D-012, fusion des chevauchements D-004 ; 2 depuis EXT-46), version des indices de noms
+  (`name_hints.VERSION` : règles et empreinte de la liste de prénoms, D-064), versions **déclarées** de presidio-analyzer, de spaCy et du
   modèle français (`app/analyzer_versions.json`, que la construction de l'analyseur vérifie contre ce qui est installé).
   Elle change dès qu'un de ces éléments change. Changement compatible : même champ, même format, plus sensible. L'extension peut l'afficher ou la journaliser pour savoir avec quelle configuration un texte a été vérifié.
 - `analyzer_recognizers` : empreinte (16 caractères hexadécimaux) de la liste des reconnaisseurs effectivement chargés par `presidio-analyzer`

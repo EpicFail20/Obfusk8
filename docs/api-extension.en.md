@@ -14,7 +14,9 @@ sensitive data in it, or to **pseudonymize** it (replacement with placeholders t
 
 Principles, inherited from the project doctrine:
 
-- **Same engine as the document flow**: same themes, same thresholds, same normalization, same value propagation. No parallel detection path.
+- **Same engine as the document flow**: same themes, same thresholds, same normalization, same value propagation. One more step, for the
+  text API only (EXT-46, D-064): the **name hints** (`app/name_hints.py`) for names typed in lower case (given names of the INSEE list
+  and context cues, on the analysis copy, length kept); the document flow does not have it.
 - **No client parameter can weaken detection**: no threshold, no list of entity types to disable, no client-supplied recognizer.
   Any unknown field is rejected (422).
 - **Stateless**: nothing on disk, nothing kept beyond the request, no restore endpoint.
@@ -62,7 +64,8 @@ All routes go through the existing chain: Traefik → `oidc-auth` (oauth2-proxy)
   the common recognizers, the text-API-specific recognizers, `DEFAULT_SCORE_THRESHOLD`, the analysis language and, since phase 2 bis
   (D-030), the **versions** of what shapes the result outside the configuration: version of the Unicode normalization
   (`NORMALIZATION_VERSION`), version of the other detection steps of the code (`DETECTION_PIPELINE_VERSION`: upper case, dashes, block
-  chunking, D-012 propagation, D-004 overlap merge), **declared** versions of presidio-analyzer, spaCy and the French model
+  chunking, D-012 propagation, D-004 overlap merge; 2 since EXT-46), version of the name hints (`name_hints.VERSION`: rules and
+  fingerprint of the given-name list, D-064), **declared** versions of presidio-analyzer, spaCy and the French model
   (`app/analyzer_versions.json`, which the analyzer build checks against what is installed). It changes as soon as any
   of these changes. Compatible change: same field, same format, more sensitive. The extension can display or log it to know which configuration a text was checked with.
 - `analyzer_recognizers`: fingerprint (16 hex characters) of the list of recognizers actually loaded by `presidio-analyzer` for the analysis

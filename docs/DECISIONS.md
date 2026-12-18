@@ -1010,3 +1010,47 @@ procédure de test manuel (§7 du compte rendu serveur) mise à jour.
 5. **Retour arrière** : `docker-compose.rollback-keycloak-https.yml` (HTTP sur 8080, alias rendu au conteneur, émetteur HTTP par variables
    d'oauth2-proxy) ; garde la restriction de la console (plus stricte qu'avant). L'extension doit alors être reconstruite avec l'émetteur
    HTTP (`git revert` du commit de l'extension).
+
+## D-064 — EXT-46 (noms tapés en minuscules) et effacements de l'extension — décisions humaines du 2026-12-18
+
+Consignée aussi dans l'extension (D-020). Branches de la phase : `feat/ext46` (serveur) et `feat/nouveau-travail` (extension), rien n'est
+poussé.
+
+0. **Reprise** (étape 0, 2026-12-18) : branches à jour avec `origin`, arbres propres, `app/run-tests.sh` 635 réussis, extension `check`
+   145/145 et `browser` 56/56, ports sur `BIND_ADDRESS` seulement. La veille des dépendances depuis le 2026-11-29 a relevé des HIGH
+   corrigeables sur des composants en service (analyseur : `filelock` 4.0.12, GHSA-v4x8-3wr5-3wq8, `ReadWriteLock` non utilisé ; bases
+   Debian de `app` et de l'analyseur : glibc, OpenSSL, shadow ; Traefik 3.7.20 → 3.7.23 ; oauth2-proxy 7.15.6 sans version corrigée en
+   amont ; Keycloak 26.8.2 → 26.8.3 ; docker-socket-proxy 0.5.0 → 0.6.0). **Arrêt, puis décision humaine : mises à jour de sécurité
+   reportées** à plus tard dans le projet ; on avance sur EXT-46. Rien n'a été appliqué.
+1. **Test manuel du 2026-12-18** : option 2 validée par l'humain dans Chromium (Keycloak en HTTPS sans avertissement, renouvellement
+   silencieux sans saisie, effacements avec reconnexion interactive) ; EXT-E-15 de l'extension confirmé ✅.
+2. **EXT-46 : piste B+C+E retenue**, API texte seulement (étude de l'étape A, `benchmarks/quality/ext46_bench.py`, corpus dédié
+   `build_ext46_corpus.py`). Pour la copie analysée seulement, longueur conservée :
+   - **B** : un mot en minuscules qui est un prénom de la liste INSEE, et ses voisins en minuscules qui ne sont pas des mots outils,
+     sont mis en capitale ;
+   - **C** : les deux mots qui suivent un indice (« je suis », « m'appelle », civilités, titres, « dis à », « merci », « avec »,
+     signature, élément de liste…) sont mis en capitale ;
+   - **E** : un prénom de la liste juste après un indice est une entité PERSON par lui-même, étendue à son nom (avant ou après,
+     particules comprises), sauf si le thème exclut PERSON ou autorise cette valeur.
+   Écartées : **A** (seconde analyse sur une copie entièrement mise en capitale : +65 faux positifs sur le corpus principal, latence
+   doublée, +13 noms seulement au-delà de B+C+E) ; le **début de ligne comme indice** (+11 noms, +8 pièges).
+   Objectif validé pour passer EXT-46 à ✅ : au moins 90 % des noms du corpus dédié, au moins 80 % des tournures libres (écrites sans
+   la liste des indices), aucune perte sur le corpus principal ni sur les secrets.
+3. **Liste de prénoms** : fichier des prénoms de l'INSEE (paru le 16/07/2026, naissances 1900-2025), Licence Ouverte 2.0, archive
+   épinglée par son empreinte, prénoms d'**au moins 500 naissances** (5 287), dérivés par `tools/firstnames/build_firstnames.py`
+   (`DEPENDENCIES.md`). Seuil sans effet mesurable sur le corpus (100 à 10 000) : choisi pour écarter les prénoms très rares.
+4. **Périmètre** : API texte seulement (`_analyze_normalized(..., name_hints_on=True)` par `_text_api_deps`). Le flux documents est
+   inchangé : son entrée de l'analyseur est identique octet pour octet (test). L'étendre aux documents demanderait leurs bancs.
+5. **Extension** : « Nouveau prompt » fusionne « Nouveau prompt » et « Nouveau travail » (efface travail et correspondance, garde la
+   connexion) ; « Tout effacer et se déconnecter » remplace « Tout effacer » et « Se déconnecter » ; « se déconnecter partout » gardé et
+   renommé ; voir l'extension D-020.
+
+**Conséquences** : `DETECTION_PIPELINE_VERSION` 2 et `name_hints.VERSION` (règles et empreinte de la liste) dans `detection_config`
+(D-030) : l'empreinte change, l'extension le voit ; nouveau module `app/name_hints.py` et sa donnée copiés par le Dockerfile ; 37
+tests (`test_name_hints.py`) ; un premier jet quadratique sur les longs textes (341 ms à 20 000 caractères) corrigé avant commit, test
+de non-régression sur le rapport des temps. **Régression trouvée par le banc de la pile, puis corrigée** : sous le thème `medical`
+(qui exclut ORGANIZATION), la piste C mettait en capitale le mot qui suit « à » (« à L'Agence de Rennes »), lu comme une organisation
+englobant la ville : 10 lieux détectés avant EXT-46 étaient exposés (masquage 0,979 sous `medical` contre 0,989 sans thème). Correctif :
+un mot élidé n'est jamais mis en capitale ; le banc dédié mesure désormais le corpus principal **sous chaque thème** avec la liste des
+valeurs exposées, et vérifie qu'aucune ne l'est devenue. Après correctif : 0,982 sous tous les thèmes (référence 0,973), aucune valeur
+nouvellement exposée. Limites mesurées : voir EXT-46.
