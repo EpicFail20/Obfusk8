@@ -30,7 +30,9 @@ corpus). Two helpers, measured with benchmarks/quality/ext46_bench.py
 
 The given names come from the INSEE "Fichier des prénoms" (name_hints_firstnames.txt,
 derived and pinned by tools/firstnames/build_firstnames.py). Function words
-(STOP) are never re-cased nor taken for a name.
+(STOP) are never re-cased nor taken for a name; hospital function words
+(ROLES: "infirmière", "interne", "cadre"...) are among them, and are cues for
+cue_names ("l'infirmière claire": "claire" is a PERSON).
 
 Known limits (measured, see the phase report): a name with no cue and no
 listed given name ("kowalski a appelé") is still left to the NER; a given
@@ -43,6 +45,7 @@ import hashlib
 import re
 import unicodedata
 from pathlib import Path
+from typing import Any
 
 FIRST_NAMES_FILE = Path(__file__).resolve().parent / "name_hints_firstnames.txt"
 
@@ -240,8 +243,44 @@ STOP = frozenset(
     ]
 )
 
+# Hospital function words (decision of 2026-12-18, D-065). Typed next to a name
+# ("l'infirmière claire", "merci kiné dupont"), they were capitalized with it
+# and read as part of a PERSON, or as a PERSON alone ("je suis infirmière aux
+# urgences", "- infirmière" in a list: dedicated corpus, 2026-12-18). They are
+# never capitalized nor taken for a name, but they are cues: the listed given
+# name right after one is a PERSON (cue_names only; recase does not capitalize
+# the words after them, "le médecin traitant" and "kiné deux fois" stay as
+# typed). The list: the care, medical, technical and administrative staff of a
+# ward, masculine and feminine, singular and plural, with and without accents
+# (typed both ways); "patient" and "docteur" were already function words.
+_ROLE_TEXT = (
+    "infirmière infirmières infirmier infirmiers ide ibode iade puéricultrice puéricultrices puériculteur "
+    "aide-soignante aide-soignantes aide-soignant aide-soignants aides-soignantes aides-soignants "
+    "auxiliaire auxiliaires ash brancardier brancardiers brancardière brancardières "
+    "docteur docteure docteurs docteures médecin médecins interne internes externe externes "
+    "chirurgien chirurgiens chirurgienne chirurgiennes anesthésiste anesthésistes urgentiste urgentistes "
+    "radiologue radiologues pédiatre pédiatres psychiatre psychiatres psychologue psychologues "
+    "sage-femme sages-femmes maïeuticien maïeuticiens kiné kinés kinésithérapeute kinésithérapeutes "
+    "ergothérapeute ergothérapeutes orthophoniste orthophonistes diététicien diététicienne diététiciens "
+    "diététiciennes manip manips manipulateur manipulateurs manipulatrice manipulatrices "
+    "pharmacien pharmaciens pharmacienne pharmaciennes préparateur préparatrice préparateurs préparatrices "
+    "praticien praticienne praticiens praticiennes cadre cadres chef cheffe chefs secrétaire secrétaires "
+    "assistante assistantes assistant assistants stagiaire stagiaires étudiant étudiante étudiants étudiantes "
+    "patient patiente patients patientes soignant soignante soignants soignantes ambulancier ambulancière "
+    "ambulanciers ambulancières"
+)
+
 # Surname particles: "da silva", "le goff", "van dijk".
 PARTICLES = frozenset(["da", "de", "du", "des", "le", "la", "van", "von", "ben", "el", "di", "dos", "mac", "d"])
+
+_ROLE_FORMS = _ROLE_TEXT.split()
+_ROLE_UNACCENTED = [unicodedata.normalize("NFKD", w).encode("ascii", "ignore").decode() for w in _ROLE_FORMS]
+ROLES = frozenset(_ROLE_FORMS + _ROLE_UNACCENTED)
+STOP = STOP | ROLES
+# A role word, alone or elided ("l'interne"), not inside a longer word ("internes" is
+# listed apart, "soignante" alone is not "aide-soignante"). Longest first.
+_ROLE_ALTERNATIVES = "|".join(sorted(map(re.escape, ROLES), key=len, reverse=True))
+_ROLE_CUES = re.compile(rf"(?<![\w'\u2019-])(?:[ld]['\u2019])?(?:{_ROLE_ALTERNATIVES})(?![\w-])[ \t]*", re.IGNORECASE)
 
 # Context cues. The cue ends where the candidate name begins (horizontal
 # spaces consumed); a cue at the end of a line (signature) or a list item
@@ -278,8 +317,9 @@ def load_first_names(path: Path = FIRST_NAMES_FILE) -> frozenset[str]:
 FIRST_NAMES = load_first_names()
 
 # Enters the detection_config fingerprint (main.detection_versions, D-030):
-# the rules' version and the exact list of given names.
-VERSION = "1:" + hashlib.sha256(FIRST_NAMES_FILE.read_bytes()).hexdigest()[:16]
+# the rules' version and the exact list of given names. Rules 2: hospital
+# function words (ROLES, D-065).
+VERSION = "2:" + hashlib.sha256(FIRST_NAMES_FILE.read_bytes()).hexdigest()[:16]
 
 _Word = tuple[int, int, str]
 
@@ -371,8 +411,9 @@ def cue_names(text: str) -> list[tuple[int, int]]:
         return j if len(words[j][2]) >= MIN_NAME_LEN else None
 
     spans: list[tuple[int, int]] = []
-    for cue in _CUES.finditer(text):
-        i = at.get(cue.end())
+    cue_ends = sorted({m.end() for m in _CUES.finditer(text)} | {m.end() for m in _ROLE_CUES.finditer(text)})
+    for cue_end in cue_ends:
+        i = at.get(cue_end)
         if i is None:
             continue
         if _is_listed(words[i][2]):  # given name [surname]
@@ -387,3 +428,33 @@ def cue_names(text: str) -> list[tuple[int, int]]:
         if not glued(i) and not glued(last):
             spans.append((words[i][0], words[last][1]))
     return spans
+
+
+def _role_as_typed(word: str) -> bool:
+    """A role word typed in lower case, elided or not ("infirmière", "l'interne"). A capitalized
+    one is left alone: it may be a surname ("Mme Cadre")."""
+    if word != word.lower():
+        return False
+    elided = _ELIDED.match(word)
+    return (word[elided.end() :] if elided else word) in ROLES
+
+
+def trim_roles(text: str, entities: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """PERSON spans of the NER without the role words typed in lower case at their edges
+    (decision of 2026-12-18, D-065): "le kiné Hugo" was read as the PERSON "kiné Hugo" by the
+    real analyzer, though "kiné" was not capitalized. A span made only of such words is
+    dropped: "infirmière" is not a name. The name itself stays detected; other types are kept
+    as they are. `text` is the text the positions refer to, as typed (not the recased copy)."""
+    out: list[dict[str, Any]] = []
+    for entity in entities:
+        if entity.get("entity_type") != "PERSON":
+            out.append(entity)
+            continue
+        start, end = entity["start"], entity["end"]
+        words = [(start + s, start + e, w) for s, e, w in _words(text[start:end])]
+        kept = [i for i, (_, _, w) in enumerate(words) if not _role_as_typed(w)]
+        if not words or (kept and kept[0] == 0 and kept[-1] == len(words) - 1):
+            out.append(entity)
+        elif kept:
+            out.append({**entity, "start": words[kept[0]][0], "end": words[kept[-1]][1]})
+    return out

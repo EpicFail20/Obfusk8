@@ -1510,11 +1510,14 @@ def _analyze_normalized(
     name_hints.recase() of that text (same length, likely names
     capitalized), and each listed given name right after a context cue is
     added as a PERSON span (name_hints.cue_names), unless the theme excludes
-    PERSON or allows that exact value. The document flow leaves it off: its
-    analyzer input is unchanged."""
+    PERSON or allows that exact value; the hospital role words typed in lower
+    case are trimmed from the NER's PERSON spans (name_hints.trim_roles, D-065).
+    The document flow leaves it off: its analyzer input is unchanged."""
     normalized = normalize_for_analysis(text)
     analyzed = _normalize_dashes(_normalize_allcaps(normalized.text))
     entities = _analyze_text(name_hints.recase(analyzed) if name_hints_on else analyzed, theme=theme, **analyze_kwargs)
+    if name_hints_on:
+        entities = name_hints.trim_roles(analyzed, entities)
     if name_hints_on and "PERSON" not in set(theme.get("excluded_entity_types", []) if theme else []):
         allowed = set(theme.get("allow_list", []) if theme else [])
         entities = entities + [

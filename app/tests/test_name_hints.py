@@ -272,3 +272,143 @@ def test_analyse_avec_theme_qui_exclut_organization(monkeypatch):
     text = "Louis Gauthier passera à l'agence de Rennes jeudi."
     entities = main._analyze_normalized(text, main.THEMES["medical"], name_hints_on=True)
     assert [text[e["start"] : e["end"]] for e in entities if e["entity_type"] == "LOCATION"] == ["Rennes"]
+
+
+# --- hospital function words (decision of 2026-12-18, D-065) -----------------
+# A role word ("infirmière", "interne", "cadre"...) is never capitalized nor taken
+# for a name, but it stays a cue: the listed given name after it is a PERSON.
+# Found by the dedicated corpus: "je suis infirmière aux urgences" and "- infirmière"
+# were capitalized and read as PERSON by the NER, and "merci infirmière claire"
+# gave the span "infirmière claire".
+
+ROLE_WORDS = [
+    "infirmière",
+    "infirmier",
+    "infirmiere",
+    "aide-soignante",
+    "aide-soignant",
+    "docteur",
+    "interne",
+    "patient",
+    "patiente",
+    "cadre",
+    "sage-femme",
+    "kiné",
+    "kine",
+    "médecin",
+    "medecin",
+    "chirurgien",
+    "chirurgienne",
+    "secrétaire",
+    "brancardier",
+    "anesthésiste",
+    "puéricultrice",
+    "pharmacienne",
+    "externe",
+    "manip",
+    "ide",
+]
+
+
+@pytest.mark.parametrize("role", ROLE_WORDS)
+@pytest.mark.parametrize(
+    "template",
+    [
+        "je suis {role} aux urgences",
+        "équipe de nuit :\n- {role}\n- claire",
+        "merci {role} claire pour la relève",
+        "avec {role} dupont ce matin",
+    ],
+)
+def test_mot_de_fonction_jamais_en_capitale(role: str, template: str) -> None:
+    text = template.format(role=role)
+    out = name_hints.recase(text)
+    i = text.index(role)
+    assert out[i : i + len(role)] == role, out
+
+
+@pytest.mark.parametrize("role", ROLE_WORDS)
+def test_mot_de_fonction_jamais_dans_une_personne(role: str) -> None:
+    for text in (f"merci {role} claire", f"dis à {role} claire martin", f"mme {role} nathan", f"- {role}"):
+        assert all(role not in span for span in _spans(text)), (text, _spans(text))
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("l'infirmière claire a appelé", ["claire"]),
+        ("merci infirmière claire pour la relève", ["claire"]),
+        ("l'interne lucas martin est de garde", ["lucas martin"]),
+        ("la cadre nathalie a validé le planning", ["nathalie"]),
+        ("le kiné hugo a appelé", ["hugo"]),  # "hugo passera": "passera" is taken for a surname (rule E)
+        ("la secretaire ines a rappelé", ["ines"]),
+        ("la sage-femme chloé da silva est arrivée", ["chloé da silva"]),
+    ],
+)
+def test_mot_de_fonction_reste_un_indice(text: str, expected: list[str]) -> None:
+    assert _spans(text) == expected
+
+
+def test_mot_de_fonction_phrases_du_test_manuel() -> None:
+    """The manual test sentences: the role stays lower case, the name is capitalized."""
+    assert name_hints.recase("l'infirmière a vu marie dupont") == "l'infirmière a Vu Marie Dupont"
+    out = name_hints.recase("dis à l'interne que claire attend")
+    assert "l'interne" in out and "Claire" in out
+
+
+def test_mots_de_fonction_hors_de_la_liste_de_prenoms() -> None:
+    assert not name_hints.ROLES & name_hints.FIRST_NAMES
+    assert {"infirmière", "infirmiere", "interne", "cadre", "kiné", "kine"} <= name_hints.ROLES
+
+
+def test_mot_de_fonction_ne_change_pas_le_texte_ordinaire() -> None:
+    for text in (
+        "le médecin traitant a renouvelé l'ordonnance",
+        "kiné deux fois par semaine",
+        "les infirmières de bloc demandent des gants",
+        "l'interne de garde a vu le patient en chambre 12",
+    ):
+        assert name_hints.recase(text) == text
+        assert _spans(text) == []
+
+
+def _fixed_ner(found: list[tuple[str, str]]):  # type: ignore[no-untyped-def]
+    """Fake NER that returns the given (value, type) pairs where they occur in the analyzed text."""
+
+    def fake(text: str, theme: dict | None = None, **kwargs: object) -> list[dict]:  # type: ignore[type-arg]
+        out = []
+        for value, entity_type in found:
+            i = text.find(value)
+            if i >= 0:
+                out.append({"entity_type": entity_type, "start": i, "end": i + len(value), "score": 0.85})
+        return out
+
+    return fake
+
+
+@pytest.mark.parametrize(
+    ("text", "ner", "expected"),
+    [
+        # Observed with the real analyzer (2026-12-18): "le kiné Hugo" read as PERSON "kiné Hugo".
+        ("le kiné hugo a appelé", [("kiné Hugo", "PERSON")], [("hugo", "PERSON")]),
+        ("l'infirmière Marie Dupont", [("l'infirmière Marie Dupont", "PERSON")], [("Marie Dupont", "PERSON")]),
+        ("vu avec dupont interne", [("Dupont interne", "PERSON")], [("dupont", "PERSON")]),
+        ("je suis infirmière aux urgences", [("infirmière", "PERSON")], []),
+        ("- infirmière\n- aide-soignant", [("infirmière", "PERSON"), ("aide-soignant", "PERSON")], []),
+        # A capitalized role word as typed may be a surname ("Mme Cadre"): kept.
+        ("Mme Cadre a rappelé", [("Cadre", "PERSON")], [("Cadre", "PERSON")]),
+        # Other types are not trimmed.
+        ("hôpital interne de Lyon", [("interne de Lyon", "LOCATION")], [("interne de Lyon", "LOCATION")]),
+    ],
+)
+def test_mot_de_fonction_rogne_d_une_personne_du_ner(monkeypatch, text, ner, expected) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setattr(main, "_analyze_text", _fixed_ner(ner))
+    entities = main._analyze_normalized(text, name_hints_on=True)
+    assert sorted({(text[e["start"] : e["end"]], e["entity_type"]) for e in entities}) == sorted(expected)
+
+
+def test_mot_de_fonction_non_rogne_dans_le_flux_documents(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """The document flow is unchanged (D-065 point 3): no trimming without name hints."""
+    monkeypatch.setattr(main, "_analyze_text", _fixed_ner([("kiné Hugo", "PERSON")]))
+    text = "le kiné Hugo a appelé"
+    assert [text[e["start"] : e["end"]] for e in main._analyze_normalized(text)] == ["kiné Hugo"]
