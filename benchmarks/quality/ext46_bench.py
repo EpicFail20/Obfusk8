@@ -86,12 +86,15 @@ def _api() -> Any:
 
 
 def _detect(
-    api: Any, docs: list[dict[str, Any]], times: list[float]
+    api: Any,
+    docs: list[dict[str, Any]],
+    times: list[float],
+    theme: dict[str, Any] | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
     out = {}
     for doc in docs:
         t0 = time.perf_counter()
-        spans = api._detect_sync(doc["text"], None, 30)
+        spans = api._detect_sync(doc["text"], theme, 30)
         times.append((time.perf_counter() - t0) * 1000)
         out[doc["id"]] = [
             {"entity_type": s.entity_type, "start": s.start, "end": s.end}
@@ -223,6 +226,19 @@ def main() -> None:
             "out_of_vocabulary": r["out_of_vocabulary_predictions"],
             "by_variant": r["masking"]["per_variant"],
         }
+    # The main corpus under each theme too, like run_quality_bench.py: a theme's
+    # excluded types or allow list can undo what the name hints change (the
+    # medical theme excludes ORGANIZATION, found on 2026-12-18).
+    import main
+
+    corpus = build_main()
+    report["main_by_theme"] = {}
+    for key, theme in main.THEMES.items():
+        r = evaluate(corpus, _detect(api, corpus, [], theme))
+        report["main_by_theme"][key] = {
+            **r["masking"]["global"],
+            "leaks": sorted(f"{x['id']}:{x['type']}" for x in r["leaks"]),
+        }
     lat["secrets"] = []
     report["secrets"] = _secrets(api, lat["secrets"])
     report["latency_ms"] = {k: _lat(v) for k, v in lat.items()}
@@ -244,6 +260,10 @@ def main() -> None:
         m, o = report[name]["masking"], report[name]["overlap"]
         print(
             f"[{label}] {name}: masquage {m}  chevauchement P/R {o.get('precision')}/{o.get('recall')} fp={o.get('fp')}"
+        )
+    for key, m in report["main_by_theme"].items():
+        print(
+            f"[{label}] main, thème {key}: masquage {m['recall']} ({m['leaked']} exposées)"
         )
     print(f"[{label}] secrets {report['secrets']}")
     print(f"[{label}] latence {report['latency_ms']}")

@@ -244,3 +244,31 @@ def test_recase_lineaire_jusqu_a_max_text_chars():
         return best
 
     assert cost(20000) / cost(2000) < 25
+
+
+def test_recase_ne_met_pas_en_capitale_un_mot_elide():
+    """Regression found by the stack benchmark (medical theme, 2026-12-18): the cue "à" made
+    "à l'agence de Rennes" into "à L'Agence de Rennes", read as an ORGANIZATION that the medical
+    theme excludes: "Rennes", a LOCATION before EXT-46, was then left in clear. A word with an
+    elided article or pronoun ("l'", "d'", "qu'"...) is never a name to capitalize."""
+    text = "louis passera à l'agence de rennes jeudi, avec d'autres collègues"
+    out = name_hints.recase(text)
+    assert "l'agence" in out and "d'autres" in out
+    assert out.startswith("Louis")
+
+
+def test_analyse_avec_theme_qui_exclut_organization(monkeypatch):
+    """Same regression through main: a fake NER that reads "L'Agence de Rennes" as an
+    ORGANIZATION, and "Rennes" as a LOCATION otherwise."""
+
+    def fake(text: str, theme: dict | None = None, **kwargs: object) -> list[dict]:
+        if "L'Agence de Rennes" in text:
+            i = text.index("L'Agence de Rennes")
+            return [{"entity_type": "ORGANIZATION", "start": i, "end": i + 18, "score": 0.85}]
+        i = text.index("Rennes")
+        return [{"entity_type": "LOCATION", "start": i, "end": i + 6, "score": 0.85}]
+
+    monkeypatch.setattr(main, "_analyze_text", fake)
+    text = "Louis Gauthier passera à l'agence de Rennes jeudi."
+    entities = main._analyze_normalized(text, main.THEMES["medical"], name_hints_on=True)
+    assert [text[e["start"] : e["end"]] for e in entities if e["entity_type"] == "LOCATION"] == ["Rennes"]

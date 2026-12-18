@@ -293,9 +293,15 @@ def _is_listed(word: str) -> bool:
     return low not in STOP and all(p in FIRST_NAMES or _fold(p) in FIRST_NAMES for p in low.split("-"))
 
 
+# An elided article or pronoun starts the word: "l'agence", "d'autres", "qu'il". Never a name
+# to capitalize: "à L'Agence de Rennes" was read as an ORGANIZATION, which the medical theme
+# excludes, and "Rennes" was left in clear (stack benchmark, 2026-12-18).
+_ELIDED = re.compile(r"(?:l|d|j|m|n|s|t|c|qu|jusqu|lorsqu|puisqu)['\u2019]", re.IGNORECASE)
+
+
 def _plain(word: str) -> bool:
-    """A lower-case word that may be a name (not a function word)."""
-    return word == word.lower() and len(word) >= MIN_NAME_LEN and word.lower() not in STOP
+    """A lower-case word that may be a name (not a function word, not elided)."""
+    return word == word.lower() and len(word) >= MIN_NAME_LEN and word.lower() not in STOP and not _ELIDED.match(word)
 
 
 def _capitalize(word: str) -> str:

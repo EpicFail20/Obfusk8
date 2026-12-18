@@ -1,0 +1,777 @@
+{
+ "generated_at": "2026-12-18T10:51:28+0000",
+ "label": "correctif-elision",
+ "ext46": {
+  "names": {
+   "covered": 515,
+   "leaked": 37
+  },
+  "by_variant": {
+   "casse_mixte": {
+    "covered": 67,
+    "leaked": 5
+   },
+   "compose": {
+    "covered": 69,
+    "leaked": 3
+   },
+   "majuscules": {
+    "covered": 72
+   },
+   "nom_prenom_minuscules": {
+    "covered": 66,
+    "leaked": 6
+   },
+   "prenom_nom_minuscules": {
+    "covered": 71,
+    "leaked": 1
+   },
+   "prenom_seul": {
+    "covered": 52,
+    "leaked": 8
+   },
+   "prenom_seul_majuscules": {
+    "covered": 48,
+    "leaked": 12
+   },
+   "sans_accents": {
+    "covered": 70,
+    "leaked": 2
+   },
+   "ville_minuscules": {
+    "covered": 8,
+    "leaked": 2
+   }
+  },
+  "by_template": {
+   "a_appele": {
+    "covered": 20,
+    "leaked": 4
+   },
+   "avec": {
+    "covered": 48
+   },
+   "dis_a": {
+    "covered": 24
+   },
+   "dr": {
+    "covered": 18
+   },
+   "envoyer": {
+    "covered": 24
+   },
+   "je_m_appelle": {
+    "covered": 24
+   },
+   "je_suis": {
+    "covered": 24
+   },
+   "libre_absent": {
+    "covered": 17,
+    "leaked": 7
+   },
+   "libre_chez": {
+    "covered": 19,
+    "leaked": 5
+   },
+   "libre_dossier": {
+    "covered": 19,
+    "leaked": 5
+   },
+   "libre_on_a_vu": {
+    "covered": 20,
+    "leaked": 4
+   },
+   "libre_parenthese": {
+    "covered": 19,
+    "leaked": 5
+   },
+   "libre_part": {
+    "covered": 23,
+    "leaked": 1
+   },
+   "libre_pour": {
+    "covered": 21,
+    "leaked": 3
+   },
+   "libre_virgule": {
+    "covered": 21,
+    "leaked": 3
+   },
+   "liste": {
+    "covered": 48
+   },
+   "m_point": {
+    "covered": 18
+   },
+   "merci": {
+    "covered": 24
+   },
+   "mme": {
+    "covered": 18
+   },
+   "patient": {
+    "covered": 18
+   },
+   "relancer": {
+    "covered": 24
+   },
+   "signature": {
+    "covered": 24
+   }
+  },
+  "traps": {
+   "clean": 93,
+   "hit": 18
+  },
+  "trap_hits": [
+   {
+    "id": "e46-0508",
+    "word": "france",
+    "types": [
+     "LOCATION"
+    ]
+   },
+   {
+    "id": "e46-0515",
+    "word": "claire",
+    "types": [
+     "PERSON"
+    ]
+   },
+   {
+    "id": "e46-0516",
+    "word": "victoire",
+    "types": [
+     "PERSON"
+    ]
+   },
+   {
+    "id": "e46-0517",
+    "word": "blanche",
+    "types": [
+     "LOCATION"
+    ]
+   },
+   {
+    "id": "e46-0517",
+    "word": "jade",
+    "types": [
+     "LOCATION"
+    ]
+   },
+   {
+    "id": "e46-0519",
+    "word": "margaux",
+    "types": [
+     "LOCATION"
+    ]
+   },
+   {
+    "id": "e46-0520",
+    "word": "capucine",
+    "types": [
+     "LOCATION"
+    ]
+   },
+   {
+    "id": "e46-0531",
+    "word": "LABORATOIRE",
+    "types": [
+     "LOCATION"
+    ]
+   },
+   {
+    "id": "e46-0531",
+    "word": "MIDI",
+    "types": [
+     "LOCATION"
+    ]
+   },
+   {
+    "id": "e46-0545",
+    "word": "infirmière",
+    "types": [
+     "PERSON",
+     "PERSON"
+    ]
+   },
+   {
+    "id": "e46-0549",
+    "word": "maire",
+    "types": [
+     "PERSON"
+    ]
+   },
+   {
+    "id": "e46-0550",
+    "word": "la pierre",
+    "types": [
+     "PERSON"
+    ]
+   },
+   {
+    "id": "e46-0553",
+    "word": "claire",
+    "types": [
+     "PERSON"
+    ]
+   },
+   {
+    "id": "e46-0555",
+    "word": "france",
+    "types": [
+     "ORGANIZATION"
+    ]
+   },
+   {
+    "id": "e46-0557",
+    "word": "blanche",
+    "types": [
+     "PERSON"
+    ]
+   },
+   {
+    "id": "e46-0561",
+    "word": "pierre",
+    "types": [
+     "PERSON"
+    ]
+   },
+   {
+    "id": "e46-0561",
+    "word": "taille",
+    "types": [
+     "PERSON"
+    ]
+   },
+   {
+    "id": "e46-0562",
+    "word": "rose",
+    "types": [
+     "PERSON"
+    ]
+   }
+  ],
+  "other_predictions": {
+   "LOCATION": 1,
+   "PERSON": 1
+  },
+  "leaks": [
+   {
+    "id": "e46-0045",
+    "variant": "prenom_nom_minuscules",
+    "text": "on a vu zoé bernard hier en consultation, rien de grave"
+   },
+   {
+    "id": "e46-0110",
+    "variant": "nom_prenom_minuscules",
+    "text": "on a vu da silva noémie hier en consultation, rien de grave"
+   },
+   {
+    "id": "e46-0112",
+    "variant": "nom_prenom_minuscules",
+    "text": "fournier inès sera absent toute la semaine prochaine"
+   },
+   {
+    "id": "e46-0114",
+    "variant": "nom_prenom_minuscules",
+    "text": "brunet raphaël sera absent toute la semaine prochaine"
+   },
+   {
+    "id": "e46-0117",
+    "variant": "nom_prenom_minuscules",
+    "text": "le dossier de le goff anaïs est incomplet, il manque la carte vitale"
+   },
+   {
+    "id": "e46-0120",
+    "variant": "nom_prenom_minuscules",
+    "text": "visite à domicile chez girard inès jeudi après-midi"
+   },
+   {
+    "id": "e46-0122",
+    "variant": "nom_prenom_minuscules",
+    "text": "ordonnance pour le goff rose à renouveler"
+   },
+   {
+    "id": "e46-0176",
+    "variant": "sans_accents",
+    "text": "on a vu rose boyer hier en consultation, rien de grave"
+   },
+   {
+    "id": "e46-0181",
+    "variant": "sans_accents",
+    "text": "le dossier de ines da silva est incomplet, il manque la carte vitale"
+   },
+   {
+    "id": "e46-0290",
+    "variant": "compose",
+    "text": "jean-pierre da silva a appelé ce matin, il faut le rappeler"
+   },
+   {
+    "id": "e46-0291",
+    "variant": "compose",
+    "text": "pierre-yves dubois-lefort a appelé ce matin, il faut le rappeler"
+   },
+   {
+    "id": "e46-0310",
+    "variant": "compose",
+    "text": "anne-sophie garnier sera absent toute la semaine prochaine"
+   },
+   {
+    "id": "e46-0373",
+    "variant": "casse_mixte",
+    "text": "on a vu Hélène boyer hier en consultation, rien de grave"
+   },
+   {
+    "id": "e46-0377",
+    "variant": "casse_mixte",
+    "text": "Léa roux sera absent toute la semaine prochaine"
+   },
+   {
+    "id": "e46-0383",
+    "variant": "casse_mixte",
+    "text": "visite à domicile chez Hélène durand jeudi après-midi"
+   },
+   {
+    "id": "e46-0392",
+    "variant": "casse_mixte",
+    "text": "le remplaçant (j'ai oublié, Chloé garcia je crois) arrive lundi"
+   },
+   {
+    "id": "e46-0396",
+    "variant": "casse_mixte",
+    "text": "question pour toi, François fournier, tu as le planning ?"
+   },
+   {
+    "id": "e46-0409",
+    "variant": "prenom_seul",
+    "text": "rose a appelé ce matin, il faut le rappeler"
+   },
+   {
+    "id": "e46-0432",
+    "variant": "prenom_seul",
+    "text": "zoé sera absent toute la semaine prochaine"
+   },
+   {
+    "id": "e46-0433",
+    "variant": "prenom_seul",
+    "text": "le dossier de arthur est incomplet, il manque la carte vitale"
+   },
+   {
+    "id": "e46-0436",
+    "variant": "prenom_seul",
+    "text": "visite à domicile chez margaux jeudi après-midi"
+   },
+   {
+    "id": "e46-0439",
+    "variant": "prenom_seul",
+    "text": "ordonnance pour manon à renouveler"
+   },
+   {
+    "id": "e46-0446",
+    "variant": "prenom_seul",
+    "text": "le remplaçant (j'ai oublié, nathan je crois) arrive lundi"
+   },
+   {
+    "id": "e46-0447",
+    "variant": "prenom_seul",
+    "text": "le remplaçant (j'ai oublié, pierre je crois) arrive lundi"
+   },
+   {
+    "id": "e46-0450",
+    "variant": "prenom_seul",
+    "text": "question pour toi, arthur, tu as le planning ?"
+   },
+   {
+    "id": "e46-0465",
+    "variant": "prenom_seul_majuscules",
+    "text": "ROSE a appelé ce matin, il faut le rappeler"
+   },
+   {
+    "id": "e46-0485",
+    "variant": "prenom_seul_majuscules",
+    "text": "ANAÏS sera absent toute la semaine prochaine"
+   },
+   {
+    "id": "e46-0486",
+    "variant": "prenom_seul_majuscules",
+    "text": "NOÉMIE sera absent toute la semaine prochaine"
+   },
+   {
+    "id": "e46-0488",
+    "variant": "prenom_seul_majuscules",
+    "text": "le dossier de ROSE est incomplet, il manque la carte vitale"
+   },
+   {
+    "id": "e46-0489",
+    "variant": "prenom_seul_majuscules",
+    "text": "le dossier de LÉA est incomplet, il manque la carte vitale"
+   },
+   {
+    "id": "e46-0490",
+    "variant": "prenom_seul_majuscules",
+    "text": "visite à domicile chez MARIE jeudi après-midi"
+   },
+   {
+    "id": "e46-0491",
+    "variant": "prenom_seul_majuscules",
+    "text": "visite à domicile chez ARTHUR jeudi après-midi"
+   },
+   {
+    "id": "e46-0493",
+    "variant": "prenom_seul_majuscules",
+    "text": "ordonnance pour MANON à renouveler"
+   },
+   {
+    "id": "e46-0497",
+    "variant": "prenom_seul_majuscules",
+    "text": "message de la part de ANAÏS : il rappellera"
+   },
+   {
+    "id": "e46-0500",
+    "variant": "prenom_seul_majuscules",
+    "text": "le remplaçant (j'ai oublié, MARGAUX je crois) arrive lundi"
+   },
+   {
+    "id": "e46-0501",
+    "variant": "prenom_seul_majuscules",
+    "text": "le remplaçant (j'ai oublié, PIERRE je crois) arrive lundi"
+   },
+   {
+    "id": "e46-0502",
+    "variant": "prenom_seul_majuscules",
+    "text": "question pour toi, ÉLODIE, tu as le planning ?"
+   }
+  ]
+ },
+ "main": {
+  "masking": {
+   "covered": 1000,
+   "leaked": 18,
+   "recall": 0.982
+  },
+  "masking_by_type": {
+   "ADDRESS": {
+    "covered": 62,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "CARD": {
+    "covered": 9,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "DATE": {
+    "covered": 71,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "EMAIL": {
+    "covered": 73,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "IBAN": {
+    "covered": 25,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "LOCATION": {
+    "covered": 42,
+    "leaked": 7,
+    "recall": 0.857
+   },
+   "NIR": {
+    "covered": 46,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "PATIENT_ID": {
+    "covered": 25,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "PERSON": {
+    "covered": 475,
+    "leaked": 11,
+    "recall": 0.977
+   },
+   "PHONE": {
+    "covered": 124,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "SECRET": {
+    "covered": 48,
+    "leaked": 0,
+    "recall": 1.0
+   }
+  },
+  "overlap": {
+   "tp": 1002,
+   "fp": 132,
+   "fn": 16,
+   "precision": 0.885,
+   "recall": 0.984,
+   "f1": 0.932
+  },
+  "out_of_vocabulary": {
+   "URL": 176,
+   "ORGANIZATION": 26
+  },
+  "by_variant": {
+   "adresse_multiligne": {
+    "covered": 73,
+    "leaked": 1,
+    "recall": 0.986
+   },
+   "base": {
+    "covered": 245,
+    "leaked": 3,
+    "recall": 0.988
+   },
+   "chiffres_espaces": {
+    "covered": 91,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "espaces_insecables": {
+    "covered": 125,
+    "leaked": 3,
+    "recall": 0.977
+   },
+   "largeur_nulle": {
+    "covered": 127,
+    "leaked": 3,
+    "recall": 0.977
+   },
+   "majuscules": {
+    "covered": 123,
+    "leaked": 5,
+    "recall": 0.961
+   },
+   "nfd": {
+    "covered": 114,
+    "leaked": 2,
+    "recall": 0.983
+   },
+   "typographique": {
+    "covered": 102,
+    "leaked": 1,
+    "recall": 0.99
+   }
+  }
+ },
+ "supplementary": {
+  "masking": {
+   "covered": 286,
+   "leaked": 2,
+   "recall": 0.993
+  },
+  "masking_by_type": {
+   "ADDRESS": {
+    "covered": 36,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "CARD": {
+    "covered": 36,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "DATE": {
+    "covered": 108,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "IBAN": {
+    "covered": 36,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "NIR": {
+    "covered": 36,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "PERSON": {
+    "covered": 34,
+    "leaked": 2,
+    "recall": 0.944
+   }
+  },
+  "overlap": {
+   "tp": 287,
+   "fp": 104,
+   "fn": 1,
+   "precision": 0.764,
+   "recall": 0.997,
+   "f1": 0.865
+  },
+  "out_of_vocabulary": {
+   "IP_ADDRESS": 2,
+   "ORGANIZATION": 2,
+   "MEDICAL_LICENSE": 2
+  },
+  "by_variant": {
+   "adresse_code_postal": {
+    "covered": 36,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "carte_espace": {
+    "covered": 36,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "date_lettres_en": {
+    "covered": 36,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "date_lettres_fr": {
+    "covered": 36,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "date_tiret_typographique": {
+    "covered": 36,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "iban_espace": {
+    "covered": 36,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "nir_espace": {
+    "covered": 36,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "noms_minuscules": {
+    "covered": 34,
+    "leaked": 2,
+    "recall": 0.944
+   }
+  }
+ },
+ "main_by_theme": {
+  "compta": {
+   "covered": 1000,
+   "leaked": 18,
+   "recall": 0.982,
+   "leaks": [
+    "q-0017:PERSON",
+    "q-0019:LOCATION",
+    "q-0031:PERSON",
+    "q-0074:LOCATION",
+    "q-0101:PERSON",
+    "q-0102:LOCATION",
+    "q-0107:PERSON",
+    "q-0133:PERSON",
+    "q-0134:LOCATION",
+    "q-0140:PERSON",
+    "q-0165:PERSON",
+    "q-0166:LOCATION",
+    "q-0217:PERSON",
+    "q-0218:LOCATION",
+    "q-0220:PERSON",
+    "q-0221:PERSON",
+    "q-0222:PERSON",
+    "q-0245:LOCATION"
+   ]
+  },
+  "it": {
+   "covered": 1000,
+   "leaked": 18,
+   "recall": 0.982,
+   "leaks": [
+    "q-0017:PERSON",
+    "q-0019:LOCATION",
+    "q-0031:PERSON",
+    "q-0074:LOCATION",
+    "q-0101:PERSON",
+    "q-0102:LOCATION",
+    "q-0107:PERSON",
+    "q-0133:PERSON",
+    "q-0134:LOCATION",
+    "q-0140:PERSON",
+    "q-0165:PERSON",
+    "q-0166:LOCATION",
+    "q-0217:PERSON",
+    "q-0218:LOCATION",
+    "q-0220:PERSON",
+    "q-0221:PERSON",
+    "q-0222:PERSON",
+    "q-0245:LOCATION"
+   ]
+  },
+  "medical": {
+   "covered": 1000,
+   "leaked": 18,
+   "recall": 0.982,
+   "leaks": [
+    "q-0017:PERSON",
+    "q-0019:LOCATION",
+    "q-0031:PERSON",
+    "q-0074:LOCATION",
+    "q-0101:PERSON",
+    "q-0102:LOCATION",
+    "q-0107:PERSON",
+    "q-0133:PERSON",
+    "q-0134:LOCATION",
+    "q-0140:PERSON",
+    "q-0165:PERSON",
+    "q-0166:LOCATION",
+    "q-0217:PERSON",
+    "q-0218:LOCATION",
+    "q-0220:PERSON",
+    "q-0221:PERSON",
+    "q-0222:PERSON",
+    "q-0245:LOCATION"
+   ]
+  }
+ },
+ "secrets": {
+  "found": 21,
+  "total": 21,
+  "false_secret": 0,
+  "fp_texts_types": {
+   "PERSON": 1,
+   "LOCATION": 4,
+   "DATE_TIME": 1,
+   "URL": 10,
+   "ORGANIZATION": 2,
+   "EMAIL_ADDRESS": 1,
+   "PHONE_NUMBER": 1
+  }
+ },
+ "latency_ms": {
+  "ext46": {
+   "n": 572,
+   "p50": 8.4,
+   "p95": 10.0,
+   "max": 13.5
+  },
+  "main": {
+   "n": 257,
+   "p50": 13.0,
+   "p95": 18.0,
+   "max": 20.8
+  },
+  "supplementary": {
+   "n": 288,
+   "p50": 9.8,
+   "p95": 13.0,
+   "max": 16.6
+  },
+  "secrets": {
+   "n": 50,
+   "p50": 10.0,
+   "p95": 13.5,
+   "max": 13.6
+  }
+ }
+}
