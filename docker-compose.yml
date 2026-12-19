@@ -462,6 +462,11 @@ services:
       - FILE_TTL_SECONDS=${FILE_TTL_SECONDS:-180}
       - JOB_REVIEW_TTL_SECONDS=${JOB_REVIEW_TTL_SECONDS:-600}
       - MAX_PDF_PAGES=${MAX_PDF_PAGES:-70}
+      # EXT-75 (D-069 point 2): estimated cost ceiling of a PDF, in characters
+      # (text of its text pages + PDF_OCR_PAGE_COST_CHARS per page read by the
+      # OCR), refused at the entrance. Measured values: see app/main.py.
+      - MAX_PDF_ANALYSIS_CHARS=${MAX_PDF_ANALYSIS_CHARS:-45000}
+      - PDF_OCR_PAGE_COST_CHARS=${PDF_OCR_PAGE_COST_CHARS:-4500}
       - MAX_DOCX_PARAGRAPHS=${MAX_DOCX_PARAGRAPHS:-5000}
       - MAX_DOCX_UNCOMPRESSED_MB=${MAX_DOCX_UNCOMPRESSED_MB:-200}
       - MAX_DOCX_ZIP_RATIO=${MAX_DOCX_ZIP_RATIO:-100}

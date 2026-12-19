@@ -75,6 +75,7 @@ import metrics
 import name_hints
 import text_api
 import documents_api
+import pdf_pages
 from antivirus import AntivirusUnavailableError, get_scanner, is_av_enforced
 from docx import Document as WordDocument
 from docx.oxml import parse_xml
@@ -130,6 +131,22 @@ def _application_origin(app_domain: str) -> str | None:
 # document request must therefore come from the application's own origin.
 APP_ORIGIN = _application_origin(os.environ.get("APP_DOMAIN", ""))
 MAX_PDF_PAGES = int(os.environ.get("MAX_PDF_PAGES", "200"))
+# EXT-75 (D-069 point 2): a PDF's analysis holds the single document thread
+# for every user, and its localization and grouping grow faster than its
+# length. Its cost is estimated before any analysis (pdf_pages.analysis_cost)
+# and a PDF over the ceiling is refused at the entrance. Cost in characters:
+# the text of its text pages, plus PDF_OCR_PAGE_COST_CHARS per page read by
+# the OCR. Measured on the lab stack through the full chain (2026-12-19,
+# docs/phase-documents-report.md §9), worst case = the dense bench PDF (45
+# lines a page, a name and a phone number on each, all propagated):
+# 28 305 characters in 21.5 s, 42 660 in 50.1 s, 57 015 in 76.7 s, 71 370 in
+# 118 s (faster than linear, EXT-75). 45 000 keeps that worst case near 55 s,
+# under MAX_DETECTION_SECONDS (90). A scanned page: 2.4 s for 30 lines
+# through the chain, 5.6 s of OCR alone for a dense page of 55 lines; at the
+# ceiling's rate (about 820 characters a second) the dense page weighs 4 500
+# characters, so at most 10 scanned pages per PDF.
+MAX_PDF_ANALYSIS_CHARS = int(os.environ.get("MAX_PDF_ANALYSIS_CHARS", "45000"))
+PDF_OCR_PAGE_COST_CHARS = int(os.environ.get("PDF_OCR_PAGE_COST_CHARS", "4500"))
 MAX_MANUAL_ZONES = int(os.environ.get("MAX_MANUAL_ZONES", "500"))
 # Maximum length allowed for the `theme` form field (see
 # detect_document): a legitimate theme is a short identifier
@@ -1728,7 +1745,97 @@ def _pdf_complete_rects(text: str, boxes: list, rects: list | None) -> tuple[lis
     return rects, "recovered" if extra else "ok"
 
 
-def _detect_pdf(doc: fitz.Document, theme: dict | None = None) -> tuple[list[dict], dict[str, dict[str, int]]]:
+def _read_image_page(page: fitz.Page, page_index: int) -> tuple[str, list[tuple[int, int, dict]], float]:
+    """Reads a PDF page as an image (EXT-74, D-069): renders it at
+    pdf_pages.PDF_OCR_DPI (in grayscale, as the OCR reads it), runs the
+    existing OCR and rebuilds its text. Returns the text, the word spans and
+    the rendering zoom (word boxes are in pixels of that rendering). Fails
+    closed: an OCR failure refuses the whole document, naming the page —
+    never a page left without its treatment."""
+    _check_page_images_sane(page)
+    zoom = pdf_pages.ocr_zoom(page, MAX_IMAGE_PIXELS)
+    image = pdf_pages.render_page(page, zoom, gray=True)
+    try:
+        words = _run_ocr(image, max_upscale=1.0)
+    except HTTPException as exc:
+        log.warning("Échec de l'OCR de la page %d d'un PDF (EXT-74)", page_index + 1)
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=STRINGS["pdf_page_ocr_failed"].format(page=page_index + 1, reason=exc.detail),
+        ) from exc
+    text, spans = _build_ocr_text(words)
+    return text, spans, zoom
+
+
+# Shortest isolated city name worth propagating (Metz, Caen, Nice), the rule
+# of a text page in _detect_pdf (see its comment).
+MIN_PROPAGATED_LOCATION_CHARS = 4
+
+
+def _image_page_pass1(
+    page: fitz.Page,
+    page_index: int,
+    theme: dict | None,
+    *,
+    page_texts: list[str],
+    ocr_spans: dict,
+    handled_spans: dict,
+    already_covered: set,
+    detections: list[dict],
+    candidates: dict[str, str],
+) -> None:
+    """Pass 1 of _detect_pdf on an image page (EXT-74): OCR, analysis of its
+    text, word boxes, added to _detect_pdf's state: the page's text, its
+    (word spans, zoom), the text intervals located, the detections and the
+    propagation candidates (same rule as a text page)."""
+    ocr_text, spans, zoom = _read_image_page(page, page_index)
+    page_texts.append(ocr_text)
+    ocr_spans[page_index] = (spans, zoom)
+    handled = handled_spans.setdefault(page_index, [])
+    for entity in _analyze_normalized(ocr_text, theme=theme) if ocr_text.strip() else []:
+        stripped = ocr_text[entity["start"] : entity["end"]].strip()
+        entity_type = entity.get("entity_type", "UNKNOWN")
+        is_propagatable = entity_type in PROPAGATED_ENTITY_TYPES and (
+            " " in stripped or (entity_type == "LOCATION" and len(stripped) >= MIN_PROPAGATED_LOCATION_CHARS)
+        )
+        handled.append((entity["start"], entity["end"]))
+        for detection in _image_page_detections(
+            [entity], spans, page_index, zoom, stripped if is_propagatable else None
+        ):
+            already_covered.add((page_index, tuple(detection["page_rect"])))
+            detections.append(detection)
+        if is_propagatable:
+            candidates[stripped] = entity_type
+
+
+def _image_page_detections(
+    entities: list[dict],
+    spans: list[tuple[int, int, dict]],
+    page_index: int,
+    zoom: float,
+    group_key: str | None,
+) -> list[dict]:
+    """Detections of an image page (EXT-74): the word boxes of the OCR, as for
+    an uploaded image (_map_entities_to_word_boxes), brought back from pixels
+    of the rendering to PDF points, plus their preview rectangle."""
+    detections = _map_entities_to_word_boxes(entities, spans)
+    for detection in detections:
+        rect = fitz.Rect(*(value / zoom for value in detection["page_rect"]))
+        display_rect = rect * fitz.Matrix(PREVIEW_ZOOM, PREVIEW_ZOOM)
+        detection.update(
+            page=page_index,
+            group_key=group_key,
+            page_rect=[rect.x0, rect.y0, rect.x1, rect.y1],
+            display_rect=[display_rect.x0, display_rect.y0, display_rect.x1, display_rect.y1],
+        )
+    return detections
+
+
+def _detect_pdf(
+    doc: fitz.Document,
+    theme: dict | None = None,
+    image_pages: frozenset[int] = frozenset(),
+) -> tuple[list[dict], dict[str, dict[str, int]]]:
     """
     Detects sensitive entities without redacting them. For each
     visual occurrence found, returns both its actual position in the PDF (for
@@ -1747,6 +1854,11 @@ def _detect_pdf(doc: fitz.Document, theme: dict | None = None) -> tuple[list[dic
     after the fallback, and values the fallback completed. In pass 2, only
     the occurrences actually present in the page text are counted: a
     propagated name absent from a page is the normal case.
+
+    The pages of `image_pages` (EXT-74, pdf_pages.scan_page) are read by the
+    OCR instead (_read_image_page): their text is the OCR's, their
+    rectangles the OCR's word boxes, and propagation reaches them through
+    that text. Their text layer, if any, is never searched.
     """
     matrix = fitz.Matrix(PREVIEW_ZOOM, PREVIEW_ZOOM)
     detections: list[dict] = []
@@ -1767,6 +1879,7 @@ def _detect_pdf(doc: fitz.Document, theme: dict | None = None) -> tuple[list[dic
             issues[status][entity_type] = issues[status].get(entity_type, 0) + 1
 
     page_texts: list[str] = []
+    ocr_spans: dict[int, tuple[list[tuple[int, int, dict]], float]] = {}  # image pages: word spans, zoom
     propagate_candidates: dict[str, str] = {}
     already_covered: set[tuple[int, tuple[float, float, float, float]]] = set()
     detection_start = time.time()
@@ -1774,6 +1887,13 @@ def _detect_pdf(doc: fitz.Document, theme: dict | None = None) -> tuple[list[dic
     # --- Pass 1: standard detection, page by page ---
     for page_index, page in enumerate(doc):
         _check_detection_deadline(detection_start)
+        if page_index in image_pages:
+            _image_page_pass1(
+                page, page_index, theme,
+                page_texts=page_texts, ocr_spans=ocr_spans, handled_spans=handled_spans,
+                already_covered=already_covered, detections=detections, candidates=propagate_candidates,
+            )
+            continue
         page_text = page.get_text()
         page_texts.append(page_text)
         entities = _analyze_normalized(page_text, theme=theme)
@@ -1832,21 +1952,29 @@ def _detect_pdf(doc: fitz.Document, theme: dict | None = None) -> tuple[list[dic
     for name, propagated_entity_type in propagate_candidates.items():
         for variant in _name_variants(name):
             for page_index, page in enumerate(doc):
-                rects = page.search_for(variant) or []  # EXT-37: None is an empty result
-                # The same NUL truncation hits the propagated name: every
-                # occurrence present in the page text gets the D-026 fallback,
-                # checked against the rectangles already placed on the page
-                # (pass 1 included) so that nothing is counted twice.
-                placed = [fitz.Rect(d["page_rect"]) for d in detections if d["page"] == page_index]
-                for match in re.finditer(re.escape(variant), page_texts[page_index], re.IGNORECASE):
-                    spans = handled_spans.setdefault(page_index, [])
-                    if any(match.start() < end and start < match.end() for start, end in spans):
-                        continue
-                    spans.append((match.start(), match.end()))
-                    occurrence_boxes = boxes_of(page_index, page)[match.start() : match.end()]
-                    completed, status = _pdf_complete_rects(match.group(), occurrence_boxes, placed + rects)
-                    rects += completed[len(placed) + len(rects) :]
-                    count(status, propagated_entity_type)
+                if page_index in ocr_spans:
+                    detections.extend(
+                        _propagate_on_image_page(
+                            variant,
+                            name,
+                            entity_type=propagated_entity_type,
+                            page_index=page_index,
+                            page_text=page_texts[page_index],
+                            ocr=ocr_spans[page_index],
+                            spans=handled_spans.setdefault(page_index, []),
+                            already_covered=already_covered,
+                        )
+                    )
+                    continue
+                rects = _propagated_rects_on_text_page(
+                    page,
+                    variant,
+                    page_text=page_texts[page_index],
+                    placed=[fitz.Rect(d["page_rect"]) for d in detections if d["page"] == page_index],
+                    spans=handled_spans.setdefault(page_index, []),
+                    boxes=lambda page_index=page_index, page=page: boxes_of(page_index, page),
+                    count=lambda status, entity_type=propagated_entity_type: count(status, entity_type),
+                )
                 for rect in rects:
                     key = (page_index, (rect.x0, rect.y0, rect.x1, rect.y1))
                     if key in already_covered:
@@ -1868,6 +1996,59 @@ def _detect_pdf(doc: fitz.Document, theme: dict | None = None) -> tuple[list[dic
                     )
 
     return detections, issues
+
+
+def _propagated_rects_on_text_page(
+    page, variant: str, *, page_text: str, placed: list, spans: list, boxes, count
+) -> list:
+    """Pass 2 of _detect_pdf on a text page (moved out of it unchanged when
+    image pages were added, EXT-74): the rectangles of a confirmed name's
+    variant on the page, completed by the D-026 fallback. `boxes()` gives the
+    page's character boxes (computed on first need), `count(status)` records
+    a localization status."""
+    rects = page.search_for(variant) or []  # EXT-37: None is an empty result
+    # The same NUL truncation hits the propagated name: every
+    # occurrence present in the page text gets the D-026 fallback,
+    # checked against the rectangles already placed on the page
+    # (pass 1 included) so that nothing is counted twice.
+    for match in re.finditer(re.escape(variant), page_text, re.IGNORECASE):
+        if any(match.start() < end and start < match.end() for start, end in spans):
+            continue
+        spans.append((match.start(), match.end()))
+        occurrence_boxes = boxes()[match.start() : match.end()]
+        completed, status = _pdf_complete_rects(match.group(), occurrence_boxes, placed + rects)
+        rects += completed[len(placed) + len(rects) :]
+        count(status)
+    return rects
+
+
+def _propagate_on_image_page(
+    variant: str,
+    name: str,
+    *,
+    entity_type: str,
+    page_index: int,
+    page_text: str,
+    ocr: tuple[list[tuple[int, int, dict]], float],
+    spans: list[tuple[int, int]],
+    already_covered: set,
+) -> list[dict]:
+    """Pass 2 of _detect_pdf on an image page (EXT-74): the occurrences of a
+    confirmed name in the page's OCR text, not already located, as word boxes."""
+    word_spans, zoom = ocr
+    found: list[dict] = []
+    for match in re.finditer(re.escape(variant), page_text, re.IGNORECASE):
+        if any(match.start() < end and start < match.end() for start, end in spans):
+            continue
+        spans.append((match.start(), match.end()))
+        entity = {"start": match.start(), "end": match.end(), "entity_type": entity_type}
+        for detection in _image_page_detections([entity], word_spans, page_index, zoom, name):
+            key = (page_index, tuple(detection["page_rect"]))
+            if key in already_covered:
+                continue
+            already_covered.add(key)
+            found.append(detection)
+    return found
 
 
 def _rect_iou(a: list[float], b: list[float]) -> float:
@@ -2024,7 +2205,7 @@ def _open_and_validate_image(raw: bytes) -> "Image.Image":
     return img
 
 
-def _prepare_image_for_ocr(img: "Image.Image") -> tuple["Image.Image", float]:
+def _prepare_image_for_ocr(img: "Image.Image", max_upscale: float = OCR_MAX_UPSCALE) -> tuple["Image.Image", float]:
     """
     Grayscale + upscale (LANCZOS) + inversion of dark backgrounds, before
     OCR only — the image that is later redacted and returned is never
@@ -2050,7 +2231,7 @@ def _prepare_image_for_ocr(img: "Image.Image") -> tuple["Image.Image", float]:
         gray = img.convert("L")
 
     width, height = gray.size
-    scale = min(OCR_MAX_UPSCALE, math.sqrt(MAX_IMAGE_PIXELS / (width * height)))
+    scale = min(max_upscale, math.sqrt(MAX_IMAGE_PIXELS / (width * height)))
     scale = max(scale, 1.0)  # never downscale: would only degrade OCR
     if scale > 1.0:
         gray = gray.resize((int(width * scale), int(height * scale)), Image.LANCZOS)
@@ -2060,7 +2241,7 @@ def _prepare_image_for_ocr(img: "Image.Image") -> tuple["Image.Image", float]:
     return gray, scale
 
 
-def _run_ocr(img: "Image.Image") -> list[dict]:
+def _run_ocr(img: "Image.Image", max_upscale: float = OCR_MAX_UPSCALE) -> list[dict]:
     """
     Runs pytesseract.image_to_data (not image_to_string): returns the text
     AND the position (bounding box in pixels) of each recognized word, with
@@ -2078,8 +2259,10 @@ def _run_ocr(img: "Image.Image") -> list[dict]:
     brought back to the ORIGINAL image's coordinates, rounded outward
     (floor on the top-left corner, ceil on the bottom-right one) so that a
     redaction box can never end up smaller than the word it must cover.
+    A PDF page read as an image (EXT-74) is already rendered at 300 dpi:
+    it passes `max_upscale=1.0` (no upscaling, glyphs are tall enough).
     """
-    prepared, scale = _prepare_image_for_ocr(img)
+    prepared, scale = _prepare_image_for_ocr(img, max_upscale)
     try:
         data = pytesseract.image_to_data(
             prepared,
@@ -3568,8 +3751,11 @@ def _handle_detect_pdf(raw, theme, selected_theme, job_id, filename_hash, user_s
         )
 
     try:
+        image_pages, image_on_text_pages = _scan_pdf_pages(doc)
         with metrics.DETECTION_DURATION_SECONDS.labels(format="pdf").time():
-            detections, localization_issues = _detect_pdf(doc, theme=selected_theme)
+            detections, localization_issues = _detect_pdf(
+                doc, theme=selected_theme, image_pages=frozenset(image_pages)
+            )
         clusters = _cluster_detections(detections)
 
         page_sizes = []
@@ -3604,7 +3790,14 @@ def _handle_detect_pdf(raw, theme, selected_theme, job_id, filename_hash, user_s
             "detections": detections,
             "localization_issues": localization_issues,
             "clusters": {c["id"]: c["member_ids"] for c in clusters},
-            "review": _pixel_review_data(page_points, PREVIEW_ZOOM, clusters),
+            "review": {
+                **_pixel_review_data(page_points, PREVIEW_ZOOM, clusters),
+                "scanned_pages": image_pages,
+                "unanalyzed_image_pages": image_on_text_pages,
+            },
+            # EXT-74: decided once, applied as is at finalization.
+            "image_pages": image_pages,
+            "image_on_text_pages": image_on_text_pages,
             "theme": theme,
             "filename_hash": filename_hash,
             "user_sub": user_sub,
@@ -3614,8 +3807,10 @@ def _handle_detect_pdf(raw, theme, selected_theme, job_id, filename_hash, user_s
         metrics.PENDING_JOBS.set(len(PENDING_JOBS))
 
     log.info(
-        "Job %s en révision: fichier#%s, %d détection(s) (%d zone(s) après regroupement), thème=%s",
+        "Job %s en révision: fichier#%s, %d détection(s) (%d zone(s) après regroupement), thème=%s, "
+        "%d page(s) lue(s) par OCR, %d page(s) avec images non analysées",
         job_id, filename_hash, len(detections), len(clusters), theme or "aucun",
+        len(image_pages), len(image_on_text_pages),
     )
 
     # EXT-35 / D-026: the reviewer is warned only about what is still not
@@ -3641,9 +3836,50 @@ def _handle_detect_pdf(raw, theme, selected_theme, job_id, filename_hash, user_s
             '<p class="localization-warning" role="alert" style="color:#842029; background:#f8d7da; '
             f'padding:8px 12px; border-radius:4px;">{html.escape(message)}</p>'
         )
+    warning_html += _page_notices_html(image_pages, image_on_text_pages)
 
     pages_html = _build_page_containers_html(job_id, page_sizes, clusters)
     return _build_pixel_review_page(job_id, len(clusters), pages_html, warning_html=warning_html)
+
+
+def _page_notices_html(image_pages: list[int], image_on_text_pages: list[int]) -> str:
+    """EXT-74 (D-069) warnings of the review page: pages read by the OCR, and
+    text pages whose inserted images are not analyzed."""
+    notices = []
+    if image_pages:
+        notices.append(STRINGS["pdf_scanned_pages_warning"].format(pages=pdf_pages.page_list(image_pages)))
+    if image_on_text_pages:
+        notices.append(
+            STRINGS["pdf_unanalyzed_images_warning"].format(pages=pdf_pages.page_list(image_on_text_pages))
+        )
+    return "".join(
+        '<p class="scan-warning" role="alert" style="color:#664d03; background:#fff3cd; '
+        f'padding:8px 12px; border-radius:4px;">{html.escape(notice)}</p>'
+        for notice in notices
+    )
+
+
+def _scan_pdf_pages(doc: fitz.Document) -> tuple[list[int], list[int]]:
+    """EXT-74, EXT-75 (D-069): classifies every page before any analysis and
+    refuses the document when its estimated cost is over the ceiling.
+    Returns the image pages and the text pages carrying images."""
+    scans = [pdf_pages.scan_page(page) for page in doc]
+    cost = pdf_pages.analysis_cost(scans, PDF_OCR_PAGE_COST_CHARS)
+    if cost > MAX_PDF_ANALYSIS_CHARS:
+        log.info(
+            "PDF refusé avant analyse (EXT-75) : coût %d > %d, %d page(s) dont %d lue(s) par OCR",
+            cost, MAX_PDF_ANALYSIS_CHARS, len(scans), sum(scan.image_page for scan in scans),
+        )
+        _reject(
+            "trop_volumineux",
+            400,
+            STRINGS["pdf_too_long"].format(
+                cost=cost, max_cost=MAX_PDF_ANALYSIS_CHARS, ocr_page_cost=PDF_OCR_PAGE_COST_CHARS
+            ),
+        )
+    image_pages = [index for index, scan in enumerate(scans) if scan.image_page]
+    image_on_text_pages = [index for index, scan in enumerate(scans) if not scan.image_page and scan.images]
+    return image_pages, image_on_text_pages
 
 
 def _build_page_containers_html(job_id: str, page_sizes: list[tuple[int, int]], clusters: list[dict]) -> str:
@@ -4306,6 +4542,51 @@ def _apply_manual_redactions(doc: fitz.Document, manual_zones: list[dict]) -> in
     return count
 
 
+_RECT_VALUES = 4  # x0, y0, x1, y1
+
+
+def _is_rect(value: object) -> bool:
+    """A manual zone's rectangle as the review page sends it: four values."""
+    return isinstance(value, list) and len(value) == _RECT_VALUES
+
+
+def _rasterize_image_pages(
+    doc: fitz.Document,
+    image_pages: set,
+    detections: list[dict],
+    excluded_ids: set,
+    manual_zones: list,
+) -> tuple[dict, int]:
+    """Finalization of the image pages (EXT-74, D-069): every one of them is
+    rebuilt as an image (pdf_pages.rasterize_page), its kept detections and
+    manual zones burnt into the pixels, even when it has none — its text
+    layer, if any, never reaches the output. Manual zones arrive in preview
+    pixels, like for _apply_manual_redactions. Returns the summary per
+    entity type and the number of manual zones burnt."""
+    summary: dict[str, int] = {}
+    manual_count = 0
+    for page_index in sorted(image_pages):
+        if page_index < 0 or page_index >= len(doc):
+            continue
+        rects = []
+        for d in detections:
+            if d["page"] == page_index and d["id"] not in excluded_ids:
+                rects.append(d["page_rect"])
+                summary[d["entity_type"]] = summary.get(d["entity_type"], 0) + 1
+        manual = [
+            [value / PREVIEW_ZOOM for value in zone["rect"]]
+            for zone in manual_zones
+            if isinstance(zone, dict) and zone.get("page") == page_index and _is_rect(zone.get("rect"))
+        ]
+        page = doc[page_index]
+        _check_page_images_sane(page)
+        _, burnt_manual = pdf_pages.rasterize_page(
+            page, [rects, manual], pdf_pages.ocr_zoom(page, MAX_IMAGE_PIXELS)
+        )
+        manual_count += burnt_manual
+    return summary, manual_count
+
+
 def _wipe_pdf_metadata(doc: fitz.Document) -> None:
     """
     Clears metadata likely to carry an identity (author,
@@ -4324,9 +4605,22 @@ def _wipe_pdf_metadata(doc: fitz.Document) -> None:
 def _finalize_pdf_job(job: dict, job_id: str, excluded_set: set, manual_zones_data: list) -> tuple[dict, Path, int]:
     """PDF finalization logic."""
     doc = fitz.open(stream=job["raw_pdf"], filetype="pdf")
+    image_pages = set(job.get("image_pages", ()))
     try:
-        summary = _apply_selected_redactions(doc, job["detections"], excluded_set)
-        manual_count = _apply_manual_redactions(doc, manual_zones_data)
+        summary = _apply_selected_redactions(
+            doc, [d for d in job["detections"] if d["page"] not in image_pages], excluded_set
+        )
+        text_zones = [
+            zone for zone in manual_zones_data[:200]
+            if not (isinstance(zone, dict) and zone.get("page") in image_pages)
+        ]
+        manual_count = _apply_manual_redactions(doc, text_zones)
+        image_summary, image_manual = _rasterize_image_pages(
+            doc, image_pages, job["detections"], excluded_set, manual_zones_data[:200]
+        )
+        manual_count += image_manual
+        for entity_type, count in image_summary.items():
+            summary[entity_type] = summary.get(entity_type, 0) + count
         if manual_count:
             summary["MANUEL"] = summary.get("MANUEL", 0) + manual_count
 
@@ -4599,6 +4893,23 @@ async def finalize_document(
     )
 
 
+def _pdf_audit_fields(job: dict) -> dict:
+    """Audit fields of a PDF job, each only when there is something to count,
+    so that an ordinary job's audit line keeps its previous fields: EXT-35,
+    the counts per entity type of detections not (fully) located; EXT-74
+    (D-069), the numbers of pages read by the OCR and of text pages whose
+    images are not analyzed. Metadata only."""
+    fields: dict = {}
+    localization_issues = job.get("localization_issues") or {}
+    if any(localization_issues.values()):
+        fields["pdf_localization_issues"] = localization_issues
+    if job.get("image_pages"):
+        fields["ocr_pages"] = len(job["image_pages"])
+    if job.get("image_on_text_pages"):
+        fields["unanalyzed_image_pages"] = len(job["image_on_text_pages"])
+    return fields
+
+
 def _finalize_document_sync(
     request: Request,
     job_id: str,
@@ -4690,15 +5001,7 @@ def _finalize_document_sync(
         job_id, kind, total, excluded_count, manual_count,
     )
 
-    # EXT-35: counts per entity type of the PDF detections that could not be
-    # (fully) located, only when there are some — otherwise the audit line
-    # keeps exactly its previous fields.
-    localization_issues = job.get("localization_issues") or {}
-    extra_audit = (
-        {"pdf_localization_issues": localization_issues}
-        if any(localization_issues.values())
-        else {}
-    )
+    extra_audit = _pdf_audit_fields(job)
     _record_audit_event(
         job_id=job_id,
         format=kind,
