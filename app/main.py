@@ -3874,7 +3874,11 @@ def _scan_pdf_pages(doc: fitz.Document) -> tuple[list[int], list[int]]:
             "trop_volumineux",
             400,
             STRINGS["pdf_too_long"].format(
-                cost=cost, max_cost=MAX_PDF_ANALYSIS_CHARS, ocr_page_cost=PDF_OCR_PAGE_COST_CHARS
+                cost=cost,
+                max_cost=MAX_PDF_ANALYSIS_CHARS,
+                ocr_page_cost=PDF_OCR_PAGE_COST_CHARS,
+                # max(): a cost of 0 set by mistake must not turn the refusal into a 500.
+                max_scanned_pages=MAX_PDF_ANALYSIS_CHARS // max(PDF_OCR_PAGE_COST_CHARS, 1),
             ),
         )
     image_pages = [index for index, scan in enumerate(scans) if scan.image_page]

@@ -509,7 +509,10 @@ def test_pdf_trop_long_refuse_avant_toute_analyse(monkeypatch: pytest.MonkeyPatc
         _detect(raw)
     assert caught.value.status_code == 400
     assert caught.value.detail == main.STRINGS["pdf_too_long"].format(
-        cost=chars, max_cost=chars - 1, ocr_page_cost=main.PDF_OCR_PAGE_COST_CHARS
+        cost=chars,
+        max_cost=chars - 1,
+        ocr_page_cost=main.PDF_OCR_PAGE_COST_CHARS,
+        max_scanned_pages=(chars - 1) // main.PDF_OCR_PAGE_COST_CHARS,
     )
     assert _setup == [], "refused before any call to the analyzer"
     assert not main.PENDING_JOBS
@@ -554,7 +557,7 @@ def test_page_reconstruite_sans_annotation_lien_ni_champ() -> None:
     )
     widget = pymupdf.Widget()
     widget.field_name = "patient"
-    widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+    widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT  # type: ignore[attr-defined]  # absent from the stubs, present at run time
     widget.field_value = NAME
     widget.rect = pymupdf.Rect(50, 750, 300, 780)
     page.add_widget(widget)
@@ -567,3 +570,30 @@ def test_page_reconstruite_sans_annotation_lien_ni_champ() -> None:
     assert rebuilt.get_links() == []
     assert NAME not in final.tobytes(garbage=4, expand=255).decode("latin-1")
     _check_image_page(final, 0, _zones(job, 0))
+
+
+# --- D-070: wording of the refusal and of the scanned-page warning ------------------
+
+
+@pytest.mark.parametrize(
+    ("language", "split", "handwriting"),
+    [("fr", "Découpez-le", "écriture manuscrite n'est pas lue"), ("en", "Split it", "handwriting is not read")],
+)
+def test_messages_decoupage_et_ecriture_manuscrite(language: str, split: str, handwriting: str) -> None:
+    """D-070 point 2: the refusal proposes splitting the document and says how
+    many scanned pages fit; the scanned-page warning says that handwriting is
+    not read. Both languages."""
+    strings = json.loads((Path(main.__file__).parent / "i18n" / f"{language}.json").read_text(encoding="utf-8"))
+    refusal = strings["pdf_too_long"].format(cost=49500, max_cost=45000, ocr_page_cost=4500, max_scanned_pages=10)
+    assert split in refusal and "10" in refusal
+    assert handwriting in strings["pdf_scanned_pages_warning"].format(pages="1\u20132")
+
+
+def test_refus_donne_le_nombre_de_pages_numerisees_admises(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(main, "PDF_OCR_PAGE_COST_CHARS", 4500)
+    monkeypatch.setattr(main, "MAX_PDF_ANALYSIS_CHARS", 9000)
+    with pytest.raises(HTTPException) as caught:
+        _detect(_scanned_pdf(3))
+    assert caught.value.detail == main.STRINGS["pdf_too_long"].format(
+        cost=13500, max_cost=9000, ocr_page_cost=4500, max_scanned_pages=2
+    )

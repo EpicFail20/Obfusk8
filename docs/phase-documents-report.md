@@ -123,7 +123,7 @@ Mise à jour le 2026-12-19 (D-069) : étapes 8 à 13.
    `mkdir -p ~/obfusk8-test-manuel && docker run --rm --network none -u "$(id -u)" -v ~/obfusk8-test-manuel:/out -v "$PWD:/repo:ro" -w /repo --entrypoint python ghcr.io/epicfail20/obfusk8-app:0.2.0-dev benchmarks/e2e/make_manual_test_files.py /out`
    (quatre PDF ; nom fictif « Camille Martin »).
 9. **PDF numérisé** (`1-numerise-2-pages.pdf`), dans l'onglet Documents **et** dans l'interface web : avertissement « Document
-   numérisé (pages 1–2) : texte lu par reconnaissance optique, moins fiable… » ; une zone sur chaque « Camille Martin » ; générer,
+   numérisé (pages 1–2) : texte lu par reconnaissance optique, moins fiable ; l'écriture manuscrite n'est pas lue… » (D-070) ; une zone sur chaque « Camille Martin » ; générer,
    télécharger, ouvrir le fichier : **aucun texte sélectionnable**, les noms sous des rectangles noirs, le reste lisible.
 10. **Photo enregistrée en PDF** (`2-photo-enregistree-en-pdf.pdf`) : même avertissement (page 1) ; vérifier que le nom est couvert ;
     sinon tracer une zone à la main (c'est le rôle de l'avertissement), générer, contrôler le fichier.
@@ -131,7 +131,8 @@ Mise à jour le 2026-12-19 (D-069) : étapes 8 à 13.
     avertissement de page numérisée ; la zone est placée **sur le nom visible**, pas sur le calque ; dans le fichier final, aucun
     texte sélectionnable (le calque a disparu).
 12. **PDF trop long** (`4-trop-long-11-pages-numerisees.pdf`) : refus immédiat, dans les deux accès, « Document trop long pour être
-    analysé dans le délai imparti : coût estimé 49500 caractères, plafond 45000 (une page numérisée compte pour 4500 caractères)… ».
+    analysé dans le délai imparti : coût estimé 49500 caractères, plafond 45000 (une page numérisée compte pour 4500 caractères, soit
+    10 pages numérisées au plus). Découpez-le en plusieurs documents plus courts et traitez-les l'un après l'autre. » (D-070).
 13. **Téléchargement par un autre utilisateur** (EXT-76) : compte 1 dans l'interface web, caviarder un PDF jusqu'à la page de
     résultat, copier l'adresse du lien **Télécharger** (`https://obfusk8.lab.local/api/download/<identifiant>`) ; dans une fenêtre de
     navigation privée connectée avec le compte 2, ouvrir cette adresse : « Fichier introuvable ou déjà purgé » (404) ; le compte 1
@@ -303,3 +304,15 @@ git push origin main
 2. Seuils de 45 000 et 4 500 (10 pages numérisées au plus) : confirmer, ou relever en acceptant un pire cas plus long que 55 s.
 3. Les deux lignes de seuils dans `docker-compose.yml` : confirmer.
 4. Commits de `LICENSE` sur le `main` distant du serveur : à examiner avant toute fusion vers `main`.
+
+## 10. Complément — décisions du 2026-12-19 (D-070)
+
+- Message de refus d'un PDF trop long : il donne le nombre de pages numérisées admises (`MAX_PDF_ANALYSIS_CHARS //
+  PDF_OCR_PAGE_COST_CHARS`, 10, division protégée contre un réglage à 0) et propose de découper le document ; avertissement des pages
+  numérisées : « l'écriture manuscrite n'est pas lue » (FR/EN, interface web et onglet Documents). Tests écrits d'abord (2 échecs,
+  puis 0). Relèvement des seuils : backlog (dépend d'EXT-75).
+- **Observé** : suite serveur **897** sous seccomp ; extension `check` **163/163**, `browser` **68/68** ; pile : refus de 11 pages
+  numérisées avec le nouveau message (400 immédiat), API documents **0 échec**, 8 cas web `exposed=0`, zones identiques à la
+  référence, API texte 34/34, jetons 0 échec, journaux 0/633, ports sur 192.168.1.35 seulement. Détection inchangée (libellés
+  seulement) : bancs de qualité et de secrets non rejoués.
+- Correctif annexe : une annotation de type manquante (mypy) dans `test_pdf_pages.py` (constante PyMuPDF absente des stubs).

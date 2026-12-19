@@ -29,6 +29,9 @@ nouvelle dépendance ou revalidation seccomp).
 - **Documents dans l'extension — analyse en arrière-plan avec suivi d'état** (D-068 point 3) : dépôt qui répond tout de suite, analyse
   suivie par l'extension, annulation possible pendant l'analyse. Aujourd'hui synchrone : un travail dont la page a été fermée pendant
   l'analyse reste jusqu'à `JOB_REVIEW_TTL_SECONDS` et occupe une place du quota.
+- **Relèvement des seuils d'entrée des PDF** (D-070 point 2) : `MAX_PDF_ANALYSIS_CHARS` (45 000) et `PDF_OCR_PAGE_COST_CHARS` (4 500),
+  soit 10 pages numérisées au plus, validés pour le prototype. Leur relèvement dépend de la limite de temps réellement appliquée
+  (EXT-75, D-045 point 29, passe finale) et de l'analyse en arrière-plan ; à remesurer avec `e2e_documents_api.py long`.
 - **Ajout d'un terme à masquer pendant la révision** (D-061, extension D-018 ; D-068 point 6) : hors de la phase « Documents dans
   l'extension », absent aussi de l'interface web.
 - **D-030** (version de la normalisation dans l'empreinte `detection_config`) : traité en phase 2 bis, étape G.

@@ -1237,3 +1237,16 @@ plusieurs secondes par page sur des documents texte) ; confiance dans le calque 
 plafond en nombre de pages seul (le coût suit le texte et les pages lues par OCR, pas le nombre de pages) ; propriétaire déduit du nom de fichier (le nom ne
 porte pas l'identité, et ne doit pas la porter).
 
+
+## D-070 — Décisions sur le compte rendu complémentaire D-069 — décision humaine du 2026-12-19
+
+Consignée aussi dans l'extension (D-025). Branches `feat/documents-api` et `feat/documents` ; rien n'est poussé.
+
+1. **PDF « avec recherche »** : toujours traités comme des images (écart de D-069 point 1 validé).
+2. **Seuils de 45 000 et 4 500 caractères validés pour le prototype.** Le message de refus propose de découper le document et donne le
+   nombre de pages numérisées admises (`MAX_PDF_ANALYSIS_CHARS // PDF_OCR_PAGE_COST_CHARS`, 10) ; l'avertissement des pages numérisées
+   précise que **l'écriture manuscrite n'est pas lue** (FR/EN, interface web et onglet Documents ; tests). Le **relèvement des seuils**
+   dépend d'EXT-75 (limite de temps réelle, passe finale) et va au backlog.
+3. **Lignes de seuils dans `docker-compose.yml`** : validées.
+4. **Licence de `main`** (commits faits sur GitHub) : vérifiée par l'humain ; rien à faire ici.
+5. **Message du commit f1105be** (« 31 tests » pour 26) : laissé tel quel.
