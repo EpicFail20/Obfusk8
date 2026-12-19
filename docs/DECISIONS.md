@@ -603,6 +603,15 @@ Compilée depuis le dépôt (décisions, constats, comptes rendus) ; ordre propo
     verrouillage (`Win + L`) est signalé à l'extension et efface immédiatement le travail et le jeton ; sous Linux il ne l'est pas
     (observé le 2026-10-13, extension EXT-E-14), seul le délai d'inactivité efface.
 
+**Documents** (ajouté le 2026-12-19, D-069)
+
+28. **Images insérées des pages texte d'un PDF** (tampons, étiquettes patient, photos) : aujourd'hui signalées à l'agent, jamais lues.
+    Leur traitement (OCR de chaque image, ou de la page entière quand elle en porte) est **bloquant pour le pilote** (`BACKLOG-detection.md`
+    point 11).
+29. **Limite de temps réellement appliquée au traitement d'un document** (EXT-75) : traitement dans un processus interruptible, arrêté à
+    `MAX_DETECTION_SECONDS`, en plus du refus à l'entrée par coût estimé. **Bloquant pour le pilote** ; passe finale.
+30. **`ENABLE_DOCUMENTS_API`** : décision à la préparation du pilote ; `false` par défaut, `true` au laboratoire.
+
 ## D-046 — Keycloak réservé au laboratoire — décision humaine du 2026-10-07
 
 - **Contexte** : D-045 §B et §C point 4 laissaient ouvert le fournisseur d'identité du pilote (Keycloak en mode production ou Entra ID).
@@ -1186,3 +1195,45 @@ garde-fous seulement).
 **Alternatives écartées** : cookie accepté au laboratoire (le jeton est la cible, et il ferme la falsification de requête) ; analyse
 asynchrone dès maintenant (plus lourde, au backlog) ; conservation du résultat pendant `FILE_TTL_SECONDS` après téléchargement
 (règle du web, plus longue).
+
+## D-069 — Décisions sur le compte rendu de la phase « Documents » — décision humaine du 2026-12-19
+
+Consignée aussi dans l'extension (D-024). Branches `feat/documents-api` (serveur) et `feat/documents` (extension) ; rien n'est poussé.
+
+1. **EXT-74 : pages numérisées traitées comme des images**, dans l'interface web et dans l'extension (même fonction,
+   `main._handle_detect_pdf`). Décision **page par page** (`app/pdf_pages.py`) :
+   - une page est lue comme une image quand elle n'a **pas de texte exploitable** (moins de 20 lettres ou chiffres extraits :
+     `PDF_MIN_TEXT_CHARS`) **ou** quand des images couvrent **50 % ou plus** de sa surface (`PDF_IMAGE_PAGE_COVERAGE`) ;
+   - elle est rendue à **300 dpi**, lue par l'**OCR existant** (`_run_ocr`, sans agrandissement), analysée par la même fonction que tout
+     texte ; les noms confirmés se propagent aussi vers et depuis ces pages ;
+   - à la finalisation, ses zones (détectées gardées et manuelles) sont **gravées dans les pixels** et la page est **reconstruite en une
+     seule image JPEG**, sans couche de texte, annotation, champ de formulaire ni lien ; décision prise une fois à la détection et
+     rangée dans le travail : aucune page n'est rendue sans son traitement ;
+   - **avertissement** à l'agent (FR/EN), page de révision web et onglet Documents : « Document numérisé (pages 2–5) : texte lu par
+     reconnaissance optique, moins fiable… » ;
+   - **fermeture** : si l'OCR échoue ou expire sur une page, le document est **refusé** avec un message qui nomme la page ;
+   - **PDF « avec recherche »** : mesuré, le chemin texte de PyMuPDF noircit bien les pixels sous une zone quand le calque invisible est
+     aligné (test) ; mais un calque décalé ou mal reconnu par l'OCR du scanner placerait la zone à côté du nom. Ces pages (image pleine
+     page) passent donc **toujours** par le traitement image : écart plus strict que la décision (« si ce n'est pas le cas »), à
+     confirmer ;
+   - **pages mixtes** (texte et images insérées) : chemin texte, images **signalées** à l'agent (« Images insérées non analysées… ») ;
+     leur traitement va au backlog, **bloquant pour le pilote** (D-045 point 28).
+   Tests sur le fichier final (texte non extractible, pixels noircis, nom non relu par une OCR du résultat) : PDF numérisé, photo
+   enregistrée en PDF, PDF « avec recherche » aligné et décalé, PDF mixte, page où l'OCR échoue ou expire, page tournée.
+2. **EXT-75 : refus à l'entrée** des PDF dont le **coût estimé** dépasse `MAX_PDF_ANALYSIS_CHARS` = **45 000** caractères (texte des
+   pages texte, plus `PDF_OCR_PAGE_COST_CHARS` = **4 500** par page lue par l'OCR), avant toute analyse, même message dans les deux
+   accès ; seuils réglables (`docker-compose.yml`, `env.*.example`). Mesures sur la pile (chaîne complète) : PDF dense 42 660 caractères
+   en 50,1 s, 57 015 en 76,7 s ; page numérisée 2,4 s (30 lignes), OCR d'une page dense 5,6 s. **Passe finale** : limite de temps
+   réellement appliquée (processus interruptible), **bloquante pour le pilote** (D-045 point 29).
+3. **EXT-76 (nouveau constat) : contrôle de propriétaire sur `/api/download`** : propriétaire enregistré à la finalisation web (en
+   mémoire, oublié après `FILE_TTL_SECONDS`) ; tout autre appelant reçoit la réponse d'un identifiant inconnu (404) ; test d'isolement
+   entre deux utilisateurs. Un redémarrage rend les résultats restants indisponibles (fermeture) jusqu'à leur purge.
+4. **`ENABLE_DOCUMENTS_API`** : décision à la préparation du pilote (D-045 point 30) ; `false` par défaut, `true` au laboratoire.
+5. **`CLAUDE.md`** : diffs validés, complétés (pages numérisées, seuils, contrôle de propriétaire), appliqués dans les deux dépôts.
+6. **Fusions** : commandes `--ff-only` fournies dans le compte rendu, dans l'ordre ; rien n'est exécuté par Claude.
+
+**Alternatives écartées** : avertissement seul, sans OCR (fuite laissée à la vigilance de l'agent) ; OCR de toutes les pages (coût de
+plusieurs secondes par page sur des documents texte) ; confiance dans le calque d'un PDF « avec recherche » (non vérifiable) ;
+plafond en nombre de pages seul (le coût suit le texte et les pages lues par OCR, pas le nombre de pages) ; propriétaire déduit du nom de fichier (le nom ne
+porte pas l'identité, et ne doit pas la porter).
+

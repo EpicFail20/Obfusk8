@@ -29,6 +29,13 @@ Checks (exit code 1 on any failure):
     rendered pages identical);
   - another account never reaches the first account's job (404);
   - cancellation, Traefik's 128 KiB body cap on the finalization;
+  - scanned pages (EXT-74, D-069): a scanned PDF and a "searchable" one
+    (invisible text layer, moved away from the pixels) are read by the OCR;
+    in the FINAL file the pages carry no text, the pixels under every zone
+    are black and an OCR of the result no longer reads the name;
+  - a PDF over the cost ceiling (EXT-75) is refused at the entrance, by the
+    API and by the web interface, with the same message;
+  - a result of the web interface is downloaded by its owner only (EXT-76);
   - `long`: duration of a long scanned PDF (OCR) through the chain, to set
     the client's timeout (D-068 point 3).
 NO TOKEN IS EVER PRINTED (--fragments: see e2e_extension_oidc.py).
@@ -52,6 +59,7 @@ from pathlib import Path
 from typing import Any
 
 import pymupdf
+import pytesseract
 import requests
 from docx import Document as WordDocument
 from PIL import Image, ImageDraw, ImageFont
@@ -66,6 +74,10 @@ DOCS = "/api/v1/documents"
 NAME = "Camille Martin"
 MISSED = "repere zzq leurre"
 FAILURES: list[str] = []
+# A zone counts as burnt when 98 % of its pixels (2x rendering, edges left
+# out) are near black: the JPEG of a rebuilt page blurs nothing inside a zone.
+BLACK = 40
+BURNT_SHARE = 0.98
 
 
 def check(label: str, ok: bool, observed: object) -> None:
@@ -122,6 +134,29 @@ def scanned_pdf(pages: int) -> bytes:
     return data
 
 
+def searchable_pdf(shift: float) -> bytes:
+    """A "searchable" scan: one scanned page under an invisible text layer
+    (render mode 3, what a scanner's own OCR writes), moved down by `shift`
+    points (a misaligned layer: the name is not where the layer says)."""
+    font = ImageFont.load_default(size=28)
+    lines = [f"Ligne {i + 1} : dossier fictif." for i in range(5)] + [f"Patient : {NAME}, compte rendu fictif."]
+    image = Image.new("L", (1240, 1754), 255)
+    draw = ImageDraw.Draw(image)
+    for i, line in enumerate(lines):
+        draw.text((80, 80 + 52 * i), line, font=font)
+    buffer = io.BytesIO()
+    image.save(buffer, format="JPEG", quality=70)
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    page.insert_image(page.rect, stream=buffer.getvalue())
+    scale = 595 / 1240
+    for i, line in enumerate(lines):
+        page.insert_text((80 * scale, (80 + 52 * i + 24) * scale + shift), line, fontsize=28 * scale, render_mode=3)
+    data: bytes = doc.tobytes()
+    doc.close()
+    return data
+
+
 def text_pdf(pages: int) -> bytes:
     """A long text PDF: 45 dense lines per page, a name on every line."""
     doc = pymupdf.open()
@@ -165,6 +200,32 @@ def pages_hash(final: bytes) -> str:
         for page in doc:
             digest.update(page.get_pixmap(matrix=pymupdf.Matrix(1, 1)).samples)
         return digest.hexdigest()[:16]
+    finally:
+        doc.close()
+
+
+def image_page_clean(final: bytes, zones: list[dict[str, Any]]) -> tuple[bool, str]:
+    """EXT-74 checks of a final PDF whose pages were all read as images: no
+    text layer, the pixels under every zone (page units) black, and an OCR
+    of each page no longer reading the name."""
+    doc = pymupdf.open(stream=final, filetype="pdf")
+    try:
+        problems = []
+        for index, page in enumerate(doc):
+            if page.get_text():
+                problems.append(f"page {index + 1} : couche de texte")
+            pix = page.get_pixmap(matrix=pymupdf.Matrix(2, 2), colorspace=pymupdf.csGRAY)
+            for zone in (z for z in zones if z["page"] == index):
+                x0, y0, x1, y1 = (int(v * 2) for v in zone["rect"])
+                values = [pix.pixel(x, y)[0] for x in range(x0 + 1, x1 - 1) for y in range(y0 + 1, y1 - 1)]
+                if values and sum(v <= BLACK for v in values) / len(values) < BURNT_SHARE:
+                    problems.append(f"page {index + 1} : zone non noircie")
+            ocr = page.get_pixmap(matrix=pymupdf.Matrix(300 / 72, 300 / 72), colorspace=pymupdf.csGRAY)
+            image = Image.frombytes("L", (ocr.width, ocr.height), ocr.samples)
+            read = pytesseract.image_to_string(image, lang="fra", config="--psm 6")
+            if "Camille" in read or "Martin" in read:
+                problems.append(f"page {index + 1} : nom lu par OCR")
+        return not problems, ", ".join(problems) or f"{len(doc)} page(s) sans texte, zones noires, nom illisible"
     finally:
         doc.close()
 
@@ -259,7 +320,50 @@ def flow_docx(token: str) -> None:
     )
 
 
-def parity(token: str, session: requests.Session) -> None:
+def flow_scanned(token: str) -> None:
+    for label, document, expected in (
+        ("PDF numérisé", scanned_pdf(2), [0, 1]),
+        ("PDF « avec recherche », calque décalé", searchable_pdf(40.0), [0]),
+    ):
+        response = upload(token, document, "scan-fictif.pdf")
+        review = response.json() if response.status_code == 201 else {}
+        check(
+            f"{label} : pages lues par OCR et signalées",
+            response.status_code == 201 and review.get("scanned_pages") == expected and len(review["zones"]) > 0,
+            f"HTTP {response.status_code}, pages {review.get('scanned_pages')}, {len(review.get('zones', []))} zones",
+        )
+        if response.status_code != 201:
+            continue
+        oidc.api("POST", f"{DOCS}/{review['job_id']}/finalize", token, json={})
+        result = oidc.api("GET", f"{DOCS}/{review['job_id']}/result", token)
+        ok, observed = image_page_clean(result.content, review["zones"]) if result.status_code == 200 else (False, "")
+        check(f"{label} : fichier final", ok, observed or f"HTTP {result.status_code}")
+
+
+def too_long(token: str, session: requests.Session) -> None:
+    """EXT-75: 11 scanned pages (11 x 4 500 > 45 000), refused before any
+    analysis by both accesses with the same message."""
+    document = scanned_pdf(11)
+    started = time.monotonic()
+    api = upload(token, document, "long-fictif.pdf")
+    elapsed = time.monotonic() - started
+    detail = api.json().get("detail", "") if api.headers.get("content-type", "").startswith("application/json") else ""
+    check(
+        "Trop long : refusé par l'API à l'entrée",
+        api.status_code == 400 and "trop long" in detail.lower(),
+        f"HTTP {api.status_code}, {elapsed:.1f} s",
+    )
+    web = session.post(
+        f"{BASE_URL}/api/detect", files={"file": ("l.pdf", document)}, headers={"Origin": BASE_URL}, timeout=600
+    )
+    check(
+        "Trop long : même refus par l'interface web",
+        web.status_code == 400 and bool(detail) and detail.split(" :")[0] in web.text,
+        f"HTTP {web.status_code}",
+    )
+
+
+def parity(token: str, session: requests.Session, other_session: requests.Session) -> None:
     """Same document, no change in review: web interface and API give the
     same final file (text and rendered pages)."""
     document = pdf(
@@ -271,7 +375,14 @@ def parity(token: str, session: requests.Session) -> None:
     finalized = session.post(
         f"{BASE_URL}/api/finalize", data={"job_id": web_job.group(1) if web_job else ""}, headers=origin, timeout=600
     )
-    web_final = session.get(f"{BASE_URL}{finalized.json()['download_url']}", timeout=60).content
+    download_url = f"{BASE_URL}{finalized.json()['download_url']}"
+    stranger = other_session.get(download_url, timeout=60, allow_redirects=False)
+    check(
+        "Interface web : résultat refusé à un autre compte (EXT-76)",
+        stranger.status_code == 404,
+        f"HTTP {stranger.status_code}",
+    )
+    web_final = session.get(download_url, timeout=60).content
     review = upload(token, document, "p.pdf").json()
     oidc.api("POST", f"{DOCS}/{review['job_id']}/finalize", token, json={})
     api_final = oidc.api("GET", f"{DOCS}/{review['job_id']}/result", token).content
@@ -341,10 +452,13 @@ def main() -> int:
         else:
             _, other = oidc.sign_in(config, accounts[1][1], accounts[1][2])
             session = login(accounts[0][1], accounts[0][2])
+            other_session = login(accounts[1][1], accounts[1][2])
             access(token, other["access_token"], session)
             flow_pdf(token)
             flow_docx(token)
-            parity(token, session)
+            flow_scanned(token)
+            too_long(token, session)
+            parity(token, session, other_session)
     finally:
         if args.fragments is not None:
             fd = os.open(args.fragments, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)

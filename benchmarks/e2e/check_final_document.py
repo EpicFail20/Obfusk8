@@ -14,13 +14,15 @@
 """
 Content check of a FINAL (redacted) document downloaded by the extension's
 Documents tab (D-068, lot c): the masked values are no longer extractable,
-the kept text still is; for a DOCX, the image is replaced. Synthetic files
-only (tests/e2e/lab-documents.test.ts of the extension writes them).
+the kept text still is; for a DOCX, the image is replaced; for a scanned PDF
+(a file named *scan*.pdf, EXT-74, D-069), the pages carry no text layer and
+an OCR of the result no longer reads the name. Synthetic files only
+(tests/e2e/lab-documents.test.ts of the extension writes them).
 
 Usage (throwaway container of the app image, which has PyMuPDF and python-docx):
   docker run --rm --network none -v ~/obfusk8-extension/build/e2e-out:/out:ro -v "$PWD:/repo:ro" \\
     --entrypoint python ghcr.io/epicfail20/obfusk8-app:0.2.0-dev \\
-    /repo/benchmarks/e2e/check_final_document.py /out/final.pdf /out/final.docx
+    /repo/benchmarks/e2e/check_final_document.py /out/final.pdf /out/final.docx /out/final-scan.pdf
 """
 
 import io
@@ -29,6 +31,7 @@ import zipfile
 from pathlib import Path
 
 import pymupdf
+import pytesseract
 from docx import Document as WordDocument
 from PIL import Image
 
@@ -58,6 +61,24 @@ def check_pdf(path: Path) -> None:
     check("PDF : métadonnées vidées", not metadata, metadata or "aucune")
 
 
+def check_scanned_pdf(path: Path) -> None:
+    doc = pymupdf.open(path)
+    try:
+        text = "".join(page.get_text() for page in doc)
+        read = ""
+        for page in doc:
+            pix = page.get_pixmap(matrix=pymupdf.Matrix(300 / 72, 300 / 72), colorspace=pymupdf.csGRAY)
+            image = Image.frombytes("L", (pix.width, pix.height), pix.samples)
+            read += pytesseract.image_to_string(image, lang="fra", config="--psm 6")
+    finally:
+        doc.close()
+    check("PDF numérisé : aucune couche de texte", text == "", "aucune" if not text else "PRÉSENTE")
+    check("PDF numérisé : texte d'accompagnement toujours lisible (OCR)", "Service fictif" in read, "lu")
+    for value in GONE[:2]:
+        gone = value not in read
+        check(f"PDF numérisé : « {value} » illisible (OCR)", gone, "absent" if gone else "PRÉSENT")
+
+
 def check_docx(path: Path) -> None:
     raw = path.read_bytes()
     document = WordDocument(io.BytesIO(raw))
@@ -78,7 +99,9 @@ def check_docx(path: Path) -> None:
 def main() -> int:
     for argument in sys.argv[1:]:
         path = Path(argument)
-        if path.suffix == ".pdf":
+        if path.suffix == ".pdf" and "scan" in path.stem:
+            check_scanned_pdf(path)
+        elif path.suffix == ".pdf":
             check_pdf(path)
         elif path.suffix == ".docx":
             check_docx(path)

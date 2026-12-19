@@ -172,7 +172,9 @@ allowed on `POST` and `DELETE`; checked when present on `GET`, 403 `origin_refus
 expired `job_id` **or one belonging to another user** gets the same 404 (`Job not found or expired`), and nothing changes. Every
 response: `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'`, an
 `X-Request-ID` header. Errors: JSON `{"detail": …, "request_id": …}`, translated message (`UI_LANG`); errors of the document flow keep
-their status and message (413 size, 400 type or unreadable file, 429 per-user quota with `Retry-After`, 503 global cap).
+their status and message (413 size, 400 type or unreadable file, 429 per-user quota with `Retry-After`, 503 global cap; 400 for a
+PDF whose estimated cost exceeds `MAX_PDF_ANALYSIS_CHARS`, EXT-75, D-069, or one of whose scanned pages could not be read by the OCR,
+the message naming the page).
 
 **`POST /api/v1/documents`** — `multipart/form-data`: `file` (required) and `theme` (optional; a theme key from
 `GET /api/v1/version`, else 422). Any other field: 400. Size `MAX_UPLOAD_MB`, antivirus, type from the content, quota **shared with the
@@ -188,6 +190,10 @@ most `MAX_DETECTION_SECONDS`, 90 s, plus the wait for the document thread). Resp
 - **PDF, image**: `pages` = size of each page **in page units** (PDF points; pixels of an image), `rect` in page units, origin top-left;
   `zoom` = factor of the previews (`pages/{n}` is rendered at `zoom` × the page size). `unlocated`: types and counts of values detected
   but not located on the page (the web interface's warning, EXT-35).
+- **PDF** (D-069, EXT-74): `scanned_pages`, indexes of the pages read by the OCR (pages without exploitable text or covered by images;
+  rebuilt as an image at finalization); `unanalyzed_image_pages`, indexes of the text pages carrying inserted images that are not read.
+  Increasing lists, empty otherwise; absent for an image and from an earlier server. The client shows a warning for each (same texts as
+  the web interface).
 - **DOCX**: `blocks` (`id`, `label`, `text`), non-empty blocks in order, cut at `MAX_REVIEW_ROWS` (`truncated`); `zones` with `block`,
   `start`, `end` (code points) and `start_utf16`, `end_utf16` (UTF-16 units); `images` (`index`, `content_type`, `bytes`,
   `previewable`), not masked by default.

@@ -174,7 +174,8 @@ lecture du corps. Un `job_id` mal formé, inconnu, expiré **ou appartenant à u
 (`Job introuvable ou expiré`), sans rien modifier. Toutes les réponses : `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
 `Content-Security-Policy: default-src 'none'`, en-tête `X-Request-ID`. Erreurs : JSON `{"detail": …, "request_id": …}`, message traduit
 (`UI_LANG`) ; les erreurs du flux documents gardent leur code et leur message (413 taille, 400 type ou fichier illisible, 429 quota par
-utilisateur avec `Retry-After`, 503 plafond global).
+utilisateur avec `Retry-After`, 503 plafond global ; 400 pour un PDF dont le coût estimé dépasse `MAX_PDF_ANALYSIS_CHARS`, EXT-75,
+D-069, ou dont une page numérisée n'a pas pu être lue par l'OCR, le message nommant la page).
 
 **`POST /api/v1/documents`** — `multipart/form-data` : `file` (obligatoire) et `theme` (facultatif ; clé d'un thème de
 `GET /api/v1/version`, 422 sinon). Tout autre champ : 400. Taille `MAX_UPLOAD_MB`, antivirus, type déterminé par le contenu, quota
@@ -190,6 +191,10 @@ détection (au plus `MAX_DETECTION_SECONDS`, 90 s, plus l'attente du fil documen
 - **PDF, image** : `pages` = taille de chaque page **en unités de page** (points PDF ; pixels d'une image), `rect` en unités de page,
   origine en haut à gauche ; `zoom` = facteur des aperçus (`pages/{n}` est rendu à `zoom` × la taille de la page). `unlocated` : types et
   nombres de valeurs détectées mais non localisées sur la page (avertissement de l'interface web, EXT-35).
+- **PDF** (D-069, EXT-74) : `scanned_pages`, indices des pages lues par l'OCR (pages sans texte exploitable ou couvertes d'images ;
+  reconstruites en image à la finalisation) ; `unanalyzed_image_pages`, indices des pages texte qui portent des images insérées non
+  lues. Listes croissantes, vides sinon ; absentes pour une image et d'un serveur antérieur. Le client affiche un avertissement pour
+  chacune (mêmes textes que l'interface web).
 - **DOCX** : `blocks` (`id`, `label`, `text`), blocs non vides dans l'ordre, coupés à `MAX_REVIEW_ROWS` (`truncated`) ; `zones` avec
   `block`, `start`, `end` (points de code) et `start_utf16`, `end_utf16` (unités UTF-16) ; `images` (`index`, `content_type`, `bytes`,
   `previewable`), non masquées par défaut.

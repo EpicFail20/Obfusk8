@@ -25,7 +25,8 @@ personnalisés, **révision humaine obligatoire**, fonctionnement **100 % hors l
 ## 1. Particularités de ce dépôt
 
 Constatées dans le dépôt le 2 octobre 2026, complétées le 4 octobre 2026 (enseignements de la phase 1), le 5 octobre 2026 (phases 2 et 2 bis) le 7 octobre 2026 (phases « disponibilité », « Python » et 3) le 12 octobre 2026 (phase « option 2 ») et le 29 novembre 2026 (lot de sécurité,
-Keycloak en HTTPS) et le 18 décembre 2026 (EXT-46, maintenance de sécurité). **Revérifie-les en début de session** : si une ligne ci-dessous n'est plus vraie, signale-le et propose la mise à jour de ce fichier.
+Keycloak en HTTPS), le 18 décembre 2026 (EXT-46, maintenance de sécurité) et le 19 décembre 2026 (documents dans l'extension, D-068,
+D-069). **Revérifie-les en début de session** : si une ligne ci-dessous n'est plus vraie, signale-le et propose la mise à jour de ce fichier.
 
 **Chaîne de requête** : Traefik → `oauth2-proxy` (forward auth, en-têtes `X-Auth-Request-User` / `X-Auth-Request-Email`) → `app`
 (FastAPI, port 8000) → `presidio-analyzer` (image construite depuis `presidio/analyzer-build`), appelé en HTTP sur le réseau interne `backend`.
@@ -81,6 +82,22 @@ ensuite, cadence de `docs/maintenance-dependances.md` §7 (mensuelle, immédiate
 
 **Plafonds en double** : la taille des requêtes est bornée en bordure (Traefik) **et** dans l'application (`MAX_REQUEST_BODY_BYTES` dans `main.py`).
 Les deux valeurs doivent rester cohérentes et leur lien doit être commenté.
+**API documents de l'extension** (D-068) : `app/documents_api.py`, drapeau `ENABLE_DOCUMENTS_API` (exige `ENABLE_EXTENSION_API` et
+`ENABLE_EXTENSION_OIDC`), jeton toujours exigé. Elle appelle les fonctions du flux web (`_detect_document_sync(render=False)`, données
+de révision `review` rangées par les gestionnaires, `_finalize_document_sync(channel="extension")`) : toute modification du flux
+documents vaut pour les deux accès et se vérifie sur les deux (`e2e_document_flow.py`, `e2e_documents_api.py`). Résultats dans
+`WORKDIR/extension/`, hors de portée de `/api/download`, effacés au premier téléchargement. Routeurs `app-docs-upload` et `app-docs`.
+**Pages numérisées d'un PDF** (EXT-74, D-069) : `app/pdf_pages.py`. Une page sans texte exploitable ou couverte à 50 % ou plus par des
+images est lue par l'OCR à 300 dpi, ses zones gravées dans les pixels, la page reconstruite en image sans couche de texte ; la décision
+est rangée dans le travail (`image_pages`) et appliquée telle quelle à la finalisation ; un échec de l'OCR refuse le document. Les
+images insérées des pages texte sont seulement signalées (D-045 point 28, bloquant pour le pilote). Toute modification se vérifie sur
+le **fichier final** (texte non extractible, pixels noircis, nom non relu par une OCR du résultat : `tests/test_pdf_pages.py`,
+`e2e_documents_api.py`, `check_final_document.py`).
+**Coût d'entrée d'un PDF** (EXT-75, D-069) : `MAX_PDF_ANALYSIS_CHARS` (45 000) et `PDF_OCR_PAGE_COST_CHARS` (4 500), mesurés sur la
+pile ; à remesurer (`e2e_documents_api.py long`) si l'OCR, la localisation ou le regroupement change. Ce n'est pas une limite de
+temps : la limite réellement appliquée (processus interruptible) est bloquante pour le pilote (D-045 point 29).
+**Téléchargement web** (EXT-76, D-069) : `/api/download` ne sert un résultat qu'à l'utilisateur qui l'a finalisé (`_RESULT_OWNERS`,
+en mémoire) ; tout autre appelant reçoit la réponse d'un identifiant inconnu. Toute route qui sert un fichier contrôle le propriétaire.
 
 **Seccomp en mode bloquant** : `app` tourne avec `seccomp/app-enforce.json`, une liste blanche d'appels système construite par observation (strace).
 Un nouveau chemin de code ou une nouvelle dépendance peut déclencher un appel système bloqué, avec des erreurs `EPERM` difficiles à interpréter.
