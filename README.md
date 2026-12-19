@@ -25,7 +25,8 @@ Outil d'anonymisation de documents (PDF, DOCX, CSV et images PNG/JPEG) auto-héb
 
 - Anonymisation de **PDF, DOCX, CSV et images (PNG/JPEG avec OCR)** ; les pages numérisées d'un PDF sont lues par OCR et reconstruites
   en image, avec un avertissement à l'agent (D-069) ; une photo est remise droite et lue deux fois, et une page lue de façon insuffisante
-  refuse le document en la nommant (D-071). Un PDF trop long pour être analysé à temps est refusé à l'entrée
+  refuse le document en la nommant (D-071) ; une photo déposée en image est remise droite (orientation EXIF comprise) et lue de
+  la même façon (D-072). Un PDF trop long pour être analysé à temps est refusé à l'entrée
   (`MAX_PDF_ANALYSIS_CHARS`).
 - Détection par NER (Presidio) + reconnaisseurs personnalisés (identifiants métier), avec thèmes de détection configurables (ex. thème médical).
 - **Écran de révision humaine** avant finalisation : chaque détection peut être acceptée, ignorée, ou complétée manuellement.

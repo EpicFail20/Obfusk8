@@ -93,6 +93,15 @@ est rangée dans le travail (`image_pages`) et appliquée telle quelle à la fin
 images insérées des pages texte sont seulement signalées (D-045 point 28, bloquant pour le pilote). Toute modification se vérifie sur
 le **fichier final** (texte non extractible, pixels noircis, nom non relu par une OCR du résultat : `tests/test_pdf_pages.py`,
 `e2e_documents_api.py`, `check_final_document.py`).
+**Lecture d'une page image** (D-071) : `app/page_reading.py`. Orientation (OSD) seulement si la lecture est insuffisante et retenue
+seulement si elle lit mieux ; redressement d'après les lignes de mots ; seconde lecture seuillée **toujours** analysée avec la
+première ; refus « Lecture insuffisante de la page N… » sous 80 de confiance moyenne ou 80 % de mots reconnus, sauf page blanche.
+La confiance ne mesure pas ce qui manque : toute modification se vérifie sur le fichier final relu par un OCR **orienté**
+(`test_pdf_photos.py`, `e2e_documents_api.py`) et se diagnostique avec `benchmarks/e2e/ocr_page_diagnostic.py` (laboratoire seulement).
+Une page numérisée est lue deux fois : le coût d'entrée (EXT-75) est à revoir avec elle (compte rendu des retours du 2026-12-19, §5).
+Images déposées directement (D-072) : même lecture, orientation EXIF appliquée une fois au dépôt (le travail garde l'image droite
+sans métadonnées : aperçu, lecture et gravure dans le même repère), refus « Lecture insuffisante de l'image… » ; pixels gravés = zone
+montrée (englobant du groupe, `_shown_zone_rects`).
 **Coût d'entrée d'un PDF** (EXT-75, D-069) : `MAX_PDF_ANALYSIS_CHARS` (45 000) et `PDF_OCR_PAGE_COST_CHARS` (4 500), mesurés sur la
 pile ; à remesurer (`e2e_documents_api.py long`) si l'OCR, la localisation ou le regroupement change. Ce n'est pas une limite de
 temps : la limite réellement appliquée (processus interruptible) est bloquante pour le pilote (D-045 point 29).

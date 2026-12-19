@@ -1301,3 +1301,31 @@ Branche `fix/retours-2026-12-19` (serveur). Origine : test manuel du mode forcé
     corrigée (lue correctement jusqu'à 25 % sur les photos synthétiques). Amélioration poussée de l'OCR : passe finale (backlog) ;
   - le flux image direct (photo déposée en JPEG ou PNG) n'a ni orientation EXIF ni refus d'une lecture insuffisante : hors de ce lot,
     constat EXT-78.
+
+## D-072 — Décisions sur le compte rendu des retours du 2026-12-19 ; images déposées lues comme les pages image (EXT-78) — 2026-12-19
+
+Décision humaine du 2026-12-19 ; mise en œuvre sur la branche `fix/retours-2026-12-19`.
+
+1. **Coût de la double lecture accepté pour le prototype**, seuils d'entrée inchangés (D-070). Un PDF refusé pour dépassement du
+   délai affiche désormais un message qui propose de le découper (`pdf_detection_timeout`, FR/EN ; les autres documents gardent
+   `detection_timeout`). La suite relève d'EXT-75, à la passe finale.
+2. **EXT-78 corrigé** : une image déposée directement (PNG, JPEG : les seuls formats d'image acceptés) passe par `page_reading.py`,
+   dans les deux accès (interface web et API documents, même fonction) :
+   - **orientation EXIF** appliquée une fois au dépôt (`_upright_image`) : le travail garde l'image droite, réencodée sans aucune
+     métadonnée ; aperçu, lecture et gravure sont dans le même repère. Avant, l'aperçu (octets d'origine, tournés par le navigateur)
+     et les zones (pixels stockés) étaient dans deux repères différents pour toute photo de téléphone ; une image sans orientation est
+     gardée octet pour octet ;
+   - puis orientation par l'OSD, redressement, double lecture et refus comme une page image (« Lecture insuffisante de l'image :
+     reprenez la photo bien à plat, nette et éclairée, ou utilisez un scanner. »), sauf image blanche ;
+   - agrandissement avant OCR réservé aux images de 4 Mpx au plus (`IMAGE_UPSCALE_MAX_PIXELS`) : mesuré, une photo de 12 Mpx
+     agrandie lisait 5 valeurs sur 6 en 4,1 s, non agrandie 6 sur 6 en 2,0 s ; une capture d'écran garde son agrandissement ; l'OSD
+     lit l'image à l'échelle de l'OCR divisée par deux (une photo de 3 Mpx à mi-résolution n'avait pas de réponse) ;
+   - **gravure = zone montrée** (`_shown_zone_rects`, images et pages image des PDF) : le rectangle englobant de chaque groupe de
+     détections, que l'agent voit et exclut d'un bloc. Observé : avec deux lectures, un coin de zone montrée gardait le papier.
+3. **Ligne de `CLAUDE.md` validée et appliquée** (complétée des images, D-072).
+4. **Fusions toujours en `--ff-only`** ; si les branches ont divergé, rebase de la branche de travail sur la cible à jour, suites
+   rejouées, puis commandes `--ff-only` et `push` données à l'humain.
+
+- **Conséquence** : une image sans texte qui n'est pas uniforme (photo d'une personne, d'un objet) est refusée comme illisible : la
+  lecture ne peut pas distinguer « rien à lire » de « illisible » ; seule une image presque uniforme est acceptée sans mot. Signalé
+  dans le compte rendu, à décider.

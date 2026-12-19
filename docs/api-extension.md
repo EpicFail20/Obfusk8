@@ -175,7 +175,7 @@ lecture du corps. Un `job_id` mal formé, inconnu, expiré **ou appartenant à u
 `Content-Security-Policy: default-src 'none'`, en-tête `X-Request-ID`. Erreurs : JSON `{"detail": …, "request_id": …}`, message traduit
 (`UI_LANG`) ; les erreurs du flux documents gardent leur code et leur message (413 taille, 400 type ou fichier illisible, 429 quota par
 utilisateur avec `Retry-After`, 503 plafond global ; 400 pour un PDF dont le coût estimé dépasse `MAX_PDF_ANALYSIS_CHARS`, EXT-75,
-D-069, ou dont une page numérisée n'a pas pu être lue par l'OCR ou l'a été de façon insuffisante, D-071, le message nommant la page).
+D-069, ou dont une page numérisée n'a pas pu être lue par l'OCR ou l'a été de façon insuffisante, D-071, le message nommant la page ; 400 pour une image lue de façon insuffisante et pour un PDF hors délai, avec la proposition de le découper, D-072).
 
 **`POST /api/v1/documents`** — `multipart/form-data` : `file` (obligatoire) et `theme` (facultatif ; clé d'un thème de
 `GET /api/v1/version`, 422 sinon). Tout autre champ : 400. Taille `MAX_UPLOAD_MB`, antivirus, type déterminé par le contenu, quota

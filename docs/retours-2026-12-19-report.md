@@ -176,12 +176,43 @@ Après la ligne « Pages numérisées d'un PDF (EXT-74, D-069) » du §1, ajoute
 
 ## 9. Commandes de fusion (à lancer par l'humain après relecture)
 
-```sh
-# Serveur
-cd ~/obfusk8 && git switch feat/text-api && git merge --no-ff fix/retours-2026-12-19
-# Extension
-cd ~/obfusk8-extension && git switch main && git merge --no-ff fix/retours-2026-12-19
-```
+Remplacées par les commandes `--ff-only` du §10 (D-072 point 4).
 
 Image en service : `ghcr.io/epicfail20/obfusk8-app:0.2.0-dev` reconstruite depuis cette branche. Retour arrière de l'image :
 `docker tag obfusk8-local:avant-d071-app ghcr.io/epicfail20/obfusk8-app:0.2.0-dev && docker compose up -d app`.
+
+## 10. Suite : décisions du 2026-12-19 (D-072)
+
+Même branche. **Observé** sauf mention.
+
+- **Délai** : coût de la double lecture accepté, seuils inchangés ; un PDF refusé pour dépassement du délai affiche « Document trop long
+  pour être analysé dans le délai imparti (max N s). Découpez-le en plusieurs documents plus courts… » (FR/EN, test).
+- **EXT-78 corrigé** : les images déposées (PNG, JPEG : seuls formats d'image acceptés) passent par `page_reading.py` dans les deux
+  accès. L'orientation EXIF est appliquée **une fois au dépôt** : le travail garde l'image droite, sans métadonnées. Cela corrige
+  aussi un décalage de l'aperçu qui existait déjà : pour toute photo de téléphone, le navigateur tournait l'image mais pas les zones.
+  Agrandissement avant OCR réservé aux images de 4 Mpx au plus (photo de 12 Mpx agrandie : 5 valeurs lues sur 6 en 4,1 s ; non
+  agrandie : 6/6 en 2,0 s). **Gravure = zone montrée** (englobant du groupe, images et pages image des PDF) : avec deux lectures, un
+  coin de zone montrée gardait le papier (gris 184), trouvé par le test de l'ombre forte.
+- **Tests** (écrits d'abord : 7 échecs avant) : JPEG couché avec EXIF 6, PNG couché, JPEG à l'envers, ombre forte : 6 valeurs sur 6
+  masquées, image finale relue par un OCR orienté, chaque zone montrée entièrement noire ; image floue refusée ; image blanche acceptée ;
+  aperçu et zones dans le même repère. Deux tests existants adaptés (travail minimal sans regroupement ; image lue deux fois).
+  `app/run-tests.sh` : **946 passés** sous seccomp ; `ruff`, `mypy --strict`, `bandit` sans constat nouveau (`main.py` : 76).
+- **Chaîne complète** : API documents **48 vérifications, 0 échec** (images couchée, à l'envers, ombre forte, PNG couché : 6/6 masquées ;
+  image floue refusée par l'API et par l'interface web avec le même message ; JPEG couché accepté par l'interface web ; parité
+  `4eec9699c5d01efa`) ; 8 cas web `exposed=0`, le cas image toujours accepté ; zones : **0 perdue** sur 16 combinaisons, image :
+  4 zones agrandies sous chaque thème (deux NIR, une carte ou IBAN, un lieu ; union des deux lectures), le reste identique
+  (`doc-zones-20261219T182101`) ; corpus principal **0,983** sous chaque thème, résultats identiques (`quality-20261219T184210`) ;
+  secrets **21/21** (`secrets-20261219T182353`) ; journaux : 633 valeurs des corpus et 7 valeurs de la lettre, 0 trouvée.
+- **À savoir** :
+  - le **nombre d'entités caviardées** compte chaque détection : un mot lu par OCR l'est une fois par lecture, donc compté deux fois
+    (cas image de l'interface web : 7 zones, total 14 ; idem pour les pages image des PDF depuis D-071, journal d'audit compris).
+    Zones et pixels gravés inchangés. Proposé : compter par zone ;
+  - **une image sans aucun texte qui n'est pas uniforme** (photo d'une personne, d'un objet) est refusée comme illisible : la lecture
+    ne distingue pas « rien à lire » de « illisible ». Avant, elle passait sans zone et l'agent pouvait dessiner des zones à la main.
+    **À décider** (garder le refus, ou accepter une image sans mot avec un avertissement).
+- **Fusion** : aucune divergence (cibles à jour localement et sur `origin`) : avance rapide directe, sans rebase.
+
+```sh
+cd ~/obfusk8 && git switch feat/text-api && git merge --ff-only fix/retours-2026-12-19 && git push origin feat/text-api
+cd ~/obfusk8-extension && git switch main && git merge --ff-only fix/retours-2026-12-19 && git push origin main
+```

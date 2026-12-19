@@ -60,3 +60,7 @@ Une fois la révision terminée, cliquez sur « Valider » pour confirmer explic
 - « Lecture insuffisante de la page N » : une page numérisée ou photographiée d'un PDF n'a pas pu être lue de façon fiable (photo
   floue, sombre, trop petite ou de travers). Le document n'est pas traité. Reprenez la photo bien à plat, nette et éclairée, ou utilisez
   un scanner. Une page lue est toujours signalée comme numérisée : vérifiez l'aperçu avec attention.
+- « Lecture insuffisante de l'image » : même cas pour une photo déposée en PNG ou JPEG. Une image sans aucun texte (photo d'une
+  personne, d'un objet) est aussi refusée : l'application ne peut pas la distinguer d'une image illisible.
+- « Document trop long pour être analysé dans le délai imparti » : découpez le PDF en plusieurs documents plus courts et traitez-les
+  l'un après l'autre.

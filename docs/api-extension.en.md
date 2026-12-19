@@ -174,7 +174,7 @@ response: `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Content
 `X-Request-ID` header. Errors: JSON `{"detail": …, "request_id": …}`, translated message (`UI_LANG`); errors of the document flow keep
 their status and message (413 size, 400 type or unreadable file, 429 per-user quota with `Retry-After`, 503 global cap; 400 for a
 PDF whose estimated cost exceeds `MAX_PDF_ANALYSIS_CHARS`, EXT-75, D-069, or one of whose scanned pages could not be read by the OCR
-or was read too poorly, D-071, the message naming the page).
+or was read too poorly, D-071, the message naming the page; 400 for an image read too poorly and for a PDF over the time limit, with the proposal to split it, D-072).
 
 **`POST /api/v1/documents`** — `multipart/form-data`: `file` (required) and `theme` (optional; a theme key from
 `GET /api/v1/version`, else 422). Any other field: 400. Size `MAX_UPLOAD_MB`, antivirus, type from the content, quota **shared with the
