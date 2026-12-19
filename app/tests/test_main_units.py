@@ -672,6 +672,9 @@ def _fake_tesseract_capture(monkeypatch, left, top, width, height):
             "text": ["", "mot"], "left": [0, left], "top": [0, top],
             "width": [0, width], "height": [0, height],
             "block_num": [1, 1], "par_num": [1, 1], "line_num": [1, 1],
+            # Tesseract always returns a confidence column (-1 on structural
+            # rows); _run_ocr keeps it for the quality gate of D-071.
+            "conf": [-1, 91],
         }
 
     monkeypatch.setattr(main.pytesseract, "image_to_data", _fake)
@@ -691,7 +694,7 @@ def test_run_ocr_boites_ramenees_aux_coordonnees_originales_arrondies_vers_l_ext
     assert seen["config"] == f"--psm {main.OCR_PSM}"
     assert words == [{
         "text": "mot", "left": 10, "top": 5, "width": 16, "height": 5,
-        "block_num": 1, "par_num": 1, "line_num": 1,
+        "block_num": 1, "par_num": 1, "line_num": 1, "conf": 91.0,
     }]
 
 

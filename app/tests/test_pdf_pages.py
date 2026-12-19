@@ -362,7 +362,9 @@ def test_ocr_en_echec_sur_une_page_document_refuse_en_la_nommant(monkeypatch: py
 
     def flaky(*args: Any, **kwargs: Any) -> Any:
         calls["n"] += 1
-        if calls["n"] == 2:
+        # Each clean page is read twice since D-071 (plain, then thresholded):
+        # the third call is page 2's first reading (it was the second call).
+        if calls["n"] == 3:
             raise pytesseract.TesseractError(1, "erreur simulee")
         return real(*args, **kwargs)
 

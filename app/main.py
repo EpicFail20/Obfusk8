@@ -75,6 +75,7 @@ import metrics
 import name_hints
 import text_api
 import documents_api
+import page_reading
 import pdf_pages
 from antivirus import AntivirusUnavailableError, get_scanner, is_av_enforced
 from docx import Document as WordDocument
@@ -1756,15 +1757,58 @@ def _read_image_page(page: fitz.Page, page_index: int) -> tuple[str, list[tuple[
     zoom = pdf_pages.ocr_zoom(page, MAX_IMAGE_PIXELS)
     image = pdf_pages.render_page(page, zoom, gray=True)
     try:
-        words = _run_ocr(image, max_upscale=1.0)
+        reading = page_reading.read_page(image, lambda im: _run_ocr(im, max_upscale=1.0), _osd_rotation)
     except HTTPException as exc:
         log.warning("Échec de l'OCR de la page %d d'un PDF (EXT-74)", page_index + 1)
         raise HTTPException(
             status_code=exc.status_code,
             detail=STRINGS["pdf_page_ocr_failed"].format(page=page_index + 1, reason=exc.detail),
         ) from exc
-    text, spans = _build_ocr_text(words)
+    # D-071: a page read too poorly is refused, never analyzed on noise (a
+    # photo of a letter went out with its values in clear and no warning).
+    # A blank page (no word, uniform rendering) is no unreadable page.
+    if not reading.sufficient and not (not reading.words and page_reading.is_blank(image)):
+        log.warning(
+            "Lecture insuffisante de la page %d d'un PDF (D-071) : %d mot(s), confiance moyenne %.1f, "
+            "part de mots reconnus %.2f, étapes %s",
+            page_index + 1, len(reading.words), reading.mean_confidence, reading.recognized_share,
+            list(reading.steps),
+        )
+        raise HTTPException(status_code=400, detail=STRINGS["pdf_page_unreadable"].format(page=page_index + 1))
+    if reading.steps:
+        log.info("Lecture de la page %d d'un PDF (D-071) : étapes %s", page_index + 1, list(reading.steps))
+    text, spans = _build_ocr_text(reading.words)
     return text, spans, zoom
+
+
+def _osd_rotation(image: Image.Image) -> int:
+    """Tesseract's orientation detection (D-071): the clockwise quarter turn
+    that puts the page upright (0, 90, 180 or 270), on the page at half its
+    300 dpi rendering (enough for the detection, half the time). 0 when
+    Tesseract cannot tell (too few characters): the reading stays as it is
+    and the quality gate decides. A timeout is a failure of the OCR, as in
+    _run_ocr: the page is refused, never left without its treatment."""
+    small = image.resize((max(1, image.width // 2), max(1, image.height // 2)))
+    try:
+        result = pytesseract.image_to_osd(
+            small,
+            # 50 characters by default: a short letter photographed from
+            # afar has fewer at half resolution (measured: no answer).
+            config="--psm 0 -c min_characters_to_try=10",
+            output_type=pytesseract.Output.DICT,
+            timeout=MAX_OCR_SECONDS,
+        )
+    except pytesseract.TesseractError as exc:
+        log.info("Orientation de la page non déterminée : %s", exc.message[:200])
+        return 0
+    except RuntimeError as exc:
+        log.warning("Timeout OCR (orientation) après %ss : %s", MAX_OCR_SECONDS, exc)
+        raise HTTPException(
+            status_code=400,
+            detail=STRINGS["ocr_timeout"].format(max_seconds=MAX_OCR_SECONDS),
+        ) from exc
+    rotate = int(result.get("rotate", 0))
+    return rotate if rotate in (90, 180, 270) else 0
 
 
 # Shortest isolated city name worth propagating (Metz, Caen, Nice), the rule
@@ -2309,6 +2353,9 @@ def _run_ocr(img: "Image.Image", max_upscale: float = OCR_MAX_UPSCALE) -> list[d
             "block_num": data["block_num"][i],
             "par_num": data["par_num"][i],
             "line_num": data["line_num"][i],
+            # Tesseract's confidence (0-100): the quality gate of a PDF page
+            # read as an image (page_reading, D-071).
+            "conf": float(data["conf"][i]),
         })
     return words
 

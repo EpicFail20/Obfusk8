@@ -70,6 +70,15 @@ PDF_IMAGE_PAGE_COVERAGE = 0.5
 # what it covered (measured: the darkest-zone check of the tests).
 _REBUILT_PAGE_JPEG_QUALITY = 85
 
+# Pixels burnt beyond each zone, on every side, at the rendering's
+# resolution (one pixel at 300 dpi: 0.24 pt). A zone the reviewer sees must
+# be wholly black in the result at any rendering scale: the JPEG and the
+# resampling of the rebuilt page grey its edge by about a pixel. Observed on
+# the documents API bench (2026-12-19, D-071): a zone whose edge fell exactly
+# on the burnt area's edge kept an edge row of gray 52 to 57 when rendered at
+# 2x (95.2 % black instead of 98 %).
+_BURN_MARGIN_PX = 1
+
 
 @dataclass(frozen=True)
 class PageScan:
@@ -159,8 +168,11 @@ def rasterize_page(page: Any, rect_groups: list[list[list[float]]], zoom: float)
             box = pixel_box(rect, zoom, image.width, image.height)
             if box is None:
                 continue
-            # PIL's rectangle includes its right and bottom edges.
-            draw.rectangle((box[0], box[1], box[2] - 1, box[3] - 1), fill=(0, 0, 0))
+            # PIL's rectangle includes its right and bottom edges (clipped by PIL to the image).
+            margin = _BURN_MARGIN_PX
+            draw.rectangle(
+                (box[0] - margin, box[1] - margin, box[2] - 1 + margin, box[3] - 1 + margin), fill=(0, 0, 0)
+            )
             count += 1
         burnt.append(count)
     buffer = io.BytesIO()
