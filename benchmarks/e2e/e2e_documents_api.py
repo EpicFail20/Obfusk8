@@ -41,6 +41,10 @@ Checks (exit code 1 on any failure):
     of the letter is read again by an OCR that turns the page upright first;
     an unreadable photo is refused by the API and by the web interface with
     the same message, naming the page;
+  - photos uploaded directly as images (D-072, EXT-78): a phone JPEG stored
+    sideways with its EXIF orientation, an upside-down JPEG, a JPEG under a
+    strong shadow, a sideways PNG; no value read again in the FINAL image by
+    an OCR that turns it upright; a blurred photo refused by both accesses;
   - `long`: duration of a long scanned PDF (OCR) through the chain, to set
     the client's timeout (D-068 point 3).
 NO TOKEN IS EVER PRINTED (--fragments: see e2e_extension_oidc.py).
@@ -419,6 +423,71 @@ def values_read_upright(final: bytes) -> list[str]:
         doc.close()
 
 
+def values_read_in_image(final: bytes) -> list[str]:
+    """The letter's values an OCR still reads in a final image, turned upright and deskewed first."""
+    image = Image.open(io.BytesIO(final)).convert("L")
+    reading = page_reading.read_page(image, _ocr_words, _orientation)
+    read = _fold(" ".join(str(w["text"]) for w in reading.words))
+    return [key for key, value in photos.SENSITIVE.items() if _fold(value) in read]
+
+
+def _image_upload(shot: Any, fmt: str) -> bytes:
+    if fmt == "JPEG":
+        return photos.jpeg(photos.photograph(shot), shot)
+    picture = photos.photograph(shot)
+    picture = picture.rotate(90, expand=True) if shot.exif_sideways else picture
+    buffer = io.BytesIO()
+    picture.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def flow_image_photos(token: str, session: requests.Session) -> None:
+    """D-072 (EXT-78): photos of the invented letter uploaded as images, through the chain."""
+    for label, shot, fmt in (
+        ("image JPEG couchée (EXIF 6)", photos.Shot("exif", exif_sideways=True, turn=1.5), "JPEG"),
+        ("image JPEG à l'envers", photos.Shot("tete-en-bas", turn=180.0, resolution=(1500, 2000)), "JPEG"),
+        ("image JPEG sous une ombre forte", photos.Shot("ombre-forte", light=0.8, turn=-2.0, seed=1), "JPEG"),
+        ("image PNG couchée", photos.Shot("png-couche", exif_sideways=True, resolution=(1500, 2000)), "PNG"),
+    ):
+        name = "photo-fictive.jpg" if fmt == "JPEG" else "photo-fictive.png"
+        started = time.monotonic()
+        response = upload(token, _image_upload(shot, fmt), name)
+        elapsed = time.monotonic() - started
+        review = response.json() if response.status_code == 201 else {}
+        check(
+            f"{label} : lue, zones proposées",
+            response.status_code == 201 and len(review.get("zones", [])) > 0,
+            f"HTTP {response.status_code}, {elapsed:.1f} s, {len(review.get('zones', []))} zones",
+        )
+        if response.status_code != 201:
+            continue
+        oidc.api("POST", f"{DOCS}/{review['job_id']}/finalize", token, json={})
+        result = oidc.api("GET", f"{DOCS}/{review['job_id']}/result", token)
+        left = values_read_in_image(result.content) if result.status_code == 200 else list(photos.SENSITIVE)
+        check(f"{label} : image finale, aucune valeur relue (OCR orienté)", not left, left or "6 valeurs masquées")
+    blurred = _image_upload(photos.Shot("illisible", blur=7.0, noise=0.3, quality=25, resolution=(900, 1200)), "JPEG")
+    api = upload(token, blurred, "photo-floue-fictive.jpg")
+    detail = api.json().get("detail", "") if api.headers.get("content-type", "").startswith("application/json") else ""
+    check(
+        "Image floue : refusée par l'API",
+        api.status_code == 400 and detail.startswith("Lecture insuffisante de l'image"),
+        f"HTTP {api.status_code}, {detail[:50]}",
+    )
+    web = session.post(
+        f"{BASE_URL}/api/detect", files={"file": ("p.jpg", blurred)}, headers={"Origin": BASE_URL}, timeout=600
+    )
+    check(
+        "Image floue : même refus par l'interface web",
+        web.status_code == 400 and bool(detail) and detail.split(" :")[0] in web.text,
+        f"HTTP {web.status_code}",
+    )
+    sideways = _image_upload(photos.Shot("exif", exif_sideways=True, turn=1.5), "JPEG")
+    web = session.post(
+        f"{BASE_URL}/api/detect", files={"file": ("p.jpg", sideways)}, headers={"Origin": BASE_URL}, timeout=600
+    )
+    check("Image JPEG couchée : acceptée par l'interface web", web.status_code == 200, f"HTTP {web.status_code}")
+
+
 def flow_photos(token: str, session: requests.Session) -> None:
     """D-071: photos of an invented letter saved as PDFs, through the chain."""
     sheet = photos.letter_image()
@@ -562,6 +631,7 @@ def main() -> int:
             flow_scanned(token)
             too_long(token, session)
             flow_photos(token, session)
+            flow_image_photos(token, session)
             parity(token, session, other_session)
     finally:
         if args.fragments is not None:
