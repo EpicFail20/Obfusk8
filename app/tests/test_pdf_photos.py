@@ -422,3 +422,134 @@ def test_page_blanche() -> None:
     assert page_reading.is_blank(Image.new("L", (100, 100), 250))
     noisy = Image.effect_noise((100, 100), 40)
     assert not page_reading.is_blank(noisy)
+
+
+# --- EXT-78 (D-072): photos uploaded directly as images ------------------------
+
+
+def _image_bytes(shot: photos.Shot, fmt: str = "JPEG") -> bytes:
+    """The photo as the phone (JPEG, EXIF orientation when sideways) or a
+    converter (PNG, pixels as stored, no orientation) writes it."""
+    if fmt == "JPEG":
+        return photos.jpeg(photos.photograph(shot, SHEET), shot)
+    picture = photos.photograph(shot, SHEET)
+    if shot.exif_sideways:
+        picture = picture.rotate(90, expand=True)
+    buffer = io.BytesIO()
+    picture.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _detect_image(raw: bytes, name: str = "photo.jpg") -> tuple[str, dict[str, Any]]:
+    job_id = uuid.uuid4().hex
+    main._detect_document_sync(_req(), raw, name, "", job_id=job_id, render=False)
+    return job_id, main.PENDING_JOBS[job_id]
+
+
+def _final_image(job_id: str) -> Image.Image:
+    response = main._finalize_document_sync(_req(), job_id, "", "[]", "", "json")
+    assert response.status_code == 200
+    (path,) = [p for p in main.WORKDIR.glob(f"{job_id}-*-anonymise.*") if p.suffix in (".jpg", ".png")]
+    final = Image.open(path)
+    final.load()
+    return final
+
+
+def _values_left_in_image(final: Image.Image) -> list[str]:
+    gray, _ = main._prepare_image_for_ocr(final, 1.0)
+    reading = page_reading.read_page(gray, lambda im: main._run_ocr(im, max_upscale=1.0), main._osd_rotation)
+    read = _fold(" ".join(str(word["text"]) for word in reading.words))
+    return [key for key, value in photos.SENSITIVE.items() if _fold(value) in read]
+
+
+IMAGE_SHOTS = {
+    # A phone's JPEG: pixels stored sideways, EXIF orientation 6.
+    "jpeg-exif-couche": (photos.Shot("exif", exif_sideways=True, turn=1.5), "JPEG"),
+    # A PNG of a sideways photo: no orientation to rely on, the OCR's own.
+    "png-couche": (photos.Shot("png-couche", exif_sideways=True, resolution=(1500, 2000)), "PNG"),
+    "jpeg-envers": (photos.Shot("tete-en-bas", turn=180.0, resolution=(1500, 2000)), "JPEG"),
+    "jpeg-ombre-forte": (photos.Shot("ombre-forte", light=0.8, turn=-2.0, seed=1), "JPEG"),
+}
+
+
+@pytest.mark.parametrize("name", list(IMAGE_SHOTS))
+def test_image_photo_valeurs_masquees_dans_le_fichier_final(name: str, _setup: list[str]) -> None:
+    shot, fmt = IMAGE_SHOTS[name]
+    job_id, job = _detect_image(_image_bytes(shot, fmt), "photo.jpg" if fmt == "JPEG" else "photo.png")
+    analyzed = _fold(" ".join(_setup))
+    assert [k for k, v in photos.SENSITIVE.items() if _fold(v) not in analyzed] == [], "every value read"
+    final = _final_image(job_id)
+    if fmt == "JPEG":
+        assert final.height > final.width, "upright (portrait): the EXIF orientation applied"
+    else:
+        assert final.size == Image.open(io.BytesIO(_image_bytes(shot, fmt))).size, "a PNG has no orientation: as stored"
+    assert "exif" not in final.info
+    assert _values_left_in_image(final) == [], "no value read again in the final image"
+    for zone in job["review"]["zones"]:
+        box = tuple(round(v) for v in zone["rect"])
+        crop = final.convert("L").crop((box[0] + 1, box[1] + 1, box[2] - 1, box[3] - 1))
+        darkest, palest = cast(tuple[int, int], crop.getextrema())
+        assert palest <= 40, f"zone {box} not wholly black ({darkest} to {palest})"
+
+
+def test_image_exif_apercu_et_zones_dans_le_meme_repere() -> None:
+    """The preview served is the upright image without EXIF: a browser does
+    not turn it again, the zones (computed on the upright pixels) land on it.
+    Before D-072 the preview was the stored sideways JPEG, shown turned by
+    the browser, while the zones were on the stored pixels."""
+    shot, _ = IMAGE_SHOTS["jpeg-exif-couche"]
+    raw = _image_bytes(shot, "JPEG")
+    assert Image.open(io.BytesIO(raw)).getexif().get(0x0112) == 6
+    job_id, job = _detect_image(raw)
+    response = main._preview_image_sync(job_id, 0, _req())
+    preview = Image.open(io.BytesIO(response.body))
+    assert preview.getexif().get(0x0112) is None
+    assert preview.size == (4000 * 3 // 4, 4000) == tuple(job["review"]["pages"][0])
+
+
+def test_image_illisible_refusee() -> None:
+    blurred = photos.Shot("illisible", blur=7.0, noise=0.3, quality=25, resolution=(900, 1200))
+    with pytest.raises(HTTPException) as caught:
+        _detect_image(_image_bytes(blurred, "JPEG"))
+    assert caught.value.status_code == 400
+    assert caught.value.detail == main.STRINGS["image_unreadable"]
+    assert caught.value.detail.startswith("Lecture insuffisante de l'image : reprenez la photo bien à plat")
+    assert not main.PENDING_JOBS
+
+
+def test_image_blanche_acceptee_sans_zone() -> None:
+    buffer = io.BytesIO()
+    Image.new("RGB", (800, 600), (255, 255, 255)).save(buffer, format="PNG")
+    _, job = _detect_image(buffer.getvalue(), "blanc.png")
+    assert job["detections"] == []
+
+
+def test_agrandissement_reserve_aux_petites_images() -> None:
+    """Measured (D-072): upscaling a 12 Mpx photo twice lost a value (5/6
+    against 6/6) for twice the time; a screen capture keeps its upscaling."""
+    assert main._image_ocr_upscale((1920, 1080)) == main.OCR_MAX_UPSCALE
+    assert main._image_ocr_upscale((3000, 4000)) == 1.0
+
+
+def test_pdf_hors_delai_propose_de_decouper(monkeypatch: pytest.MonkeyPatch) -> None:
+    """D-072: a PDF refused for exceeding the detection time proposes to split it."""
+    monkeypatch.setattr(main, "MAX_DETECTION_SECONDS", -1)
+    with pytest.raises(HTTPException) as caught:
+        _detect(_clean_scan())
+    assert caught.value.status_code == 400
+    assert caught.value.detail == main.STRINGS["pdf_detection_timeout"].format(max_seconds=-1)
+    assert "Découpez-le en plusieurs documents" in caught.value.detail
+
+
+def test_zone_gravee_est_la_zone_montree_et_groupe_exclu_jamais_grave() -> None:
+    detections = [
+        {"id": "a", "page_rect": [10.0, 10.0, 50.0, 20.0], "entity_type": "PERSON"},
+        {"id": "b", "page_rect": [9.0, 11.0, 52.0, 21.0], "entity_type": "PERSON"},
+        {"id": "c", "page_rect": [100.0, 10.0, 120.0, 20.0], "entity_type": "DATE_TIME"},
+    ]
+    shown = main._shown_zone_rects(detections, {"g1": ["a", "b"], "g2": ["c"]})
+    assert [d["page_rect"] for d in shown] == [[9.0, 10.0, 52.0, 21.0]] * 2 + [[100.0, 10.0, 120.0, 20.0]]
+    image = Image.new("L", (200, 40), 255)
+    main._apply_selected_image_redactions(ImageDraw.Draw(image), "L", shown, {"c"})
+    assert image.crop((9, 10, 53, 22)).getextrema() == (0, 0), "the shown zone wholly black"
+    assert image.crop((100, 10, 121, 21)).getextrema() == (255, 255), "the excluded group untouched"

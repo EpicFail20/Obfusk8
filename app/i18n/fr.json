@@ -76,6 +76,8 @@
   "pdf_too_long": "Document trop long pour être analysé dans le délai imparti : coût estimé {cost} caractères, plafond {max_cost} (une page numérisée compte pour {ocr_page_cost} caractères, soit {max_scanned_pages} pages numérisées au plus). Découpez-le en plusieurs documents plus courts et traitez-les l'un après l'autre.",
   "pdf_page_ocr_failed": "La reconnaissance optique a échoué sur la page {page} : {reason} Le document n'a pas été traité : aucune page n'est rendue sans son analyse.",
   "pdf_page_unreadable": "Lecture insuffisante de la page {page} : reprenez la photo bien à plat, nette et éclairée, ou utilisez un scanner.",
+  "image_unreadable": "Lecture insuffisante de l'image : reprenez la photo bien à plat, nette et éclairée, ou utilisez un scanner.",
+  "pdf_detection_timeout": "Document trop long pour être analysé dans le délai imparti (max {max_seconds}s). Découpez-le en plusieurs documents plus courts et traitez-les l'un après l'autre.",
   "pdf_scanned_pages_warning": "Document numérisé (pages {pages}) : texte lu par reconnaissance optique, moins fiable ; l'écriture manuscrite n'est pas lue. Relisez attentivement l'aperçu et ajoutez des zones si nécessaire.",
   "pdf_unanalyzed_images_warning": "Images insérées non analysées (pages {pages}) : tampons, étiquettes ou photos ne sont pas lus. Vérifiez-les dans l'aperçu et couvrez-les d'une zone si nécessaire.",
 

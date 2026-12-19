@@ -277,16 +277,17 @@ def _send_alert(alert: Alert) -> None:
         )
 
 
-def _check_detection_deadline(start_time: float) -> None:
+def _check_detection_deadline(start_time: float, message_key: str = "detection_timeout") -> None:
     """Raises an HTTPException if the ongoing detection exceeds
     MAX_DETECTION_SECONDS — to be called before each batch/page to never
     let a document close to the size limits block the single worker
-    for several minutes (see MAX_DETECTION_SECONDS)."""
+    for several minutes (see MAX_DETECTION_SECONDS). A PDF passes
+    "pdf_detection_timeout" (D-072): its message proposes to split it."""
     if time.time() - start_time > MAX_DETECTION_SECONDS:
         _reject(
             "trop_volumineux",
             400,
-            STRINGS["detection_timeout"].format(max_seconds=MAX_DETECTION_SECONDS),
+            STRINGS[message_key].format(max_seconds=MAX_DETECTION_SECONDS),
         )
 
 # Replacement marker for text redaction (DOCX/CSV): a fixed value
@@ -1781,14 +1782,16 @@ def _read_image_page(page: fitz.Page, page_index: int) -> tuple[str, list[tuple[
     return text, spans, zoom
 
 
-def _osd_rotation(image: Image.Image) -> int:
+def _osd_rotation(image: Image.Image, scale: float = 0.5) -> int:
     """Tesseract's orientation detection (D-071): the clockwise quarter turn
-    that puts the page upright (0, 90, 180 or 270), on the page at half its
-    300 dpi rendering (enough for the detection, half the time). 0 when
+    that puts the page upright (0, 90, 180 or 270), on the image resized by
+    `scale` (a PDF page: its 300 dpi rendering halved, enough for the
+    detection, half the time; an image: its OCR scale halved, D-072). 0 when
     Tesseract cannot tell (too few characters): the reading stays as it is
     and the quality gate decides. A timeout is a failure of the OCR, as in
     _run_ocr: the page is refused, never left without its treatment."""
-    small = image.resize((max(1, image.width // 2), max(1, image.height // 2)))
+    size = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
+    small = image if size == image.size else image.resize(size)
     try:
         result = pytesseract.image_to_osd(
             small,
@@ -1930,7 +1933,7 @@ def _detect_pdf(
 
     # --- Pass 1: standard detection, page by page ---
     for page_index, page in enumerate(doc):
-        _check_detection_deadline(detection_start)
+        _check_detection_deadline(detection_start, "pdf_detection_timeout")
         if page_index in image_pages:
             _image_page_pass1(
                 page, page_index, theme,
@@ -2420,23 +2423,51 @@ def _map_entities_to_word_boxes(entities: list[dict], spans: list[tuple[int, int
     return detections
 
 
+# EXT-78 (D-072): the screen captures this upscaling was made for (~11 px
+# fonts) are small images; a photo of a document is not. Measured on a
+# 12 Mpx photo of a letter: upscaled, 4.1 s and 5 of its 6 values read;
+# not upscaled, 2.0 s and 6 of 6. A 1920 x 1080 capture keeps its upscaling.
+IMAGE_UPSCALE_MAX_PIXELS = 4_000_000
+
+
+def _image_ocr_upscale(size: tuple[int, int]) -> float:
+    return OCR_MAX_UPSCALE if size[0] * size[1] <= IMAGE_UPSCALE_MAX_PIXELS else 1.0
+
+
 def _detect_image(img: "Image.Image", theme: dict | None = None) -> list[dict]:
     """
-    Detects sensitive entities in an image without redacting them: OCR
-    (see _run_ocr) then text reconstruction (_build_ocr_text) passed
-    through the project's EXISTING analysis function (_analyze_text — same
-    Presidio call, same theme system, same patched engine) before
-    remapping each entity to its bounding box(es) (_map_entities_to_word_boxes).
-    Does not reimplement any separate Presidio call. Natively handles the
-    "no text recognized" case: simply returns an empty list, no error.
+    Detects sensitive entities in an image without redacting them. The
+    image is read like a PDF page read as an image (EXT-78, D-072,
+    page_reading): orientation, deskew, a second thresholded reading, and
+    a refusal when the reading is insufficient — unless the image is blank
+    (no word, uniform: an empty image is no unreadable one). The text goes
+    through the project's EXISTING analysis function (_analyze_normalized)
+    before each entity is remapped to its word boxes. `img` is upright
+    (its EXIF orientation applied by _handle_detect_image).
     """
     detection_start = time.time()
-    words = _run_ocr(img)
-    if not words:
+    gray, _ = _prepare_image_for_ocr(img, 1.0)
+    upscale = _image_ocr_upscale(img.size)
+    # The orientation detection reads the image at the OCR's scale halved, as
+    # for a PDF page (300 dpi halved): a 3 Mpx photo halved was too small for
+    # it (no answer, the upside-down letter refused).
+    reading = page_reading.read_page(
+        gray, lambda im: _run_ocr(im, max_upscale=upscale), lambda im: _osd_rotation(im, min(1.0, 0.5 * upscale))
+    )
+    if not reading.sufficient and not (not reading.words and page_reading.is_blank(gray)):
+        log.warning(
+            "Lecture insuffisante d'une image (D-072) : %d mot(s), confiance moyenne %.1f, "
+            "part de mots reconnus %.2f, étapes %s",
+            len(reading.words), reading.mean_confidence, reading.recognized_share, list(reading.steps),
+        )
+        raise HTTPException(status_code=400, detail=STRINGS["image_unreadable"])
+    if not reading.words:
         return []
+    if reading.steps:
+        log.info("Lecture d'une image (D-072) : étapes %s", list(reading.steps))
     _check_detection_deadline(detection_start)
 
-    text, spans = _build_ocr_text(words)
+    text, spans = _build_ocr_text(reading.words)
     # Same normalizations as for the PDF; the offsets returned refer to
     # `text`, so they remain valid for remapping onto its word spans.
     entities = _analyze_normalized(text, theme=theme)
@@ -4132,6 +4163,30 @@ def _build_pixel_review_page(
     """)
 
 
+# EXIF orientation tag (0x0112) and its values: 1 is upright, 2 to 8 turn or
+# mirror the stored pixels (EXIF 2.32, table of Orientation).
+_EXIF_ORIENTATION_TAG = 0x0112
+_EXIF_ORIENTATIONS_TO_APPLY = range(2, 9)
+
+
+def _upright_image(img: Image.Image, raw: bytes, image_format: str) -> tuple[Image.Image, bytes]:
+    """EXT-78 (D-072): a phone stores its photo's pixels sideways and an EXIF
+    orientation the browser applies. The preview (raw bytes, turned by the
+    browser) and the zones (on the stored pixels) were then in two different
+    frames, and the OCR read the letter sideways. The orientation is applied
+    once, here: the job keeps the upright image, re-encoded WITHOUT any
+    metadata (as the result), for the preview, the reading and the burning
+    alike. An image without orientation (or with the normal one) is kept
+    byte for byte."""
+    if img.getexif().get(_EXIF_ORIENTATION_TAG, 1) not in _EXIF_ORIENTATIONS_TO_APPLY:
+        return img, raw
+    upright = ImageOps.exif_transpose(img)
+    clean = _strip_image_metadata_and_encode(upright, image_format)
+    reopened = Image.open(io.BytesIO(clean))
+    reopened.load()
+    return reopened, clean
+
+
 def _handle_detect_image(raw, theme, selected_theme, job_id, filename_hash, user_sub, size_mb, render=True):
     """
     Image detection: input validation (_open_and_validate_image), OCR +
@@ -4148,8 +4203,9 @@ def _handle_detect_image(raw, theme, selected_theme, job_id, filename_hash, user
             detail=STRINGS["image_corrupt_truncated"],
         ) from exc
 
-    width, height = img.size
     image_format = img.format
+    img, raw = _upright_image(img, raw, image_format)
+    width, height = img.size
 
     try:
         with metrics.DETECTION_DURATION_SECONDS.labels(format="image").time():
@@ -4667,7 +4723,8 @@ def _finalize_pdf_job(job: dict, job_id: str, excluded_set: set, manual_zones_da
         ]
         manual_count = _apply_manual_redactions(doc, text_zones)
         image_summary, image_manual = _rasterize_image_pages(
-            doc, image_pages, job["detections"], excluded_set, manual_zones_data[:200]
+            doc, image_pages, _shown_zone_rects(job["detections"], job.get("clusters", {})), excluded_set,
+            manual_zones_data[:200],
         )
         manual_count += image_manual
         for entity_type, count in image_summary.items():
@@ -4727,6 +4784,29 @@ def _black_fill_for_mode(mode: str):
     if mode == "L":
         return 0
     return (0, 0, 0)  # RGB and any mode already normalized to RGB
+
+
+def _shown_zone_rects(detections: list[dict], clusters: dict[str, list[str]]) -> list[dict]:
+    """The detections of a pixel job (image, PDF page read as an image) with
+    the rectangle of the zone the reviewer saw: the bounding box of their
+    group (_cluster_detections), what is burnt is what was shown (D-072).
+    Observed: with two readings (page_reading), a word's two boxes overlap
+    without matching; their group showed their bounding box, the burning
+    drew each box, and a corner of the shown zone kept the paper (gray 184).
+    A group is excluded whole (cluster id -> its members): burning its box
+    never burns what the reviewer excluded. Never smaller than a member."""
+    box_of: dict[str, list[float]] = {}
+    by_id = {d["id"]: d for d in detections}
+    for members in clusters.values():
+        rects = [by_id[m]["page_rect"] for m in members if m in by_id]
+        if rects:
+            union = [
+                min(r[0] for r in rects), min(r[1] for r in rects),
+                max(r[2] for r in rects), max(r[3] for r in rects),
+            ]
+            for member in members:
+                box_of[member] = union
+    return [{**d, "page_rect": box_of.get(d["id"], d["page_rect"])} for d in detections]
 
 
 def _apply_selected_image_redactions(
@@ -4819,7 +4899,9 @@ def _finalize_image_job(job: dict, job_id: str, excluded_set: set, manual_zones_
 
     try:
         draw = ImageDraw.Draw(img)
-        summary = _apply_selected_image_redactions(draw, img.mode, job["detections"], excluded_set)
+        summary = _apply_selected_image_redactions(
+            draw, img.mode, _shown_zone_rects(job["detections"], job.get("clusters", {})), excluded_set
+        )
         manual_count = _apply_manual_image_redactions(draw, img.mode, img.size, manual_zones_data)
         if manual_count:
             summary["MANUEL"] = summary.get("MANUEL", 0) + manual_count

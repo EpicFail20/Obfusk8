@@ -31,6 +31,7 @@ import unicodedata
 
 import pymupdf as fitz
 import pytest
+from PIL import Image
 from docx import Document as WordDocument
 from fastapi import FastAPI
 
@@ -218,9 +219,14 @@ def test_image_mot_ocr_avec_invisible(monkeypatch):
             "line_num": 1,
         },
     ]
-    monkeypatch.setattr(main, "_run_ocr", lambda img: words)
-    detections = main._detect_image(object())
-    assert [d["page_rect"] for d in detections] == [[60.0, 0.0, 150.0, 10.0]]
+    # Since D-072 an image is read twice (plain, then thresholded:
+    # page_reading) and Tesseract's confidence is part of each word; this
+    # fake OCR returns the same words both times, so the entity maps to the
+    # same box twice. The subject here stays the normalization.
+    confident = [{**word, "conf": 95.0} for word in words]
+    monkeypatch.setattr(main, "_run_ocr", lambda img, max_upscale=main.OCR_MAX_UPSCALE: confident)
+    detections = main._detect_image(Image.new("RGB", (200, 20), (255, 255, 255)))
+    assert {tuple(d["page_rect"]) for d in detections} == {(60.0, 0.0, 150.0, 10.0)}
 
 
 @pytest.mark.parametrize("prefix", ["", "\U0001f600 ", "\U0001f1eb\U0001f1f7\U0001f600 "])

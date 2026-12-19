@@ -76,6 +76,8 @@
   "pdf_too_long": "Document too long to be analyzed within the time limit: estimated cost {cost} characters, ceiling {max_cost} (a scanned page counts as {ocr_page_cost} characters, i.e. at most {max_scanned_pages} scanned pages). Split it into several shorter documents and process them one after the other.",
   "pdf_page_ocr_failed": "Optical character recognition failed on page {page}: {reason} The document was not processed: no page is ever rendered without its analysis.",
   "pdf_page_unreadable": "Page {page} could not be read reliably: take the photo again, flat, sharp and well lit, or use a scanner.",
+  "image_unreadable": "The image could not be read reliably: take the photo again, flat, sharp and well lit, or use a scanner.",
+  "pdf_detection_timeout": "Document too long to be analyzed within the time limit (max {max_seconds}s). Split it into several shorter documents and process them one after the other.",
   "pdf_scanned_pages_warning": "Scanned document (pages {pages}): text read by optical character recognition, less reliable; handwriting is not read. Review the preview carefully and add zones if needed.",
   "pdf_unanalyzed_images_warning": "Inserted images not analyzed (pages {pages}): stamps, labels or photos are not read. Check them in the preview and cover them with a zone if needed.",
 
