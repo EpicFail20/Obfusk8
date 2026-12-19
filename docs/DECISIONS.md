@@ -611,6 +611,9 @@ Compilée depuis le dépôt (décisions, constats, comptes rendus) ; ordre propo
 29. **Limite de temps réellement appliquée au traitement d'un document** (EXT-75) : traitement dans un processus interruptible, arrêté à
     `MAX_DETECTION_SECONDS`, en plus du refus à l'entrée par coût estimé. **Bloquant pour le pilote** ; passe finale.
 30. **`ENABLE_DOCUMENTS_API`** : décision à la préparation du pilote ; `false` par défaut, `true` au laboratoire.
+31. **Détection des visages et des éléments visuels** (ajouté le 2026-12-19, D-073) : obfusk8 ne détecte ni visages, ni signatures, ni
+    tampons dans les images ; une image sans texte lisible n'est générée qu'après confirmation de l'agent. À discuter pour le pilote
+    (backlog de détection, point 12).
 
 ## D-046 — Keycloak réservé au laboratoire — décision humaine du 2026-10-07
 
@@ -1329,3 +1332,26 @@ Décision humaine du 2026-12-19 ; mise en œuvre sur la branche `fix/retours-202
 - **Conséquence** : une image sans texte qui n'est pas uniforme (photo d'une personne, d'un objet) est refusée comme illisible : la
   lecture ne peut pas distinguer « rien à lire » de « illisible » ; seule une image presque uniforme est acceptée sans mot. Signalé
   dans le compte rendu, à décider.
+
+## D-073 — Image sans texte lisible confirmée par l'agent ; comptage par zone — décision humaine du 2026-12-19
+
+Branche `fix/retours-2026-12-19` (serveur et extension).
+
+1. **Image sans texte lisible** (lecture insuffisante ou aucun mot, image blanche comprise) : plus de refus (D-072 le refusait). Le
+   résultat n'est généré qu'après la **confirmation explicite** de l'agent, dans les deux accès : case obligatoire « Aucun texte lisible
+   détecté. obfusk8 ne détecte ni les visages ni les éléments visuels. Je confirme avoir vérifié cette image. » (FR/EN), sur la page de
+   révision web (champ `image_checked`, attribut `required`, contrôle refait par le serveur) et dans l'onglet Documents de l'extension
+   (champ de révision `unreadable_image`, champ de finalisation `image_checked`, bouton bloqué tant que la case n'est pas cochée). Sans
+   confirmation : 400 « Aucun texte lisible n'a été détecté dans cette image… », **le travail est conservé** (contrôle avant de le retirer
+   de la file). Zones proposées par la lecture et zones manuelles inchangées. Audit : `image_check_confirmed: true` avec l'identité
+   (`sub`) du travail, sans contenu. Une page de PDF lue de façon insuffisante reste refusée (D-071).
+2. **Comptage par zone**, journal d'audit compris (`entities_found`, `total_redactions`, métriques) : chaque zone montrée non exclue
+   compte une fois, sous le type que portent la plupart de ses détections (égalité : ordre alphabétique) ; zones manuelles et images
+   DOCX gardent leur compte. Avec deux lectures OCR, un mot comptait deux fois.
+3. **Ligne de `CLAUDE.md` sur les images** : validée en ce qu'elle décrit le traitement ; mise à jour pour la confirmation (D-073).
+4. **Détection des visages** : backlog, à discuter pour le pilote (D-045 point 31).
+
+- **Correctif annexe** (EXT-79) : D-072 avait écrit une seconde clé `image_unreadable` dans les fichiers de traduction, qui écrasait la
+  clé existante (« Image illisible ou corrompue. ») ; clé d'origine rétablie, test refusant toute clé en double.
+- **Alternatives écartées** : confirmation côté client seulement (contournable : le serveur la contrôle) ; refus (D-072, remplacé) ;
+  retrait du travail à la première tentative sans case (perte du travail pour un oubli).

@@ -60,7 +60,8 @@ Une fois la révision terminée, cliquez sur « Valider » pour confirmer explic
 - « Lecture insuffisante de la page N » : une page numérisée ou photographiée d'un PDF n'a pas pu être lue de façon fiable (photo
   floue, sombre, trop petite ou de travers). Le document n'est pas traité. Reprenez la photo bien à plat, nette et éclairée, ou utilisez
   un scanner. Une page lue est toujours signalée comme numérisée : vérifiez l'aperçu avec attention.
-- « Lecture insuffisante de l'image » : même cas pour une photo déposée en PNG ou JPEG. Une image sans aucun texte (photo d'une
-  personne, d'un objet) est aussi refusée : l'application ne peut pas la distinguer d'une image illisible.
+- Image sans texte lisible (photo floue, ou photo d'une personne, d'un objet) : la page de révision demande de cocher « Aucun texte
+  lisible détecté. obfusk8 ne détecte ni les visages ni les éléments visuels. Je confirme avoir vérifié cette image. » avant de
+  générer le fichier. Vérifiez l'image et masquez à la main ce qui doit l'être (visages, signatures…) ; la confirmation est journalisée.
 - « Document trop long pour être analysé dans le délai imparti » : découpez le PDF en plusieurs documents plus courts et traitez-les
   l'un après l'autre.

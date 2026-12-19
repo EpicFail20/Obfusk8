@@ -194,6 +194,8 @@ most `MAX_DETECTION_SECONDS`, 90 s, plus the wait for the document thread). Resp
   rebuilt as an image at finalization); `unanalyzed_image_pages`, indexes of the text pages carrying inserted images that are not read.
   Increasing lists, empty otherwise; absent for an image and from an earlier server. The client shows a warning for each (same texts as
   the web interface).
+- **Image** (D-073): `unreadable_image: true` when the image has no readable text; absent otherwise (and from an earlier server). The
+  client shows the confirmation box (same text as the web interface) and sends the finalization only once it is ticked.
 - **DOCX**: `blocks` (`id`, `label`, `text`), non-empty blocks in order, cut at `MAX_REVIEW_ROWS` (`truncated`); `zones` with `block`,
   `start`, `end` (code points) and `start_utf16`, `end_utf16` (UTF-16 units); `images` (`index`, `content_type`, `bytes`,
   `previewable`), not masked by default.
@@ -213,9 +215,10 @@ JPEG, GIF, BMP up to `MAX_DOCX_IMAGE_PREVIEW_BYTES`; otherwise 404 "no preview")
 
 Detected zones are **masked by default**; `excluded` lists those the agent unchecked. `manual_zones` (PDF and image only, else 400):
 rectangles in page units, `x0 < x1`, `y0 < y1`, finite, existing page. `redacted_images` (DOCX only): indexes of the images to replace by
-a black square. Caps: `MAX_EXCLUDED_IDS`, `MAX_MANUAL_ZONES`, `MAX_DOCX_IMAGES` (400, same messages as the web interface). Response:
+a black square. `image_checked` (strict boolean, optional, D-073): the agent's confirmation, required when the review carries
+`unreadable_image` (400 otherwise, the job is kept), ignored otherwise; a client sends it only when asked. Caps: `MAX_EXCLUDED_IDS`, `MAX_MANUAL_ZONES`, `MAX_DOCX_IMAGES` (400, same messages as the web interface). Response:
 `job_id`, `kind`, `filename` (`caviarde_<theme>_<8 chars>.<ext>`, the web interface's convention), `entities_found`,
-`total_redactions`, `manually_excluded`, `manually_added`, `expires_in_seconds` (`FILE_TTL_SECONDS`).
+`total_redactions` (counted **per zone**, D-073), `manually_excluded`, `manually_added`, `expires_in_seconds` (`FILE_TTL_SECONDS`).
 
 **`GET …/result`** — the final file, **to its owner only**, `Content-Disposition: attachment`. It is **deleted at the first complete
 download**; otherwise on `DELETE` or after `FILE_TTL_SECONDS` (10 min). It is stored out of reach of the web interface's

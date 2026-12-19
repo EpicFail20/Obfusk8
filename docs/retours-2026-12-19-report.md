@@ -216,3 +216,30 @@ Même branche. **Observé** sauf mention.
 cd ~/obfusk8 && git switch feat/text-api && git merge --ff-only fix/retours-2026-12-19 && git push origin feat/text-api
 cd ~/obfusk8-extension && git switch main && git merge --ff-only fix/retours-2026-12-19 && git push origin main
 ```
+
+## 11. Suite : décisions du 2026-12-19 (D-073)
+
+Même branche dans les deux dépôts (les fusions précédentes étaient faites ; aucun commit sur `feat/text-api` ni sur `main`).
+**Observé** sauf mention.
+
+- **Image sans texte lisible** (lecture insuffisante ou aucun mot, image blanche comprise) : plus de refus ; génération seulement
+  après la case « Aucun texte lisible détecté. obfusk8 ne détecte ni les visages ni les éléments visuels. Je confirme avoir vérifié
+  cette image. » (FR/EN), dans les deux accès. Le serveur refait le contrôle **avant** de retirer le travail de la file : sans la case,
+  400 et travail conservé. Zones manuelles possibles. Audit : `image_check_confirmed: true` avec le `sub` (vérifié sur la pile : deux
+  lignes, extension et web, métadonnées seulement). Une page de PDF lue de façon insuffisante reste refusée (D-071).
+- **Comptage par zone**, audit compris : une zone montrée non exclue compte une fois, sous le type majoritaire de ses détections.
+  8 cas web : total égal au nombre de zones (image 14 → 7, CSV 33 → 30 et 31 → 28), `exposed=0`.
+- **EXT-79** (défaut introduit par D-072, déjà poussé) : la nouvelle clé `image_unreadable` écrasait la clé existante (« Image illisible
+  ou corrompue. ») ; rétablie ; un test refuse désormais toute clé en double dans les fichiers de traduction (il échoue sur l'état
+  fusionné).
+- **Visages** : backlog point 12, D-045 point 31 (à discuter pour le pilote).
+- **Tests** : serveur, tests écrits d'abord (6 échecs avant), **959 passés** sous seccomp sur l'image ; aucune régression des tests
+  existants malgré le comptage par zone ; `ruff`, `mypy --strict`, `bandit` sans constat nouveau (`main.py` : 76). Extension : `check`
+  **178/178**, `browser` **95/95** (case visible, bouton bloqué, rien n'est envoyé avant la case, `image_checked` envoyé ensuite ;
+  aucune case pour une révision ordinaire).
+- **Chaîne complète** : API documents **51 vérifications, 0 échec** (image floue : confirmation demandée, refus sans la case, génération
+  avec, deux zones comptées deux ; interface web : case `required`, refus puis génération) ; zones **identiques** sur les 16
+  combinaisons (`doc-zones-20261219T192251`) ; corpus principal **0,983** sous chaque thème, identique (`quality-20261219T194444`) ;
+  secrets **21/21** (`secrets-20261219T192627`) ; journaux : 633 valeurs cherchées, 0 trouvée.
+- **Supposé** : une confirmation cochée sans vérification réelle reste possible (modèle de menace H-2 : erreur humaine et contournement
+  aisé, pas initié déterminé) ; elle est journalisée.

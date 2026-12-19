@@ -195,6 +195,8 @@ détection (au plus `MAX_DETECTION_SECONDS`, 90 s, plus l'attente du fil documen
   reconstruites en image à la finalisation) ; `unanalyzed_image_pages`, indices des pages texte qui portent des images insérées non
   lues. Listes croissantes, vides sinon ; absentes pour une image et d'un serveur antérieur. Le client affiche un avertissement pour
   chacune (mêmes textes que l'interface web).
+- **Image** (D-073) : `unreadable_image: true` quand l'image n'a aucun texte lisible ; absent sinon (et d'un serveur antérieur). Le
+  client affiche la case de confirmation (même texte que l'interface web) et n'envoie la finalisation qu'une fois cochée.
 - **DOCX** : `blocks` (`id`, `label`, `text`), blocs non vides dans l'ordre, coupés à `MAX_REVIEW_ROWS` (`truncated`) ; `zones` avec
   `block`, `start`, `end` (points de code) et `start_utf16`, `end_utf16` (unités UTF-16) ; `images` (`index`, `content_type`, `bytes`,
   `previewable`), non masquées par défaut.
@@ -214,9 +216,11 @@ détection (au plus `MAX_DETECTION_SECONDS`, 90 s, plus l'attente du fil documen
 
 Les zones détectées sont **masquées par défaut** ; `excluded` liste celles que l'agent a décochées. `manual_zones` (PDF et image
 seulement, sinon 400) : rectangles en unités de page, `x0 < x1`, `y0 < y1`, finis, page existante. `redacted_images` (DOCX seulement) :
-index des images à remplacer par un carré noir. Plafonds : `MAX_EXCLUDED_IDS`, `MAX_MANUAL_ZONES`, `MAX_DOCX_IMAGES` (400, mêmes messages
+index des images à remplacer par un carré noir. `image_checked` (booléen strict, facultatif, D-073) : confirmation de l'agent, exigée
+quand la révision porte `unreadable_image` (400 sinon, le travail est conservé), ignorée autrement ; un client ne l'envoie que si elle
+est demandée. Plafonds : `MAX_EXCLUDED_IDS`, `MAX_MANUAL_ZONES`, `MAX_DOCX_IMAGES` (400, mêmes messages
 que l'interface web). Réponse : `job_id`, `kind`, `filename` (`caviarde_<thème>_<8 car.>.<ext>`, convention de l'interface web),
-`entities_found`, `total_redactions`, `manually_excluded`, `manually_added`, `expires_in_seconds` (`FILE_TTL_SECONDS`).
+`entities_found`, `total_redactions` (comptés **par zone**, D-073), `manually_excluded`, `manually_added`, `expires_in_seconds` (`FILE_TTL_SECONDS`).
 
 **`GET …/result`** — le fichier final, **à son propriétaire seulement**, `Content-Disposition: attachment`. Il est **effacé dès le premier
 téléchargement complet** ; sinon à `DELETE` ou au bout de `FILE_TTL_SECONDS` (10 min). Il est rangé hors de portée de

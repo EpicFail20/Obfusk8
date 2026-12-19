@@ -61,8 +61,9 @@ Once the review is complete, click "Validate" to explicitly confirm the content 
 - "Page N could not be read reliably": a scanned or photographed page of a PDF could not be read reliably (a blurred, dark, too small
   or crooked photo). The document is not processed. Take the photo again, flat, sharp and well lit, or use a scanner. A page that was
   read is always flagged as scanned: check the preview carefully.
-- "The image could not be read reliably": the same for a photo uploaded as PNG or JPEG. An image with no text at all (a photo of a
-  person, of an object) is refused too: the application cannot tell it from an unreadable image.
+- Image without readable text (a blurred photo, or a photo of a person, of an object): the review page asks you to tick "No readable
+  text detected. obfusk8 detects neither faces nor visual elements. I confirm I have checked this image." before generating the file.
+  Check the image and mask by hand what must be (faces, signatures…); the confirmation is logged.
 - "Document too long to be analyzed within the time limit": split the PDF into several shorter documents and process them one after
   the other.
   and try again.

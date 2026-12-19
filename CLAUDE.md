@@ -100,8 +100,8 @@ La confiance ne mesure pas ce qui manque : toute modification se vérifie sur le
 (`test_pdf_photos.py`, `e2e_documents_api.py`) et se diagnostique avec `benchmarks/e2e/ocr_page_diagnostic.py` (laboratoire seulement).
 Une page numérisée est lue deux fois : le coût d'entrée (EXT-75) est à revoir avec elle (compte rendu des retours du 2026-12-19, §5).
 Images déposées directement (D-072) : même lecture, orientation EXIF appliquée une fois au dépôt (le travail garde l'image droite
-sans métadonnées : aperçu, lecture et gravure dans le même repère), refus « Lecture insuffisante de l'image… » ; pixels gravés = zone
-montrée (englobant du groupe, `_shown_zone_rects`).
+sans métadonnées : aperçu, lecture et gravure dans le même repère) ; une image sans texte lisible n'est générée qu'après la case de
+confirmation de l'agent, dans les deux accès (D-073) ; pixels gravés = zone montrée (englobant du groupe, `_shown_zone_rects`).
 **Coût d'entrée d'un PDF** (EXT-75, D-069) : `MAX_PDF_ANALYSIS_CHARS` (45 000) et `PDF_OCR_PAGE_COST_CHARS` (4 500), mesurés sur la
 pile ; à remesurer (`e2e_documents_api.py long`) si l'OCR, la localisation ou le regroupement change. Ce n'est pas une limite de
 temps : la limite réellement appliquée (processus interruptible) est bloquante pour le pilote (D-045 point 29).

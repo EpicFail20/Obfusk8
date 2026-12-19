@@ -24,6 +24,8 @@ nouvelle dépendance ou revalidation seccomp).
 | 10 | **EXT-46 — indices de noms dans le flux documents** | Non mesuré : le flux documents n'a pas les indices (entrée de l'analyseur inchangée, vérifiée par test) | **Lot ultérieur**, après le lot de maintenance de sécurité : bancs documents (8 cas, fichiers finaux) avant et après, puis activation | M | D-065 (décision humaine du 2026-12-18) |
 | 11 | **Images insérées des pages texte d'un PDF** (tampons, étiquettes patient, photos ; D-069 point 1) | Signalées à l'agent (« Images insérées non analysées »), jamais lues ; une page couverte à 50 % ou plus par des images est déjà lue entièrement par l'OCR | OCR de chaque image placée (rendu de sa zone à 300 dpi), zones gravées dans ses pixels ; ou page entière en traitement image dès qu'elle porte une image | M | **Bloquant pour le pilote** (D-045 point 28) |
 
+| 12 | **Visages et éléments visuels dans les images** (D-073) | Non détectés : une image sans texte lisible est générée après confirmation de l'agent (case obligatoire), qui peut tracer des zones à la main | Détecteur de visages hors ligne (modèle embarqué, licence et poids à vérifier, revalidation seccomp) ; signatures et tampons ensuite | L | D-073, D-045 point 31 (à discuter pour le pilote) |
+
 ## Points liés, hors détection proprement dite
 
 - **Documents dans l'extension — analyse en arrière-plan avec suivi d'état** (D-068 point 3) : dépôt qui répond tout de suite, analyse
