@@ -36,6 +36,11 @@ Checks (exit code 1 on any failure):
   - a PDF over the cost ceiling (EXT-75) is refused at the entrance, by the
     API and by the web interface, with the same message;
   - a result of the web interface is downloaded by its owner only (EXT-76);
+  - photos of a letter saved as PDFs (D-071, app/tests/synthetic_photos.py):
+    sideways, upside down, under a strong shadow; in the FINAL file no value
+    of the letter is read again by an OCR that turns the page upright first;
+    an unreadable photo is refused by the API and by the web interface with
+    the same message, naming the page;
   - `long`: duration of a long scanned PDF (OCR) through the chain, to set
     the client's timeout (D-068 point 3).
 NO TOKEN IS EVER PRINTED (--fragments: see e2e_extension_oidc.py).
@@ -55,6 +60,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -66,9 +72,14 @@ from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+# The repository's app directory: the synthetic photos of the tests and the
+# reading of a page (orientation, deskew) to check a final file upright.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "app"))
 import e2e_extension_oidc as oidc
 
+import page_reading
 from obfusk8_client import BASE_URL, EXTENSION_ORIGIN, login, read_accounts
+from tests import synthetic_photos as photos
 
 DOCS = "/api/v1/documents"
 NAME = "Camille Martin"
@@ -363,6 +374,98 @@ def too_long(token: str, session: requests.Session) -> None:
     )
 
 
+def _ocr_words(image: Image.Image) -> list[dict[str, Any]]:
+    """Words of an image with their confidence, read like the application
+    (French, --psm 6), for page_reading."""
+    data = pytesseract.image_to_data(image, lang="fra", config="--psm 6", output_type=pytesseract.Output.DICT)
+    keys = ("left", "top", "width", "height", "block_num", "par_num", "line_num")
+    return [
+        {"text": data["text"][i], "conf": float(data["conf"][i]), **{k: data[k][i] for k in keys}}
+        for i in range(len(data["text"]))
+        if data["text"][i].strip()
+    ]
+
+
+def _orientation(image: Image.Image) -> int:
+    small = image.resize((image.width // 2, image.height // 2))
+    try:
+        found = pytesseract.image_to_osd(
+            small, config="--psm 0 -c min_characters_to_try=10", output_type=pytesseract.Output.DICT
+        )
+    except pytesseract.TesseractError:
+        return 0
+    return int(found.get("rotate", 0))
+
+
+def _fold(text: str) -> str:
+    decomposed = unicodedata.normalize("NFD", text.lower())
+    return re.sub(r"[\W_]+", "", "".join(c for c in decomposed if not unicodedata.combining(c)))
+
+
+def values_read_upright(final: bytes) -> list[str]:
+    """The letter's values an OCR still reads in a final PDF, each page turned
+    upright and deskewed first (a page left sideways must not pass by being
+    unreadable to the check too)."""
+    doc = pymupdf.open(stream=final, filetype="pdf")
+    try:
+        read = ""
+        for page in doc:
+            pix = page.get_pixmap(matrix=pymupdf.Matrix(300 / 72, 300 / 72), colorspace=pymupdf.csGRAY)
+            gray = Image.frombytes("L", (pix.width, pix.height), pix.samples)
+            reading = page_reading.read_page(gray, _ocr_words, _orientation)
+            read += _fold(" ".join(str(w["text"]) for w in reading.words))
+        return [key for key, value in photos.SENSITIVE.items() if _fold(value) in read]
+    finally:
+        doc.close()
+
+
+def flow_photos(token: str, session: requests.Session) -> None:
+    """D-071: photos of an invented letter saved as PDFs, through the chain."""
+    sheet = photos.letter_image()
+    for label, shot in (
+        (
+            "photo couchée (EXIF ignoré)",
+            photos.Shot("exif-ignore", exif_sideways=True, pdf_honours_exif=False, turn=1.5),
+        ),
+        ("photo à l'envers", photos.Shot("tete-en-bas", turn=180.0)),
+        ("photo sous une ombre forte", photos.Shot("ombre-forte", light=0.8, turn=-2.0, seed=1)),
+        ("photo tournée de 7 degrés", photos.Shot("tournee-7", turn=7.0)),
+    ):
+        started = time.monotonic()
+        response = upload(token, photos.photo_pdf(shot, sheet), "photo-fictive.pdf")
+        elapsed = time.monotonic() - started
+        review = response.json() if response.status_code == 201 else {}
+        check(
+            f"{label} : lue par OCR, signalée",
+            response.status_code == 201 and review.get("scanned_pages") == [0] and len(review["zones"]) > 0,
+            f"HTTP {response.status_code}, {elapsed:.1f} s, {len(review.get('zones', []))} zones",
+        )
+        if response.status_code != 201:
+            continue
+        oidc.api("POST", f"{DOCS}/{review['job_id']}/finalize", token, json={})
+        result = oidc.api("GET", f"{DOCS}/{review['job_id']}/result", token)
+        left = values_read_upright(result.content) if result.status_code == 200 else list(photos.SENSITIVE)
+        check(f"{label} : fichier final, aucune valeur relue (OCR orienté)", not left, left or "6 valeurs masquées")
+    unreadable = photos.photo_pdf(
+        photos.Shot("illisible", blur=7.0, noise=0.3, quality=25, resolution=(900, 1200)), sheet
+    )
+    api = upload(token, unreadable, "photo-floue-fictive.pdf")
+    detail = api.json().get("detail", "") if api.headers.get("content-type", "").startswith("application/json") else ""
+    check(
+        "Photo illisible : refusée par l'API en nommant la page",
+        api.status_code == 400 and detail.startswith("Lecture insuffisante de la page 1"),
+        f"HTTP {api.status_code}, {detail[:60]}",
+    )
+    web = session.post(
+        f"{BASE_URL}/api/detect", files={"file": ("p.pdf", unreadable)}, headers={"Origin": BASE_URL}, timeout=600
+    )
+    check(
+        "Photo illisible : même refus par l'interface web",
+        web.status_code == 400 and bool(detail) and detail.split(" :")[0] in web.text,
+        f"HTTP {web.status_code}",
+    )
+
+
 def parity(token: str, session: requests.Session, other_session: requests.Session) -> None:
     """Same document, no change in review: web interface and API give the
     same final file (text and rendered pages)."""
@@ -458,6 +561,7 @@ def main() -> int:
             flow_docx(token)
             flow_scanned(token)
             too_long(token, session)
+            flow_photos(token, session)
             parity(token, session, other_session)
     finally:
         if args.fragments is not None:
