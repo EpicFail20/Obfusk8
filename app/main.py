@@ -2435,15 +2435,24 @@ def _image_ocr_upscale(size: tuple[int, int]) -> float:
 
 
 def _detect_image(img: "Image.Image", theme: dict | None = None) -> list[dict]:
+    """The detections of _read_and_detect_image, without the reading's verdict."""
+    return _read_and_detect_image(img, theme)[0]
+
+
+def _read_and_detect_image(img: Image.Image, theme: dict | None = None) -> tuple[list[dict], bool]:
     """
     Detects sensitive entities in an image without redacting them. The
     image is read like a PDF page read as an image (EXT-78, D-072,
-    page_reading): orientation, deskew, a second thresholded reading, and
-    a refusal when the reading is insufficient — unless the image is blank
-    (no word, uniform: an empty image is no unreadable one). The text goes
-    through the project's EXISTING analysis function (_analyze_normalized)
-    before each entity is remapped to its word boxes. `img` is upright
-    (its EXIF orientation applied by _handle_detect_image).
+    page_reading): orientation, deskew, a second thresholded reading. The
+    text goes through the project's EXISTING analysis function
+    (_analyze_normalized) before each entity is remapped to its word boxes.
+    `img` is upright (its EXIF orientation applied by _handle_detect_image).
+
+    Returns the detections and whether the image has NO READABLE TEXT
+    (reading insufficient, or no word at all, blank included): D-073, such
+    an image is not refused (a photo of a person or an object has nothing to
+    read, and the OCR cannot tell it from an unreadable one) but the result
+    is generated only once the reviewer has ticked the confirmation box.
     """
     detection_start = time.time()
     gray, _ = _prepare_image_for_ocr(img, 1.0)
@@ -2454,15 +2463,15 @@ def _detect_image(img: "Image.Image", theme: dict | None = None) -> list[dict]:
     reading = page_reading.read_page(
         gray, lambda im: _run_ocr(im, max_upscale=upscale), lambda im: _osd_rotation(im, min(1.0, 0.5 * upscale))
     )
-    if not reading.sufficient and not (not reading.words and page_reading.is_blank(gray)):
+    unreadable = not reading.sufficient
+    if unreadable:
         log.warning(
-            "Lecture insuffisante d'une image (D-072) : %d mot(s), confiance moyenne %.1f, "
-            "part de mots reconnus %.2f, étapes %s",
+            "Aucun texte lisible dans une image (D-073), confirmation de l'agent exigée : %d mot(s), "
+            "confiance moyenne %.1f, part de mots reconnus %.2f, étapes %s",
             len(reading.words), reading.mean_confidence, reading.recognized_share, list(reading.steps),
         )
-        raise HTTPException(status_code=400, detail=STRINGS["image_unreadable"])
     if not reading.words:
-        return []
+        return [], unreadable
     if reading.steps:
         log.info("Lecture d'une image (D-072) : étapes %s", list(reading.steps))
     _check_detection_deadline(detection_start)
@@ -2471,7 +2480,7 @@ def _detect_image(img: "Image.Image", theme: dict | None = None) -> list[dict]:
     # Same normalizations as for the PDF; the offsets returned refer to
     # `text`, so they remain valid for remapping onto its word spans.
     entities = _analyze_normalized(text, theme=theme)
-    return _map_entities_to_word_boxes(entities, spans)
+    return _map_entities_to_word_boxes(entities, spans), unreadable
 
 
 NOTE_RELTYPES = {
@@ -3990,8 +3999,18 @@ def _build_page_containers_html(job_id: str, page_sizes: list[tuple[int, int]], 
     return "".join(pages_html)
 
 
+def _image_check_html() -> str:
+    """D-073: the mandatory confirmation of an image without readable text,
+    in the finalization form (the server checks it again)."""
+    return (
+        '<p style="background:#fff3cd;border-left:4px solid #b58100;padding:8px 12px;">'
+        '<label><input type="checkbox" id="image_checked" name="image_checked" value="1" required> '
+        f"{html.escape(STRINGS['image_check_label'])}</label></p>"
+    )
+
+
 def _build_pixel_review_page(
-    job_id: str, total_detections: int, pages_html: str, warning_html: str = ""
+    job_id: str, total_detections: int, pages_html: str, warning_html: str = "", image_check: bool = False
 ) -> HTMLResponse:
     """Common PDF/image review template: image rendering + pixel
     clickable zones to exclude a detection, AND manual drawing of a new zone
@@ -4051,6 +4070,7 @@ def _build_pixel_review_page(
           <input type="hidden" name="format" value="html">
           <input type="hidden" id="excluded_ids" name="excluded_ids" value="">
           <input type="hidden" id="manual_zones" name="manual_zones" value="[]">
+          {_image_check_html() if image_check else ""}
           <button type="button" onclick="submitFinalize()" style="
               padding:10px 20px; background:#0d6efd; color:white; border:none;
               border-radius:4px; cursor:pointer; font-size:1em;">
@@ -4149,6 +4169,11 @@ def _build_pixel_review_page(
         }}
 
         function submitFinalize() {{
+          const check = document.getElementById('image_checked');
+          if (check && !check.checked) {{
+            check.reportValidity();
+            return;
+          }}
           const excluded = Array.from(document.querySelectorAll('.detection.excluded'))
                                  .map(el => el.dataset.id);
           document.getElementById('excluded_ids').value = excluded.join(',');
@@ -4209,7 +4234,7 @@ def _handle_detect_image(raw, theme, selected_theme, job_id, filename_hash, user
 
     try:
         with metrics.DETECTION_DURATION_SECONDS.labels(format="image").time():
-            detections = _detect_image(img, theme=selected_theme)
+            detections, unreadable = _read_and_detect_image(img, theme=selected_theme)
         clusters = _cluster_detections(detections)
     except HTTPException:
         raise
@@ -4227,7 +4252,12 @@ def _handle_detect_image(raw, theme, selected_theme, job_id, filename_hash, user
             "image_format": image_format,
             "detections": detections,
             "clusters": {c["id"]: c["member_ids"] for c in clusters},
-            "review": _pixel_review_data([(width, height)], 1.0, clusters),
+            "review": {
+                **_pixel_review_data([(width, height)], 1.0, clusters),
+                # D-073: only when true, like the other optional review fields.
+                **({"unreadable_image": True} if unreadable else {}),
+            },
+            **({"unreadable_image": True} if unreadable else {}),
             "theme": theme,
             "filename_hash": filename_hash,
             "user_sub": user_sub,
@@ -4244,7 +4274,7 @@ def _handle_detect_image(raw, theme, selected_theme, job_id, filename_hash, user
     if not render:
         return None
     pages_html = _build_page_containers_html(job_id, [(width, height)], clusters)
-    return _build_pixel_review_page(job_id, len(clusters), pages_html)
+    return _build_pixel_review_page(job_id, len(clusters), pages_html, image_check=unreadable)
 
 
 def _handle_detect_docx(raw, theme, selected_theme, job_id, filename_hash, user_sub, size_mb, render=True):
@@ -4786,6 +4816,26 @@ def _black_fill_for_mode(mode: str):
     return (0, 0, 0)  # RGB and any mode already normalized to RGB
 
 
+def _zone_summary(job: dict, excluded_cluster_ids: set) -> dict[str, int]:
+    """Kept zones per entity type (D-073): each zone shown to the reviewer
+    (a cluster of detections) counts once, under the type most of its
+    detections carry (ties: alphabetical order), whatever the number of
+    detections behind it. An excluded zone is not counted."""
+    types = {d["id"]: d["entity_type"] for d in job["detections"]}
+    summary: dict[str, int] = {}
+    for cluster_id, members in job.get("clusters", {}).items():
+        if cluster_id in excluded_cluster_ids:
+            continue
+        counts: dict[str, int] = {}
+        for member in members:
+            if member in types:
+                counts[types[member]] = counts.get(types[member], 0) + 1
+        if counts:
+            entity_type = min(counts, key=lambda t: (-counts[t], t))
+            summary[entity_type] = summary.get(entity_type, 0) + 1
+    return summary
+
+
 def _shown_zone_rects(detections: list[dict], clusters: dict[str, list[str]]) -> list[dict]:
     """The detections of a pixel job (image, PDF page read as an image) with
     the rectangle of the zone the reviewer saw: the bounding box of their
@@ -5008,6 +5058,7 @@ async def finalize_document(
     manual_zones: str = Form(default="[]"),
     redacted_image_ids: str = Form(default=""),
     response_format: str = Form(default="json", alias="format"),
+    image_checked: str = Form(default=""),
 ):
     """
     Phase 2 of the review flow, common to all three formats: applies
@@ -5022,7 +5073,8 @@ async def finalize_document(
     """
     _require_same_origin(request)
     return await _run_document_work(
-        _finalize_document_sync, request, job_id, excluded_ids, manual_zones, redacted_image_ids, response_format
+        _finalize_document_sync, request, job_id, excluded_ids, manual_zones, redacted_image_ids, response_format,
+        None, image_checked == "1",  # channel (web: none), D-073 confirmation
     )
 
 
@@ -5051,6 +5103,7 @@ def _finalize_document_sync(
     redacted_image_ids: str,
     response_format: str,
     channel: str | None = None,
+    image_checked: bool = False,
 ):
     """Body of finalize_document, on the document thread. `channel` is set
     only by the extension's document API (documents_api.py, D-068), never by
@@ -5060,6 +5113,11 @@ def _finalize_document_sync(
     # Ownership checked BEFORE removing the job from the queue (see
     # _get_pending_job_for): a third party can neither finalize nor destroy
     # another user's job under review.
+    # D-073: an image without readable text is generated only once the
+    # reviewer has confirmed it, checked BEFORE the job leaves the queue: a
+    # missing tick costs a click, not the job.
+    if _get_pending_job_for(job_id, request).get("unreadable_image") and not image_checked:
+        raise HTTPException(status_code=400, detail=STRINGS["image_check_required"])
     job = _get_pending_job_for(job_id, request, pop=True)
 
     excluded_cluster_ids = {i for i in excluded_ids.split(",") if i}
@@ -5122,6 +5180,13 @@ def _finalize_document_sync(
     else:  # pragma: no cover - defensive, should never happen
         raise HTTPException(status_code=400, detail=STRINGS["unknown_document_type"])
 
+    # D-073: counted per zone shown (the per-kind summaries count detections,
+    # and a word read twice by the OCR was counted twice); manual zones and
+    # whole DOCX images keep their own counts.
+    summary = {
+        **_zone_summary(job, excluded_cluster_ids),
+        **{key: count for key, count in summary.items() if key in ("MANUEL", "IMAGE")},
+    }
     total = sum(summary.values())
     excluded_count = len(excluded_cluster_ids)
 
@@ -5147,6 +5212,7 @@ def _finalize_document_sync(
         manually_excluded=excluded_count,
         manually_added=manual_count,
         **extra_audit,
+        **({"image_check_confirmed": True} if job.get("unreadable_image") else {}),
         **({"channel": channel} if channel else {}),
     )
 
@@ -5456,8 +5522,8 @@ def _documents_api_deps() -> documents_api.DocumentsApiDeps:
         ),
         pending_job=lambda job_id, request, pop: _get_pending_job_for(job_id, request, pop=pop),
         preview=_preview_image_sync,
-        finalize=lambda request, job_id, excluded, zones, images: _finalize_document_sync(
-            request, job_id, excluded, zones, images, "json", channel="extension"
+        finalize=lambda request, job_id, excluded, zones, images, image_checked: _finalize_document_sync(
+            request, job_id, excluded, zones, images, "json", channel="extension", image_checked=image_checked
         ),
         docx_image_parts=lambda raw: _collect_docx_image_parts(WordDocument(io.BytesIO(raw)))[:MAX_DOCX_IMAGES],
         document_user=_document_user,

@@ -1540,6 +1540,20 @@ def test_i18n_en_json_loads_correctly(monkeypatch):
     assert strings["home_page_title"] == "Obfusk8 - Document Anonymizer"
 
 
+@pytest.mark.parametrize("lang", ["fr", "en", "themes"])
+def test_i18n_aucune_cle_en_double(lang):
+    """A key written twice in a JSON file silently keeps the last value: on
+    2026-12-19 (D-072) a new "image_unreadable" overwrote the existing one,
+    and a corrupted image got the message of an image read too poorly."""
+    def refuse_duplicates(pairs):
+        keys = [key for key, _ in pairs]
+        duplicates = sorted({key for key in keys if keys.count(key) > 1})
+        assert not duplicates, f"{lang}.json : clés en double {duplicates}"
+        return dict(pairs)
+
+    json.loads((main.I18N_DIR / f"{lang}.json").read_text(encoding="utf-8"), object_pairs_hook=refuse_duplicates)
+
+
 def test_i18n_fr_et_en_ont_exactement_les_memes_cles():
     """fr.json is the mandatory fallback base (see _load_strings): a key
     present in en.json but missing from fr.json would never be reachable

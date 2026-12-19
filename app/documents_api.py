@@ -141,7 +141,7 @@ class DocumentsApiDeps:
     preview: Callable[[str, int, Request], Response]
     # main._finalize_document_sync with channel="extension": (request, job_id,
     # excluded_ids, manual_zones, redacted_image_ids) -> output description.
-    finalize: Callable[[Request, str, str, str, str], dict[str, Any]]
+    finalize: Callable[[Request, str, str, str, str, bool], dict[str, Any]]
     # Image parts of a DOCX, in the review page's order: raw -> parts.
     docx_image_parts: Callable[[bytes], Sequence[Any]]
     document_user: Callable[[Request], str]
@@ -196,6 +196,9 @@ class FinalizeRequest(BaseModel):
     excluded: list[_CLUSTER_ID] = Field(default_factory=list, max_length=100_000)
     manual_zones: list[ManualZone] = Field(default_factory=list, max_length=100_000)
     redacted_images: list[Annotated[int, Field(ge=0, le=100_000)]] = Field(default_factory=list, max_length=100_000)
+    # D-073: the reviewer's confirmation for an image without readable text
+    # (review field `unreadable_image`); ignored otherwise.
+    image_checked: bool = False
 
 
 # --- results owned by their user ------------------------------------------------
@@ -515,7 +518,9 @@ class _DocumentsApi:
             payload = await self._read_json(request)
             job = self.deps.pending_job(job_id, request, False)
             excluded, zones, images = self._form_fields(job, payload)
-            out = await self.deps.run_document_work(self.deps.finalize, request, job_id, excluded, zones, images)
+            out = await self.deps.run_document_work(
+                self.deps.finalize, request, job_id, excluded, zones, images, payload.image_checked
+            )
             source: Path = out["output_path"]
             self.deps.results_dir.mkdir(mode=0o700, exist_ok=True)
             target = self.deps.results_dir / source.name

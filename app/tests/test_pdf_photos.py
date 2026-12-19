@@ -25,6 +25,7 @@ subject is the reading of the page, not the detection.
 """
 
 import io
+import json
 import logging
 import re
 import unicodedata
@@ -507,14 +508,12 @@ def test_image_exif_apercu_et_zones_dans_le_meme_repere() -> None:
     assert preview.size == (4000 * 3 // 4, 4000) == tuple(job["review"]["pages"][0])
 
 
-def test_image_illisible_refusee() -> None:
+def test_image_illisible_acceptee_avec_confirmation_exigee() -> None:
+    """D-072 refused it; D-073: accepted, the reviewer's confirmation required
+    (tests/test_image_check.py for both accesses)."""
     blurred = photos.Shot("illisible", blur=7.0, noise=0.3, quality=25, resolution=(900, 1200))
-    with pytest.raises(HTTPException) as caught:
-        _detect_image(_image_bytes(blurred, "JPEG"))
-    assert caught.value.status_code == 400
-    assert caught.value.detail == main.STRINGS["image_unreadable"]
-    assert caught.value.detail.startswith("Lecture insuffisante de l'image : reprenez la photo bien à plat")
-    assert not main.PENDING_JOBS
+    _, job = _detect_image(_image_bytes(blurred, "JPEG"))
+    assert job["unreadable_image"] is True and job["review"]["unreadable_image"] is True
 
 
 def test_image_blanche_acceptee_sans_zone() -> None:
@@ -522,6 +521,7 @@ def test_image_blanche_acceptee_sans_zone() -> None:
     Image.new("RGB", (800, 600), (255, 255, 255)).save(buffer, format="PNG")
     _, job = _detect_image(buffer.getvalue(), "blanc.png")
     assert job["detections"] == []
+    assert job["unreadable_image"] is True, "nothing to read: the reviewer confirms (D-073)"
 
 
 def test_agrandissement_reserve_aux_petites_images() -> None:
@@ -553,3 +553,27 @@ def test_zone_gravee_est_la_zone_montree_et_groupe_exclu_jamais_grave() -> None:
     main._apply_selected_image_redactions(ImageDraw.Draw(image), "L", shown, {"c"})
     assert image.crop((9, 10, 53, 22)).getextrema() == (0, 0), "the shown zone wholly black"
     assert image.crop((100, 10, 121, 21)).getextrema() == (255, 255), "the excluded group untouched"
+
+
+def _last_audit(job_id: str) -> dict[str, Any]:
+    lines = (main.AUDIT_DIR / "audit.log").read_text(encoding="utf-8").splitlines()
+    events = [json.loads(line) for line in lines]
+    (event,) = [e for e in events if e.get("job_id") == job_id]
+    return cast(dict[str, Any], event)
+
+
+@pytest.mark.parametrize("kind", ["image", "pdf"])
+def test_comptage_par_zone_audit_compris(kind: str) -> None:
+    """D-073: one shown zone counts once, journal included. With two readings
+    (D-071, D-072) a word was detected, and counted, twice."""
+    if kind == "image":
+        job_id, job = _detect_image(_image_bytes(photos.Shot("droite", resolution=(1500, 2000)), "JPEG"))
+    else:
+        job_id, job = _detect(_clean_scan())
+    zones = job["review"]["zones"]
+    assert len(job["detections"]) > len(zones), "several detections per zone (the case counted)"
+    response = main._finalize_document_sync(_req(), job_id, zones[0]["id"], "[]", "", "json")
+    assert response.status_code == 200
+    event = _last_audit(job_id)
+    assert event["total_redactions"] == len(zones) - 1, "one per kept zone, the excluded one not counted"
+    assert sum(event["entities_found"].values()) == len(zones) - 1
