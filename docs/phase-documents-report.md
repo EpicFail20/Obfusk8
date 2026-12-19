@@ -270,8 +270,8 @@ fausse photo, l'OCR lit « Camille Marti a » (aucune zone sur le nom : le cas d
 ### 9.6 Fusions (commandes à lancer vous-même, dans l'ordre)
 
 `feat/ext46` et `feat/maintenance-2026-12` sont déjà dans `origin/feat/text-api` (2e63f5d) ; `feat/documents-api` en descend
-(7 commits devant). Côté extension, `origin/main` (9cc736e) contient `feat/nouveau-travail` et `chore/maintenance-2026-12` ;
-`feat/documents` en descend.
+(8 commits devant). Côté extension, `origin/main` (9cc736e) contient `feat/nouveau-travail` et `chore/maintenance-2026-12` ;
+`feat/documents` en descend (8 commits devant).
 
 **Serveur** :
 ```
