@@ -4725,6 +4725,7 @@ def _finalize_document_sync(
             "manual": manual_count,
         }
 
+    _remember_result_owner(job_id, job["user_sub"])
     _schedule_cleanup(output_path)
 
     download_url = f"/api/download/{job_id}"
@@ -4859,12 +4860,50 @@ async def cancel_document(job_id: str, request: Request) -> JSONResponse:
     return JSONResponse({"status": "cancelled"})
 
 
+# EXT-76 (D-069 point 3): owner of each result finalized by the web flow,
+# with its finalization time. Audit decision 1.18 left /api/download without
+# an owner check ("the file is already redacted"): anyone who knew a job id
+# (Traefik's access logs, the browser's history) downloaded another user's
+# document, with what its reviewer chose to leave readable. In memory only,
+# like PENDING_JOBS: after a restart the leftover files have no known owner
+# and are refused until the sweeper purges them (fail closed). An entry never
+# outlives FILE_TTL_SECONDS, the life of the file itself.
+_RESULT_OWNERS: dict[str, tuple[str, float]] = {}
+_RESULT_OWNERS_LOCK = threading.Lock()
+
+
+def _prune_result_owners(now: float) -> None:
+    """Drops the entries older than FILE_TTL_SECONDS (lock held)."""
+    for job_id in [j for j, (_, at) in _RESULT_OWNERS.items() if now - at > FILE_TTL_SECONDS]:
+        del _RESULT_OWNERS[job_id]
+
+
+def _remember_result_owner(job_id: str, user_sub: str) -> None:
+    with _RESULT_OWNERS_LOCK:
+        now = time.time()
+        _prune_result_owners(now)
+        _RESULT_OWNERS[job_id] = (user_sub, now)
+
+
+def _result_owner(job_id: str) -> str | None:
+    with _RESULT_OWNERS_LOCK:
+        _prune_result_owners(time.time())
+        entry = _RESULT_OWNERS.get(job_id)
+    return entry[0] if entry else None
+
+
 @app.get("/api/download/{job_id}")
-def download(job_id: str):
+def download(job_id: str, request: Request):
     # job_id is a uuid4().hex (hexadecimal characters only), so
     # safe to use in a glob pattern without risk of path injection.
     if not re.fullmatch(r"[0-9a-f]{32}", job_id):
         raise HTTPException(status_code=400, detail=STRINGS["invalid_job_id"])
+
+    # EXT-76: only the user who finalized the document gets it; anyone else
+    # gets the answer of an unknown id, before the file is even looked for
+    # (no difference in answer or timing reveals that it exists).
+    if _result_owner(job_id) != _document_user(request):
+        raise HTTPException(status_code=404, detail=STRINGS["file_not_found_purged"])
 
     matches = list(WORKDIR.glob(f"{job_id}-*-anonymise.*"))
     if not matches:

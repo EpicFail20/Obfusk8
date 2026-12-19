@@ -1266,10 +1266,12 @@ def test_download_pdf_autorise_le_cadrage_par_sa_propre_page_apercu():
     # ~1043) is responsible for completing the rest (no-store,
     # nosniff...) in production.
     job_id = "ab" * 16
+    # EXT-76: the route serves a result only to the user who finalized it.
+    main._remember_result_owner(job_id, "alice@exemple.invalid")
     out = main.WORKDIR / f"{job_id}-medical-anonymise.pdf"
     out.write_bytes(b"%PDF-1.4 fake")
     try:
-        resp = main.download(job_id)
+        resp = main.download(job_id, _FakeRequest(doc_headers("alice@exemple.invalid")))
         assert resp.status_code == 200
         assert resp.headers.get("x-frame-options") == "SAMEORIGIN", (
             "X-Frame-Options: DENY prevents the preview page from framing its own PDF"
@@ -1287,10 +1289,12 @@ def test_download_csv_conserve_frame_ancestors_none():
     override anything, so the middleware can apply the strictest posture
     (frame-ancestors 'none' / DENY) in production."""
     job_id = "cd" * 16
+    # EXT-76: the route serves a result only to the user who finalized it.
+    main._remember_result_owner(job_id, "alice@exemple.invalid")
     out = main.WORKDIR / f"{job_id}-compta-anonymise.csv"
     out.write_bytes(b"nom,ville\n")
     try:
-        resp = main.download(job_id)
+        resp = main.download(job_id, _FakeRequest(doc_headers("alice@exemple.invalid")))
         assert resp.status_code == 200
         assert "x-frame-options" not in resp.headers
         assert "content-security-policy" not in resp.headers

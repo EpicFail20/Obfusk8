@@ -527,8 +527,10 @@ def test_resultat_hors_de_portee_du_telechargement_web_et_efface_au_premier_tele
     job_id = review["job_id"]
     assert _finalize(app, job_id, {})[0] == 200
     assert not list(main.WORKDIR.glob(f"{job_id}-*"))
+    # EXT-76: the web route now checks the owner; even the extension's own
+    # user does not reach an extension result through it.
     with pytest.raises(HTTPException) as refused:
-        main.download(job_id)
+        main.download(job_id, _web_request())
     assert refused.value.status_code == 404
     (stored,) = (main.WORKDIR / main.EXTENSION_RESULTS_DIRNAME).glob(f"{job_id}-*")
     page = _call(app, "GET", f"{BASE}/{job_id}/result/pages/0", headers=_headers(origin=None))
