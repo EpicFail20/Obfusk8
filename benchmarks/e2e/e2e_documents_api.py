@@ -44,7 +44,9 @@ Checks (exit code 1 on any failure):
   - photos uploaded directly as images (D-072, EXT-78): a phone JPEG stored
     sideways with its EXIF orientation, an upside-down JPEG, a JPEG under a
     strong shadow, a sideways PNG; no value read again in the FINAL image by
-    an OCR that turns it upright; a blurred photo refused by both accesses;
+    an OCR that turns it upright; a blurred photo (no readable text) is
+    generated only once the reviewer confirms it, in both accesses (D-073),
+    the confirmation in the audit; counts per zone;
   - `long`: duration of a long scanned PDF (OCR) through the chain, to set
     the client's timeout (D-068 point 3).
 NO TOKEN IS EVER PRINTED (--fragments: see e2e_extension_oidc.py).
@@ -467,19 +469,47 @@ def flow_image_photos(token: str, session: requests.Session) -> None:
         check(f"{label} : image finale, aucune valeur relue (OCR orienté)", not left, left or "6 valeurs masquées")
     blurred = _image_upload(photos.Shot("illisible", blur=7.0, noise=0.3, quality=25, resolution=(900, 1200)), "JPEG")
     api = upload(token, blurred, "photo-floue-fictive.jpg")
-    detail = api.json().get("detail", "") if api.headers.get("content-type", "").startswith("application/json") else ""
+    review = api.json() if api.status_code == 201 else {}
     check(
-        "Image floue : refusée par l'API",
-        api.status_code == 400 and detail.startswith("Lecture insuffisante de l'image"),
-        f"HTTP {api.status_code}, {detail[:50]}",
+        "Image floue : acceptée par l'API, confirmation demandée (D-073)",
+        api.status_code == 201 and review.get("unreadable_image") is True,
+        f"HTTP {api.status_code}",
     )
-    web = session.post(
-        f"{BASE_URL}/api/detect", files={"file": ("p.jpg", blurred)}, headers={"Origin": BASE_URL}, timeout=600
-    )
+    if api.status_code == 201:
+        refused = oidc.api("POST", f"{DOCS}/{review['job_id']}/finalize", token, json={})
+        detail = refused.json().get("detail", "")
+        check(
+            "Image floue : génération refusée sans la case, travail conservé",
+            refused.status_code == 400
+            and detail.startswith("Aucun texte lisible")
+            and oidc.api("GET", f"{DOCS}/{review['job_id']}", token).status_code == 200,
+            f"HTTP {refused.status_code}",
+        )
+        done = oidc.api("POST", f"{DOCS}/{review['job_id']}/finalize", token, json={"image_checked": True})
+        body = done.json()
+        check(
+            "Image floue : générée après confirmation, comptée par zone",
+            done.status_code == 200 and body["total_redactions"] == len(review["zones"]),
+            f"HTTP {done.status_code}, {body.get('total_redactions')} pour {len(review['zones'])} zone(s)",
+        )
+        oidc.api("GET", f"{DOCS}/{review['job_id']}/result", token)
+    origin = {"Origin": BASE_URL}
+    web = session.post(f"{BASE_URL}/api/detect", files={"file": ("p.jpg", blurred)}, headers=origin, timeout=600)
+    web_job = re.search(r'name="job_id" value="([0-9a-f]{32})"', web.text)
     check(
-        "Image floue : même refus par l'interface web",
-        web.status_code == 400 and bool(detail) and detail.split(" :")[0] in web.text,
+        "Image floue : interface web, case de confirmation obligatoire",
+        web.status_code == 200 and 'id="image_checked"' in web.text and "required" in web.text,
         f"HTTP {web.status_code}",
+    )
+    job_field = {"job_id": web_job.group(1) if web_job else "", "format": "json"}
+    without = session.post(f"{BASE_URL}/api/finalize", data=job_field, headers=origin, timeout=600)
+    confirmed = session.post(
+        f"{BASE_URL}/api/finalize", data={**job_field, "image_checked": "1"}, headers=origin, timeout=600
+    )
+    check(
+        "Image floue : interface web, refus sans la case puis génération avec",
+        without.status_code == 400 and confirmed.status_code == 200,
+        f"HTTP {without.status_code} puis {confirmed.status_code}",
     )
     sideways = _image_upload(photos.Shot("exif", exif_sideways=True, turn=1.5), "JPEG")
     web = session.post(
