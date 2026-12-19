@@ -22,7 +22,8 @@ Self-hosted document anonymization tool (PDF, DOCX, CSV, and PNG/JPEG images), d
 ## Features
 
 - Anonymization of **PDF, DOCX, CSV, and images (PNG/JPEG with OCR)**; the scanned pages of a PDF are read by OCR and rebuilt as
-  images, with a warning to the reviewer (D-069). A PDF too long to be analyzed in time is refused at the entrance
+  images, with a warning to the reviewer (D-069); a photo is turned upright and read twice, and a page read too poorly refuses the
+  document, naming the page (D-071). A PDF too long to be analyzed in time is refused at the entrance
   (`MAX_PDF_ANALYSIS_CHARS`).
 - NER-based detection (Presidio) + custom recognizers (business identifiers), with configurable detection themes (e.g. a medical theme).
 - **Human review screen** before finalization: each detection can be accepted, dismissed, or manually added.

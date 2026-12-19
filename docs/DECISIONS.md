@@ -1250,3 +1250,54 @@ Consignée aussi dans l'extension (D-025). Branches `feat/documents-api` et `fea
 3. **Lignes de seuils dans `docker-compose.yml`** : validées.
 4. **Licence de `main`** (commits faits sur GitHub) : vérifiée par l'humain ; rien à faire ici.
 5. **Message du commit f1105be** (« 31 tests » pour 26) : laissé tel quel.
+
+## D-071 — Photos de documents enregistrées en PDF : lecture orientée, redressée, doublée, et refus d'une lecture insuffisante — 2026-12-19
+
+Branche `fix/retours-2026-12-19` (serveur). Origine : test manuel du mode forcé du 2026-12-19 (défaut grave sur EXT-74).
+
+- **Contexte** : une vraie photo de lettre enregistrée en PDF montrait dans l'aperçu des zones minuscules et dispersées, parfois sur
+  du vide ; le nom, l'adresse, les dates et le numéro de carte n'étaient pas masqués, et rien n'avertissait l'agent d'un échec.
+  **Diagnostic** au laboratoire (outil `benchmarks/e2e/ocr_page_diagnostic.py`, conteneurs jetables, analyseur jetable sur un réseau
+  interne dédié, rien dans les journaux de la pile), sur des photos synthétiques d'une lettre inventée (`app/tests/synthetic_photos.py` :
+  table colorée et texturée, feuille tournée et vue en perspective, ombre, flou, bruit, JPEG, orientation EXIF) :
+  - **pas de défaut de recalage** : les boîtes OCR et les zones (fichier et aperçu) tombent sur les mots, page tournée par `/Rotate`
+    comprise (le rendu de la page est la seule géométrie utilisée) ;
+  - **défaut de lecture** : une lettre couchée dans la page (pixels stockés de côté par le téléphone, orientation EXIF ignorée par le
+    convertisseur) ou à l'envers est lue comme du bruit (227 « mots », confiance moyenne 40, aucune valeur lue, 13 zones sur des débris :
+    exactement le symptôme rapporté) ; une feuille tournée de 7° perd l'adresse ; une photo floue ne donne aucun mot, **sans refus** ;
+  - **la confiance ne mesure pas ce qui manque** : sous une ombre forte, la lecture laisse de côté la partie sombre de la feuille et
+    passe pourtant un seuil de confiance (81,3 et 86 %, numéro de carte perdu).
+- **Décision** (`app/page_reading.py`, nouveau module, D-051) :
+  1. première lecture en niveaux de gris, comme avant ; **orientation** proposée par la détection d'orientation de Tesseract (OSD,
+     `osd.traineddata` déjà dans l'image) **seulement si cette lecture est insuffisante**, et retenue **seulement si elle lit mieux**
+     (sur une page floue, l'OSD a proposé 180° et la lecture tournée perdait les six valeurs) ;
+  2. **redressement** d'après la pente des lignes de mots lues (à partir de 1,5°, au plus 20°), retenu s'il lit mieux ;
+  3. **seconde lecture indépendante**, toujours, de la même géométrie après un **seuillage adaptatif** (Pillow) : les mots des deux
+     lectures sont analysés (union des zones) ;
+  4. **refus** de la page si la meilleure des deux lectures a une confiance moyenne sous **80** ou moins de **80 %** de mots à 60 ou
+     plus, sauf page blanche (aucun mot, rendu uniforme : écart-type des gris sous 8) : « Lecture insuffisante de la page N : reprenez
+     la photo bien à plat, nette et éclairée, ou utilisez un scanner. » (FR/EN, 400, interface web et API documents, document entier
+     refusé, aucun travail conservé ; journal : chiffres et étapes, jamais de texte) ;
+  5. chaque boîte est ramenée dans les pixels du rendu d'origine, arrondie vers l'extérieur (une boîte d'un mot penché grandit un peu,
+     jamais ne rétrécit) : zones, aperçu et gravure inchangés.
+- **Mesures** (25 cas synthétiques, deux tirages de bruit, puis tests) : 6 valeurs sur 6 lues et masquées dans le fichier final pour
+  toutes les photos lisibles, couchée, à l'envers, tournée de 7 et 12°, perspective, fond coloré, ombre et ombre forte (6 tirages) ;
+  photo illisible refusée ; page blanche acceptée ; scan propre et droit : aucune orientation demandée, aucun redressement, deux lectures.
+  Sans la seconde lecture, 5 des 7 cas d'ombre forte échouent.
+- **Alternatives écartées (mesurées)** : seuillage adaptatif appliqué seul à toutes les pages (perd des valeurs sur le flou et le bruit :
+  flou 4, nom et carte perdus) ; seuillage Sauvola interne de Tesseract (`thresholding_method=2` : 303 « mots » de bruit sur un flou
+  modéré) ; correction d'éclairage en gris (division par le fond flouté : moins bonne partout) ; redressement par profil de projection
+  (trompé par le grain de la table : 0° trouvé pour 7°) ; OSD appliquée sans comparaison (voir 1) ; filtrage des mots de faible
+  confiance avant analyse (retirerait des mots réels : faux négatifs).
+- **Conséquences** :
+  - coût : une lecture de plus par page lue par OCR, plus l'OSD et une lecture par étape tentée sur une page difficile. Mesuré
+    (chaîne complète) : 10 pages numérisées du banc en 46,0 s (24,5 à 25,0 s avant), photo A4 6,2 à 6,8 s ; page dense de 55 lignes
+    9,0 à 9,3 s d'OCR (environ 5 s avant) : 10 pages denses atteindraient l'échéance de 90 s (refus sûr). Seuils d'entrée de D-070
+    inchangés ; options dans le compte rendu `docs/retours-2026-12-19-report.md` §5, à décider ;
+  - seuils en constantes mesurées du module (comme `PDF_MIN_TEXT_CHARS`), pas de variable d'environnement : aucun changement de
+    `docker-compose.yml` ; ils se remesurent avec l'outil de diagnostic et les tests si l'OCR change ;
+  - **risque résiduel** : une valeur mal lue de la même façon par les deux lectures (un chiffre d'un numéro de carte) passe les seuils ;
+    l'avertissement des pages numérisées (D-069, D-070) reste affiché et la révision humaine reste obligatoire. La perspective n'est pas
+    corrigée (lue correctement jusqu'à 25 % sur les photos synthétiques). Amélioration poussée de l'OCR : passe finale (backlog) ;
+  - le flux image direct (photo déposée en JPEG ou PNG) n'a ni orientation EXIF ni refus d'une lecture insuffisante : hors de ce lot,
+    constat EXT-78.

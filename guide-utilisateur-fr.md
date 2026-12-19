@@ -57,3 +57,6 @@ Une fois la révision terminée, cliquez sur « Valider » pour confirmer explic
   ne peut plus être annulé : il expire seul.
 - Requête refusée (« elle ne provient pas de l'application ») : l'envoi doit se faire depuis les pages de l'application elle-même ;
   rechargez la page d'accueil et recommencez.
+- « Lecture insuffisante de la page N » : une page numérisée ou photographiée d'un PDF n'a pas pu être lue de façon fiable (photo
+  floue, sombre, trop petite ou de travers). Le document n'est pas traité. Reprenez la photo bien à plat, nette et éclairée, ou utilisez
+  un scanner. Une page lue est toujours signalée comme numérisée : vérifiez l'aperçu avec attention.

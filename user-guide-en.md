@@ -58,4 +58,7 @@ Once the review is complete, click "Validate" to explicitly confirm the content 
   opened, or wait for them to expire; the message gives the delay. A document whose page you closed can no longer be cancelled: it
   expires on its own.
 - Request refused ("it does not come from the application"): uploads must be made from the application's own pages; reload the home page
+- "Page N could not be read reliably": a scanned or photographed page of a PDF could not be read reliably (a blurred, dark, too small
+  or crooked photo). The document is not processed. Take the photo again, flat, sharp and well lit, or use a scanner. A page that was
+  read is always flagged as scanned: check the preview carefully.
   and try again.
