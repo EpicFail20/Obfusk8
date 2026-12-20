@@ -169,7 +169,7 @@ quotas, même journal d'audit que l'interface web), exposé en JSON. Drapeau `EN
 
 **Contrôles, dans cet ordre, sur toutes les routes** : identité (403 `forbidden`), **jeton d'accès toujours exigé** (401
 `bearer_required`, laboratoire compris, quelle que soit la valeur d'`EXTENSION_REQUIRE_BEARER` : une requête authentifiée par le cookie
-est refusée), `Origin` (§8.1 : exigée et autorisée sur `POST` et `DELETE` ; vérifiée si présente sur `GET`, 403 `origin_refused`), puis
+est refusée), client du jeton (403 `client_refused`, `EXTENSION_ALLOWED_AZP`, D-077), `Origin` (§8.1 : exigée et autorisée sur `POST` et `DELETE` ; vérifiée si présente sur `GET`, 403 `origin_refused`), puis
 lecture du corps. Un `job_id` mal formé, inconnu, expiré **ou appartenant à un autre utilisateur** reçoit la même réponse 404
 (`Job introuvable ou expiré`), sans rien modifier. Toutes les réponses : `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
 `Content-Security-Policy: default-src 'none'`, en-tête `X-Request-ID`. Erreurs : JSON `{"detail": …, "request_id": …}`, message traduit
@@ -258,6 +258,7 @@ Même format que les erreurs existantes de l'application (champ `detail`), plus 
 | 401 | **Jeton porteur exigé** (phase « option 2 », D-057, seulement si `EXTENSION_REQUIRE_BEARER=true`, ou toujours pour une origine `moz-extension://`, D-074) : requête sans `Authorization: Bearer <jeton>` (donc authentifiée par le cookie de session), ou avec plusieurs en-têtes `Authorization`. Contrôlé après l'identité, avant l'origine et toute lecture du corps, sur les trois routes ; **JSON avec `request_id`** (ce qui le distingue du 401 d'oauth2-proxy) ; ligne d'audit `bearer_required`. Conduite attendue : se connecter depuis l'extension (option 2), puis renvoyer une fois |
 | 403 | **Identité absente** (phase 2 bis, D-035 ; depuis D-057, `X-Auth-Request-User` seul, le courriel n'est plus exigé) : en-tête `X-Auth-Request-User` absent, vide, ou fait uniquement de caractères de contrôle, de format ou d'espaces. Refus avant toute lecture du corps, sur les trois routes (`/version` comprise) ; JSON avec `request_id` ; ligne d'audit `forbidden` (analyse et pseudonymisation). Ne se produit pas pour un utilisateur connecté normalement : oauth2-proxy renseigne toujours ces en-têtes. Conduite attendue : ne pas réessayer ; proposer de se reconnecter, puis de contacter l'administrateur avec le `request_id` |
 | 403 | **Origine refusée** (phase 3, D-054, §8.1) : `POST` sans en-tête `Origin`, ou avec une origine absente de `EXTENSION_ALLOWED_ORIGINS` ; `GET /version` avec une origine présente non autorisée ; plusieurs en-têtes `Origin`. Contrôlé après l'identité, avant toute lecture du corps ; JSON avec `request_id` ; ligne d'audit `origin_refused` (analyse et pseudonymisation). Conduite attendue : ne pas réessayer ; contacter l'administrateur avec le `request_id` (identifiant de l'extension à autoriser) |
+| 403 | **Client du jeton refusé** (EXT-80, D-077) : la requête porte un jeton porteur (vérifié par oauth2-proxy : signature, émetteur, audience, expiration) obtenu par un client absent d'`EXTENSION_ALLOWED_AZP` : réclamation `azp` (Keycloak, Entra ID v2.0), ou `appid` (Entra ID v1.0), absente, illisible, ou les deux présentes et différentes. Contrôlé après le jeton, avant l'origine et toute lecture du corps ; aussi sur `GET /version` et l'API documents ; JSON avec `request_id` ; ligne d'audit `client_refused`. Conduite attendue : ne pas réessayer ; contacter l'administrateur (client de l'extension à autoriser) |
 | 404 | `ENABLE_EXTENSION_API=false` (réponse FastAPI standard `{"detail":"Not Found"}`, identique à aujourd'hui) |
 | 413 | Corps au-delà du plafond (en bordure par Traefik, sinon par l'application), ou `text` au-delà de `MAX_TEXT_CHARS` |
 | 415 | `Content-Type` autre que `application/json` (protège aussi contre les envois de formulaire intersites, §6) |
@@ -310,6 +311,7 @@ Toutes déclarées dans `docker-compose.yml` et dans `env.fr.example` / `env.en.
 | `ENABLE_EXTENSION_OIDC`, `EXTENSION_OIDC_ISSUER`, `EXTENSION_OIDC_AUDIENCE` | `false`, vide, vide | Jeton OIDC propre à l'extension, vérifié par oauth2-proxy (émetteur, signature, audience exacte, expiration) : [`extension-oidc.md`](./extension-oidc.md) (D-057). |
 | `EXTENSION_REQUIRE_BEARER` | `false` | `true` (production) : toute requête sans jeton porteur est refusée (401 `bearer_required`), le cookie de session n'ouvre plus l'API. Exige `ENABLE_EXTENSION_OIDC=true` (sinon échec du démarrage). |
 | `EXTENSION_ALLOWED_ORIGINS` | vide | Origines `chrome-extension://<identifiant de 32 lettres a-p>` ou `moz-extension://<UUID fixé par la stratégie, en minuscules>` autorisées sur `/api/v1/`, séparées par des virgules (phase 3, D-054 ; Firefox, D-074 ; §8.1). Vide : toute analyse refusée (403). Entrée mal formée, ou origine `moz-extension://` sans `ENABLE_EXTENSION_OIDC=true` : échec du démarrage. |
+| `EXTENSION_ALLOWED_AZP` | vide | Clients autorisés à obtenir le jeton de l'extension (`azp`, ou `appid` d'un jeton Entra ID v1.0), séparés par des virgules (EXT-80, D-077). Contrôlé dès qu'une requête porte un jeton et qu'`ENABLE_EXTENSION_OIDC=true`. Vide avec un jeton exigé (`EXTENSION_REQUIRE_BEARER=true` ou origine Firefox listée) : démarrage refusé ; vide sinon : toute requête avec un jeton est refusée (403, avertissement au démarrage). Entrée mal formée : démarrage refusé |
 | `MAX_TEXT_QUEUE` | `8` | Requêtes de texte autorisées à **attendre** leur tour. Au-delà : 429 immédiat. Borne la mémoire retenue par les requêtes en attente (au plus 8 corps de 244 Kio). |
 
 Plafond de corps, **dérivé** et non réglable séparément (D-006) :
@@ -342,7 +344,7 @@ MAX_TEXT_BODY_BYTES = 12 × MAX_TEXT_CHARS + 4096 = 244096 octets (238 Kio) par 
 
   `user` est le `sub` du fournisseur d'identité (`X-Auth-Request-User`, D-057 point 9) : audit pseudonymisé, voir
   [`audit-identite.md`](./audit-identite.md).
-  `outcome` : `ok`, ou une catégorie fermée (`forbidden`, `bearer_required`, `origin_refused`, `too_large`, `invalid`, `busy`, `analyzer_unavailable`, `timeout`, `error`).
+  `outcome` : `ok`, ou une catégorie fermée (`forbidden`, `bearer_required`, `origin_refused`, `client_refused`, `too_large`, `invalid`, `busy`, `analyzer_unavailable`, `timeout`, `error`).
 - **Jamais** de texte, de valeur détectée, de marqueur ni de `mapping` : uniquement des métadonnées (utilisateur, types et nombres, longueur, durée,
   identifiant). Un test le démontrera sur le journal d'audit **et** sur les journaux des conteneurs (`app`, `presidio-analyzer`, Traefik).
 - Journaux applicatifs : une ligne par requête (`request_id`, route, code, durée, nombre d'entités).

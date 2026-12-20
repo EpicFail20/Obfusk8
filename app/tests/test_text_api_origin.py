@@ -41,6 +41,7 @@ from fastapi import FastAPI, Request
 
 import main
 import text_api
+from tests import fake_secrets
 from tests import test_text_api as base
 
 # Helpers and fixtures of the text API tests (untyped module): typed views.
@@ -65,7 +66,7 @@ OTHER_EXTENSION = "chrome-extension://ponmlkjihgfedcbaponmlkjihgfedcba"
 # Fictitious pinned UUIDs (lowercase, as Firefox writes them).
 FIREFOX_ORIGIN = "moz-extension://0b6e3f9a-1c2d-4e5f-8a9b-0c1d2e3f4a5b"
 OTHER_FIREFOX = "moz-extension://5a4f3e2d-1c0b-4a9f-8e7d-6c5b4a3f2e1d"
-BEARER = {"authorization": "Bearer jeton-fictif"}
+BEARER = {"authorization": f"Bearer {fake_secrets.JWT_EXTENSION}"}
 VERSION = "/api/v1/version"
 
 
@@ -92,7 +93,12 @@ def test_liste_lue_depuis_l_environnement() -> None:
 
 
 def test_liste_accepte_une_origine_firefox_fixee() -> None:
-    env = {"EXTENSION_ALLOWED_ORIGINS": f"{EXT_ORIGIN},{FIREFOX_ORIGIN}", "ENABLE_EXTENSION_OIDC": "true"}
+    env = {
+        "EXTENSION_ALLOWED_ORIGINS": f"{EXT_ORIGIN},{FIREFOX_ORIGIN}",
+        "ENABLE_EXTENSION_OIDC": "true",
+        # D-077: a Firefox origin always needs a token, hence an allowed client.
+        "EXTENSION_ALLOWED_AZP": "obfusk8-extension",
+    }
     assert text_api.TextApiSettings.from_env(env).allowed_origins == frozenset({EXT_ORIGIN, FIREFOX_ORIGIN})
 
 

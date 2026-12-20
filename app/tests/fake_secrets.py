@@ -29,6 +29,9 @@ used. Every value is fictitious: provider documentation examples or strings
 spelled FAKE / Fictif.
 """
 
+import base64
+import json
+
 
 def _join(*parts: str) -> str:
     return "".join(parts)
@@ -88,6 +91,21 @@ JWT_EXPIRED = _join(
     "FAKEsignature" * 2,
     "FAKE",
 )
+
+
+def fictitious_jwt(**claims: object) -> str:
+    """A fictitious JWT with these claims, built at run time (EXT-39 rule): header
+    and payload base64url-encoded, signature fake. oauth2-proxy verifies the real
+    ones; the application only reads the client claims (D-077)."""
+
+    def encode(value: object) -> str:
+        return base64.urlsafe_b64encode(json.dumps(value, separators=(",", ":")).encode()).decode().rstrip("=")
+
+    return _join(encode({"alg": "RS256", "typ": "JWT"}), ".", encode(claims), ".", "c2lnbmF0dXJlLWZpY3RpdmU")
+
+
+# The lab extension's token (D-077): the client allowed by EXTENSION_ALLOWED_AZP in the tests.
+JWT_EXTENSION = fictitious_jwt(sub="fictif", azp="obfusk8-extension")
 
 
 def credentials_uri(scheme: str, user: str, password: str, host: str) -> str:

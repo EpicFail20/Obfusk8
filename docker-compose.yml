@@ -505,6 +505,12 @@ services:
       # which any extension holding a host permission could ride. false
       # (default, lab): the session-mode extension keeps working.
       - EXTENSION_REQUIRE_BEARER=${EXTENSION_REQUIRE_BEARER:-false}
+      # EXT-80, D-077: clients allowed to obtain the extension's token (the
+      # token's azp, or appid in an Entra ID v1.0 token), comma-separated. A
+      # token of another client is refused (403), even with the right audience.
+      # Empty with a required token (EXTENSION_REQUIRE_BEARER, or a Firefox
+      # origin): startup fails. Malformed entry = startup fails.
+      - EXTENSION_ALLOWED_AZP=${EXTENSION_ALLOWED_AZP:-}
       # Document API of the extension (/api/v1/documents, app/documents_api.py,
       # D-068). false (default) = the routes do not exist. true requires
       # ENABLE_EXTENSION_API and ENABLE_EXTENSION_OIDC (startup fails

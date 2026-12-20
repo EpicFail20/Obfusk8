@@ -33,6 +33,7 @@ The extension obtains **its own** access token from the identity provider, then 
 | `EXTENSION_OIDC_ISSUER` | empty | Exact issuer (`iss` claim). HTTPS mandatory outside the lab (D-045 point 21). `true` without an issuer: oauth2-proxy does not start (observed). |
 | `EXTENSION_OIDC_AUDIENCE` | empty | **Exact** audience of the tokens issued for obfusk8 (`OAUTH2_PROXY_EXTRA_JWT_ISSUERS=<issuer>=<audience>`). |
 | `EXTENSION_REQUIRE_BEARER` | `false` | `true` (production): `/api/v1/` refuses any request without a bearer token (401 `bearer_required`). Requires `ENABLE_EXTENSION_OIDC=true`, otherwise the application does not start. |
+| `EXTENSION_ALLOWED_AZP` | empty | Clients allowed to obtain the token (`azp`; `appid` of an Entra ID v1.0 token), comma-separated (EXT-80, D-077): a token of another client is refused by the application (403 `client_refused`), even with the right audience. Empty with a required token: startup refused. Lab: `obfusk8-extension,obfusk8-extension-test`. |
 
 Always in place, whatever the switch: `OAUTH2_PROXY_BEARER_TOKEN_LOGIN_FALLBACK=false` (an invalid token gets 403 instead of falling back
 to the cookie) and the Traefik middleware `strip-authorization`, which drops `Authorization` **before** `oidc-auth` on the web routers
@@ -140,7 +141,10 @@ single registration, the cookie (oauth2-proxy's ID token) and the extension's to
   as GUIDs.
 - **Server**: `oidc_issuer_url` and `EXTENSION_OIDC_ISSUER` = `https://login.microsoftonline.com/<tenant>/v2.0`; `EXTENSION_OIDC_AUDIENCE`
   = the registration's client id (the same as oauth2-proxy's: the extension's token then goes through oauth2-proxy's main verifier, the
-  case of EXT-66, accepted); `EXTENSION_REQUIRE_BEARER=true`.
+  case of EXT-66, accepted); `EXTENSION_REQUIRE_BEARER=true`; `EXTENSION_ALLOWED_AZP` = the registration's client id (D-077; the
+  application reads `azp` in a v2.0 token, `appid` in a v1.0 token: the version is set by the API registration's
+  `requestedAccessTokenVersion`, `2` recommended). With the single registration, oauth2-proxy and the extension share this id: EXT-66
+  is not covered by this check there.
 - **Extension** (production configuration): `oidc.clientId` = the registration's client id, `oidc.audience` = the same value,
   `oidc.scopes` = `["api://<client id>/access_as_user"]` (without this scope, Entra ID issues a token for Microsoft Graph, refused by
   the server).

@@ -5532,6 +5532,7 @@ def _documents_api_deps() -> documents_api.DocumentsApiDeps:
         strings=STRINGS,
         themes=THEMES,
         allowed_origins=TEXT_API_SETTINGS.allowed_origins,
+        allowed_azp=TEXT_API_SETTINGS.allowed_azp,
         results_dir=WORKDIR / EXTENSION_RESULTS_DIRNAME,
         file_ttl_seconds=FILE_TTL_SECONDS,
         review_ttl_seconds=JOB_REVIEW_TTL_SECONDS,

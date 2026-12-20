@@ -33,6 +33,7 @@ Variables de `.env`, déclarées dans `docker-compose.yml` et `env.*.example` :
 | `EXTENSION_OIDC_ISSUER` | vide | Émetteur exact (réclamation `iss`). HTTPS obligatoire hors laboratoire (D-045 point 21). `true` sans émetteur : oauth2-proxy ne démarre pas (observé). |
 | `EXTENSION_OIDC_AUDIENCE` | vide | Audience **exacte** des jetons émis pour obfusk8 (`OAUTH2_PROXY_EXTRA_JWT_ISSUERS=<émetteur>=<audience>`). |
 | `EXTENSION_REQUIRE_BEARER` | `false` | `true` (production) : `/api/v1/` refuse toute requête sans jeton porteur (401 `bearer_required`). Exige `ENABLE_EXTENSION_OIDC=true`, sinon l'application ne démarre pas. |
+| `EXTENSION_ALLOWED_AZP` | vide | Clients autorisés à obtenir le jeton (`azp` ; `appid` d'un jeton Entra ID v1.0), séparés par des virgules (EXT-80, D-077) : un jeton d'un autre client est refusé par l'application (403 `client_refused`), même avec la bonne audience. Vide avec un jeton exigé : démarrage refusé. Laboratoire : `obfusk8-extension,obfusk8-extension-test`. |
 
 Toujours en place, quel que soit le drapeau : `OAUTH2_PROXY_BEARER_TOKEN_LOGIN_FALLBACK=false` (un jeton invalide reçoit 403 au lieu d'un
 repli sur le cookie) et le middleware Traefik `strip-authorization`, qui retire `Authorization` **avant** `oidc-auth` sur les routeurs web
@@ -147,7 +148,10 @@ Configuration attendue de cette inscription :
   d'où `allowed_groups` en GUID.
 - **Serveur** : `oidc_issuer_url` et `EXTENSION_OIDC_ISSUER` = `https://login.microsoftonline.com/<tenant>/v2.0` ;
   `EXTENSION_OIDC_AUDIENCE` = identifiant client de l'inscription (le même que celui d'oauth2-proxy : le jeton de l'extension passe alors
-  par le vérificateur principal d'oauth2-proxy, cas d'EXT-66, accepté) ; `EXTENSION_REQUIRE_BEARER=true`.
+  par le vérificateur principal d'oauth2-proxy, cas d'EXT-66, accepté) ; `EXTENSION_REQUIRE_BEARER=true` ;
+  `EXTENSION_ALLOWED_AZP` = identifiant client de l'inscription (D-077 ; l'application lit `azp` dans un jeton v2.0, `appid` dans un
+  jeton v1.0 : la version est fixée par `requestedAccessTokenVersion` de l'inscription de l'API, `2` recommandé). Avec l'inscription
+  unique, oauth2-proxy et l'extension partagent cet identifiant : EXT-66 n'y est pas couvert par cette vérification.
 - **Extension** (configuration de production) : `oidc.clientId` = identifiant client de l'inscription, `oidc.audience` = même valeur,
   `oidc.scopes` = `["api://<identifiant client>/access_as_user"]` (sans cette portée, Entra ID délivre un jeton pour Microsoft Graph,
   refusé par le serveur).

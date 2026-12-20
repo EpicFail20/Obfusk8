@@ -62,7 +62,15 @@ from starlette.background import BackgroundTask
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException
 
-from text_api import REQUEST_ID_HEADER, TextApiConfigError, _env_bool, bearer_present, has_identity, origin_allowed
+from text_api import (
+    REQUEST_ID_HEADER,
+    TextApiConfigError,
+    _env_bool,
+    bearer_present,
+    has_identity,
+    origin_allowed,
+    token_client,
+)
 
 log = logging.getLogger("anonymiseur.documents_api")
 
@@ -150,6 +158,8 @@ class DocumentsApiDeps:
     strings: Mapping[str, str]
     themes: Mapping[str, Any]
     allowed_origins: frozenset[str]
+    # EXT-80, D-077: clients allowed to obtain the extension's token (EXTENSION_ALLOWED_AZP).
+    allowed_azp: frozenset[str]
     results_dir: Path
     file_ttl_seconds: int
     review_ttl_seconds: int
@@ -274,13 +284,16 @@ class _DocumentsApi:
         return DocumentsApiError(404, "not_found", self.deps.strings["job_not_found_expired"])
 
     def _guard(self, request: Request, *, changes_state: bool) -> str:
-        """Identity (403), access token (401), Origin (403), in the text API's
-        order (D-035, D-057, D-054); returns the caller's identity."""
+        """Identity (403), access token (401), its client (403, D-077), Origin
+        (403), in the text API's order (D-035, D-057, D-054); returns the
+        caller's identity."""
         strings = self.deps.strings
         if not has_identity(request):
             raise DocumentsApiError(403, "forbidden", strings["text_api_identity_missing"])
         if not bearer_present(request):
             raise DocumentsApiError(401, "bearer_required", strings["text_api_bearer_required"])
+        if token_client(request.headers["authorization"].removeprefix("Bearer ")) not in self.deps.allowed_azp:
+            raise DocumentsApiError(403, "client_refused", strings["text_api_client_refused"])
         if not origin_allowed(request, self.deps.allowed_origins, required=changes_state):
             raise DocumentsApiError(403, "origin_refused", strings["text_api_origin_refused"])
         return self.deps.document_user(request)

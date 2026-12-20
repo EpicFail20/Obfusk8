@@ -33,6 +33,7 @@ a log, the audit log, an alert or a metric.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import logging
@@ -138,6 +139,19 @@ _EXTENSION_ORIGIN = re.compile(f"{_CHROME_ORIGIN}|{_FIREFOX_ORIGIN.pattern}")
 # and, with bearer_token_login_fallback=false, refused any invalid one.
 _BEARER = re.compile(r"Bearer [^\s]+")
 
+# EXT-80, D-077: the CLIENT that obtained the token. oauth2-proxy checks that
+# obfusk8-api is in `aud`, not that it is alone, nor which client asked for the
+# token: any client the provider lets add this audience would pass. The
+# application reads the client from the payload oauth2-proxy has just verified
+# (signature included) and checks it against EXTENSION_ALLOWED_AZP. Keycloak
+# and Entra ID v2.0 tokens carry `azp`; Entra ID v1.0 tokens carry `appid`
+# instead (Access token claims reference: "only present in v1.0 tokens" /
+# "only present in v2.0 tokens", read on 2026-12-20). A client id: Keycloak
+# clientId or Entra ID application (GUID).
+_CLIENT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}")
+# A token whose payload is larger is not read (headers are capped by Traefik anyway).
+_MAX_TOKEN_PAYLOAD_CHARS = 16_384
+
 
 class TextApiConfigError(RuntimeError):
     """Invalid configuration — raised at startup, never per request."""
@@ -183,6 +197,18 @@ def _env_origins(env: Mapping[str, str], name: str) -> frozenset[str]:
     return frozenset(origins)
 
 
+def _env_clients(env: Mapping[str, str], name: str) -> frozenset[str]:
+    """Comma-separated client ids (EXTENSION_ALLOWED_AZP); empty or unset: none.
+    A malformed entry fails startup, like an origin."""
+    raw = env.get(name, "")
+    if raw.strip() == "":
+        return frozenset()
+    clients = [part.strip() for part in raw.split(",")]
+    if not all(_CLIENT_ID.fullmatch(client) for client in clients):
+        raise TextApiConfigError(f"{name} must list client ids (letters, digits, . _ : / -), comma-separated")
+    return frozenset(clients)
+
+
 @dataclass(frozen=True)
 class TextApiSettings:
     """Environment configuration. Defaults and their measurements:
@@ -205,6 +231,10 @@ class TextApiSettings:
     # (production). Both off by default: behaviour unchanged.
     oidc_enabled: bool = False
     require_bearer: bool = False
+    # EXT-80, D-077: clients allowed to obtain the extension's token (`azp`, or
+    # `appid` in an Entra ID v1.0 token). Checked whenever a request carries a
+    # bearer token and ENABLE_EXTENSION_OIDC is on.
+    allowed_azp: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         # Without token verification, oauth2-proxy ignores Authorization and
@@ -214,6 +244,11 @@ class TextApiSettings:
         # Same reason for a Firefox origin, always accepted with a token only (D-074 point 1).
         if not self.oidc_enabled and any(_FIREFOX_ORIGIN.fullmatch(origin) for origin in self.allowed_origins):
             raise TextApiConfigError("a moz-extension:// origin requires ENABLE_EXTENSION_OIDC=true")
+        # A token is required (production, or a Firefox origin): with no allowed client, every request
+        # would be refused; refuse to start instead, so that the omission shows (D-077).
+        token_required = self.require_bearer or any(_FIREFOX_ORIGIN.fullmatch(o) for o in self.allowed_origins)
+        if token_required and not self.allowed_azp:
+            raise TextApiConfigError("a required bearer token needs EXTENSION_ALLOWED_AZP (the extension's client id)")
 
     @property
     def max_body_bytes(self) -> int:
@@ -233,6 +268,7 @@ class TextApiSettings:
             allowed_origins=_env_origins(source, "EXTENSION_ALLOWED_ORIGINS"),
             oidc_enabled=_env_bool(source, "ENABLE_EXTENSION_OIDC", False),
             require_bearer=_env_bool(source, "EXTENSION_REQUIRE_BEARER", False),
+            allowed_azp=_env_clients(source, "EXTENSION_ALLOWED_AZP"),
         )
 
 
@@ -469,6 +505,43 @@ def bearer_present(request: Request) -> bool:
     return len(values) == 1 and _BEARER.fullmatch(values[0]) is not None
 
 
+def token_client(token: str) -> str | None:
+    """The client that obtained this token (EXT-80, D-077): `azp`, or `appid`
+    (Entra ID v1.0); None when the payload cannot be read, when neither is a
+    non-empty string, or when both are present and differ. The signature is
+    NOT verified here: oauth2-proxy did, for this very header."""
+    parts = token.split(".")
+    if len(parts) != 3 or len(parts[1]) > _MAX_TOKEN_PAYLOAD_CHARS:  # noqa: PLR2004 - header.payload.signature
+        return None
+    try:
+        claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+    except ValueError:  # binascii.Error included
+        return None
+    if not isinstance(claims, dict):
+        return None
+    values = [claims[name] for name in ("azp", "appid") if name in claims]
+    # Strings only (a list or a number is no client), and one client: both claims equal if both present.
+    if not values or not all(isinstance(value, str) and value != "" for value in values) or len(set(values)) != 1:
+        return None
+    client: str = values[0]
+    return client
+
+
+def client_allowed(request: Request, settings: TextApiSettings) -> bool:
+    """EXT-80, D-077: a request carrying a bearer token, with token verification
+    on, must come from an allowed client. Without a token (session cookie) there
+    is no client to check: the other rules apply (EXTENSION_REQUIRE_BEARER,
+    Firefox origin). Called after bearer_present has been checked when needed."""
+    if not settings.oidc_enabled:
+        return True
+    values = request.headers.getlist("authorization")
+    if not values:
+        return True
+    if not bearer_present(request):
+        return False
+    return token_client(values[0].removeprefix("Bearer ")) in settings.allowed_azp
+
+
 class ApiError(Exception):
     """A client-facing error: closed `outcome` category, i18n key."""
 
@@ -570,6 +643,8 @@ class _TextApi:
         )
         if not settings.allowed_origins:
             log.warning("EXTENSION_ALLOWED_ORIGINS vide : toute analyse ou pseudonymisation sera refusée (403, D-054)")
+        if settings.oidc_enabled and not settings.allowed_azp:
+            log.warning("EXTENSION_ALLOWED_AZP vide : toute requête avec un jeton porteur sera refusée (403, D-077)")
 
     # --- helpers -----------------------------------------------------------
 
@@ -753,6 +828,8 @@ class _TextApi:
                 raise ApiError(403, "forbidden", "text_api_identity_missing")
             if bearer_required(request, self.settings.require_bearer) and not bearer_present(request):
                 raise ApiError(401, "bearer_required", "text_api_bearer_required")
+            if not client_allowed(request, self.settings):
+                raise ApiError(403, "client_refused", "text_api_client_refused")
             if not origin_allowed(request, self.settings.allowed_origins, required=True):
                 raise ApiError(403, "origin_refused", "text_api_origin_refused")
             payload, theme = await self._parse(request, outcome)
@@ -831,6 +908,8 @@ class _TextApi:
             return self._error_response(ApiError(403, "forbidden", "text_api_identity_missing"), request_id)
         if bearer_required(request, self.settings.require_bearer) and not bearer_present(request):
             return self._error_response(ApiError(401, "bearer_required", "text_api_bearer_required"), request_id)
+        if not client_allowed(request, self.settings):
+            return self._error_response(ApiError(403, "client_refused", "text_api_client_refused"), request_id)
         if not origin_allowed(request, self.settings.allowed_origins, required=False):
             return self._error_response(ApiError(403, "origin_refused", "text_api_origin_refused"), request_id)
         if self.recognizers_fingerprint is None:

@@ -57,7 +57,7 @@ extension_dir = base.extension_dir
 
 VERSION = "/api/v1/version"
 # A fictitious JWT built at run time (fake_secrets, EXT-39 rule).
-TOKEN_CANARY = fake_secrets.JWT_HS256
+TOKEN_CANARY = fake_secrets.JWT_EXTENSION
 BEARER = {"authorization": f"Bearer {TOKEN_CANARY}"}
 STRICT = {"oidc_enabled": True, "require_bearer": True}
 
@@ -71,7 +71,12 @@ def test_desactive_par_defaut() -> None:
 
 
 def test_lu_depuis_l_environnement() -> None:
-    env = {"ENABLE_EXTENSION_OIDC": "true", "EXTENSION_REQUIRE_BEARER": "true"}
+    # D-077: a required token needs the allowed client(s), or the startup fails.
+    env = {
+        "ENABLE_EXTENSION_OIDC": "true",
+        "EXTENSION_REQUIRE_BEARER": "true",
+        "EXTENSION_ALLOWED_AZP": "obfusk8-extension",
+    }
     settings = text_api.TextApiSettings.from_env(env)
     assert settings.oidc_enabled is True and settings.require_bearer is True
 

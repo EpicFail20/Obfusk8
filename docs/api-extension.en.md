@@ -167,7 +167,7 @@ same audit log as the web interface), exposed as JSON. Flag `ENABLE_DOCUMENTS_AP
 and `ENABLE_EXTENSION_OIDC`). Code: `app/documents_api.py`.
 
 **Checks, in this order, on every route**: identity (403 `forbidden`), **access token always required** (401 `bearer_required`, lab
-included, whatever `EXTENSION_REQUIRE_BEARER` says: a request authenticated by the cookie is refused), `Origin` (§8.1: required and
+included, whatever `EXTENSION_REQUIRE_BEARER` says: a request authenticated by the cookie is refused), token client (403 `client_refused`, `EXTENSION_ALLOWED_AZP`, D-077), `Origin` (§8.1: required and
 allowed on `POST` and `DELETE`; checked when present on `GET`, 403 `origin_refused`), then the body is read. A malformed, unknown,
 expired `job_id` **or one belonging to another user** gets the same 404 (`Job not found or expired`), and nothing changes. Every
 response: `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'`, an
@@ -256,6 +256,7 @@ Same format as the application's existing errors (`detail` field), plus the corr
 | 401 | **Bearer token required** ("option 2" phase, D-057, only when `EXTENSION_REQUIRE_BEARER=true`, or always for a `moz-extension://` origin, D-074): request without `Authorization: Bearer <token>` (hence authenticated by the session cookie), or with several `Authorization` headers. Checked after the identity, before the origin and before the body is read, on all three routes; **JSON with `request_id`** (unlike oauth2-proxy's 401); audit line `bearer_required`. Expected behaviour: sign in from the extension (option 2), then resend once |
 | 403 | **Identity missing** (phase 2 bis, D-035; since D-057, `X-Auth-Request-User` alone, the e-mail is no longer required): `X-Auth-Request-User` header missing, empty, or made only of control, format or white-space characters. Refused before the body is read, on all three routes (`/version` included); JSON with `request_id`; audit line `forbidden` (analyze and pseudonymize). Does not happen for a normally signed-in user: oauth2-proxy always sets these headers. Expected behaviour: do not retry; offer to sign in again, then to contact the administrator with the `request_id` |
 | 403 | **Origin refused** (phase 3, D-054, §8.1): `POST` without an `Origin` header, or with an origin absent from `EXTENSION_ALLOWED_ORIGINS`; `GET /version` with a present but not allowed origin; several `Origin` headers. Checked after the identity, before the body is read; JSON with `request_id`; audit line `origin_refused` (analyze and pseudonymize). Expected behaviour: do not retry; contact the administrator with the `request_id` (extension identifier to allow) |
+| 403 | **Token client refused** (EXT-80, D-077): the request carries a bearer token (verified by oauth2-proxy: signature, issuer, audience, expiry) obtained by a client absent from `EXTENSION_ALLOWED_AZP`: the `azp` claim (Keycloak, Entra ID v2.0), or `appid` (Entra ID v1.0), missing, unreadable, or both present and different. Checked after the token, before the origin and before the body is read; also on `GET /version` and the documents API; JSON with `request_id`; audit line `client_refused`. Expected behaviour: do not retry; contact the administrator (extension client to allow) |
 | 404 | `ENABLE_EXTENSION_API=false` (standard FastAPI response `{"detail":"Not Found"}`, identical to today) |
 | 413 | Body beyond the cap (at the edge by Traefik, otherwise by the application), or `text` beyond `MAX_TEXT_CHARS` |
 | 415 | `Content-Type` other than `application/json` (also protects against cross-site form posts, §6) |
@@ -308,6 +309,7 @@ All declared in `docker-compose.yml` and in `env.fr.example` / `env.en.example`.
 | `ENABLE_EXTENSION_OIDC`, `EXTENSION_OIDC_ISSUER`, `EXTENSION_OIDC_AUDIENCE` | `false`, empty, empty | The extension's own OIDC token, verified by oauth2-proxy (issuer, signature, exact audience, expiry): [`extension-oidc.en.md`](./extension-oidc.en.md) (D-057). |
 | `EXTENSION_REQUIRE_BEARER` | `false` | `true` (production): any request without a bearer token is refused (401 `bearer_required`), the session cookie no longer opens the API. Requires `ENABLE_EXTENSION_OIDC=true` (otherwise startup fails). |
 | `EXTENSION_ALLOWED_ORIGINS` | empty | `chrome-extension://<32-letter a-p identifier>` or `moz-extension://<UUID pinned by the policy, lowercase>` origins allowed on `/api/v1/`, comma-separated (phase 3, D-054; Firefox, D-074; §8.1). Empty: every analysis refused (403). Malformed entry, or a `moz-extension://` origin without `ENABLE_EXTENSION_OIDC=true`: startup fails. |
+| `EXTENSION_ALLOWED_AZP` | empty | Clients allowed to obtain the extension's token (`azp`, or `appid` of an Entra ID v1.0 token), comma-separated (EXT-80, D-077). Checked whenever a request carries a token and `ENABLE_EXTENSION_OIDC=true`. Empty with a required token (`EXTENSION_REQUIRE_BEARER=true` or a listed Firefox origin): startup refused; empty otherwise: every request with a token is refused (403, startup warning). Malformed entry: startup refused |
 | `MAX_TEXT_QUEUE` | `8` | Text requests allowed to **wait** for their turn. Beyond: immediate 429. Bounds the memory held by waiting requests (at most 8 bodies of 244 KiB). |
 
 Body cap, **derived** and not separately configurable (D-006):
@@ -339,7 +341,7 @@ MAX_TEXT_BODY_BYTES = 12 × MAX_TEXT_CHARS + 4096 = 244096 bytes (238 KiB) by de
 
   `user` is the identity provider's `sub` (`X-Auth-Request-User`, D-057 point 9): pseudonymised audit, see
   [`audit-identity.md`](./audit-identity.md).
-  `outcome`: `ok`, or a closed category (`forbidden`, `bearer_required`, `origin_refused`, `too_large`, `invalid`, `busy`, `analyzer_unavailable`, `timeout`, `error`).
+  `outcome`: `ok`, or a closed category (`forbidden`, `bearer_required`, `origin_refused`, `client_refused`, `too_large`, `invalid`, `busy`, `analyzer_unavailable`, `timeout`, `error`).
 - **Never** any text, detected value, placeholder or `mapping`: metadata only (user, types and counts, length, duration, identifier). A test will
   demonstrate it on the audit log **and** on the container logs (`app`, `presidio-analyzer`, Traefik).
 - Application logs: one line per request (`request_id`, route, status, duration, number of entities).

@@ -54,7 +54,7 @@ ALICE = "id-fictif-alice"
 BOB = "id-fictif-bob"
 EXT_ORIGIN = "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
 OTHER_ORIGIN = "chrome-extension://ponmlkjihgfedcbaponmlkjihgfedcba"
-TOKEN = f"Bearer {fake_secrets.JWT_HS256}"
+TOKEN = f"Bearer {fake_secrets.JWT_EXTENSION}"
 BASE = "/api/v1/documents"
 # Synthetic values: a name the fake analyzer finds, a value it misses (a
 # false negative the reviewer masks by hand), a file name that must never
@@ -89,7 +89,10 @@ def _flow(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 
 def _app(**overrides: Any) -> FastAPI:
-    deps = dataclasses.replace(main._documents_api_deps(), **{"allowed_origins": frozenset({EXT_ORIGIN}), **overrides})
+    deps = dataclasses.replace(
+        main._documents_api_deps(),
+        **{"allowed_origins": frozenset({EXT_ORIGIN}), "allowed_azp": frozenset({"obfusk8-extension"}), **overrides},
+    )
     app = FastAPI()
     app.include_router(documents_api.create_router(deps))
     return app
@@ -275,6 +278,19 @@ def test_jeton_exige_partout_cookie_refuse(app: FastAPI) -> None:
         status, headers, raw = _call(app, method, path, headers=_headers(token=False))
         assert status == 401, path
         assert json.loads(raw)["request_id"] == headers["x-request-id"]
+
+
+@pytest.mark.parametrize(
+    "claims", [{"azp": "obfusk8-test-audiences-multiples"}, {}], ids=["autre-client", "sans-client"]
+)
+def test_jeton_d_un_autre_client_refuse_partout(app: FastAPI, claims: dict[str, object]) -> None:
+    """EXT-80, D-077: a token obtained by a client outside EXTENSION_ALLOWED_AZP is refused (403) on every
+    route, before anything is read."""
+    headers = {**_headers(), "authorization": f"Bearer {fake_secrets.fictitious_jwt(sub='fictif', **claims)}"}
+    job = "0" * 32
+    for method, path in (("GET", f"{BASE}/{job}"), ("POST", f"{BASE}/{job}/finalize"), ("DELETE", f"{BASE}/{job}")):
+        status, _, raw = _call(app, method, path, headers=headers)
+        assert (status, json.loads(raw)["detail"]) == (403, STRINGS["text_api_client_refused"]), path
 
 
 def test_plusieurs_en_tetes_authorization_refuses(app: FastAPI) -> None:
@@ -641,7 +657,7 @@ def test_rien_du_document_dans_les_journaux_ni_l_audit(app: FastAPI, caplog: pyt
         ("cancellation", "extension"),
     ]
     text = caplog.text + json.dumps(events)
-    for secret in (NAME, MISSED, FILENAME, "Camille", fake_secrets.JWT_HS256):
+    for secret in (NAME, MISSED, FILENAME, "Camille", fake_secrets.JWT_EXTENSION):
         assert secret not in text
 
 

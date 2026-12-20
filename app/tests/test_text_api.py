@@ -187,6 +187,8 @@ def _deps(audit_dir, extension_dir, detect, alerts=None, **overrides):
 def _app(deps, **settings):
     app = FastAPI()
     settings.setdefault("allowed_origins", frozenset({EXT_ORIGIN}))
+    # D-077: the client of the tests' bearer token (fake_secrets.JWT_EXTENSION).
+    settings.setdefault("allowed_azp", frozenset({"obfusk8-extension"}))
     app.include_router(text_api.create_router(text_api.TextApiSettings(enabled=True, **settings), deps))
     return app
 

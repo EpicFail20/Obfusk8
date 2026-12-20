@@ -490,9 +490,20 @@ FIXTURE_CASES: tuple[tuple[str, str, int, bool], ...] = (
         HTTP_FORBIDDEN,
         True,
     ),
-    # Accepted on purpose or as observed, so that a change shows: EXT-66 (risk accepted) and EXT-80 (open).
-    ("audience-proxy", "audience du client d'oauth2-proxy : ACCEPTÉ (EXT-66, 🟡)", HTTP_OK, True),
-    ("audiences-multiples", "audiences obfusk8-api et autre-application : ACCEPTÉ (EXT-80, ⏳)", HTTP_OK, True),
+    # Audience right, client wrong: refused by the application since D-077 (EXT-80; EXT-66 covered in part:
+    # a token of oauth2-proxy's audience obtained by another client than those of EXTENSION_ALLOWED_AZP).
+    (
+        "audience-proxy",
+        "audience du client d'oauth2-proxy, autre client : refusé par l'application (D-077)",
+        HTTP_FORBIDDEN,
+        True,
+    ),
+    (
+        "audiences-multiples",
+        "audiences obfusk8-api et autre-application : refusé par l'application (D-077)",
+        HTTP_FORBIDDEN,
+        True,
+    ),
 )
 
 
