@@ -255,7 +255,7 @@ Même format que les erreurs existantes de l'application (champ `detail`), plus 
 | 400 | Corps non UTF-8, JSON invalide (y compris surrogate isolée dans une séquence `\u`) |
 | 401 | Secret de passerelle absent ou faux (requête qui contourne Traefik) — réponse existante de l'application, sans `request_id` |
 | 401 | **Non authentifié** (pas de session, session expirée) : réponse d'oauth2-proxy relayée telle quelle par Traefik, `Content-Type: text/plain`, corps `Unauthorized`, **sans redirection ni JSON ni `request_id`** (D-020). Le client se fie au **code HTTP seul** ; conduite attendue au §8 |
-| 401 | **Jeton porteur exigé** (phase « option 2 », D-057, seulement si `EXTENSION_REQUIRE_BEARER=true`) : requête sans `Authorization: Bearer <jeton>` (donc authentifiée par le cookie de session), ou avec plusieurs en-têtes `Authorization`. Contrôlé après l'identité, avant l'origine et toute lecture du corps, sur les trois routes ; **JSON avec `request_id`** (ce qui le distingue du 401 d'oauth2-proxy) ; ligne d'audit `bearer_required`. Conduite attendue : se connecter depuis l'extension (option 2), puis renvoyer une fois |
+| 401 | **Jeton porteur exigé** (phase « option 2 », D-057, seulement si `EXTENSION_REQUIRE_BEARER=true`, ou toujours pour une origine `moz-extension://`, D-074) : requête sans `Authorization: Bearer <jeton>` (donc authentifiée par le cookie de session), ou avec plusieurs en-têtes `Authorization`. Contrôlé après l'identité, avant l'origine et toute lecture du corps, sur les trois routes ; **JSON avec `request_id`** (ce qui le distingue du 401 d'oauth2-proxy) ; ligne d'audit `bearer_required`. Conduite attendue : se connecter depuis l'extension (option 2), puis renvoyer une fois |
 | 403 | **Identité absente** (phase 2 bis, D-035 ; depuis D-057, `X-Auth-Request-User` seul, le courriel n'est plus exigé) : en-tête `X-Auth-Request-User` absent, vide, ou fait uniquement de caractères de contrôle, de format ou d'espaces. Refus avant toute lecture du corps, sur les trois routes (`/version` comprise) ; JSON avec `request_id` ; ligne d'audit `forbidden` (analyse et pseudonymisation). Ne se produit pas pour un utilisateur connecté normalement : oauth2-proxy renseigne toujours ces en-têtes. Conduite attendue : ne pas réessayer ; proposer de se reconnecter, puis de contacter l'administrateur avec le `request_id` |
 | 403 | **Origine refusée** (phase 3, D-054, §8.1) : `POST` sans en-tête `Origin`, ou avec une origine absente de `EXTENSION_ALLOWED_ORIGINS` ; `GET /version` avec une origine présente non autorisée ; plusieurs en-têtes `Origin`. Contrôlé après l'identité, avant toute lecture du corps ; JSON avec `request_id` ; ligne d'audit `origin_refused` (analyse et pseudonymisation). Conduite attendue : ne pas réessayer ; contacter l'administrateur avec le `request_id` (identifiant de l'extension à autoriser) |
 | 404 | `ENABLE_EXTENSION_API=false` (réponse FastAPI standard `{"detail":"Not Found"}`, identique à aujourd'hui) |
@@ -309,7 +309,7 @@ Toutes déclarées dans `docker-compose.yml` et dans `env.fr.example` / `env.en.
 | `MAX_TEXT_CONCURRENCY` | `1` | Nombre d'analyses de texte **en cours** à la fois. L'analyseur traite les requêtes une par une ; plus d'une analyse de texte en vol n'accélère rien et allonge l'attente des lots de documents. Avec 1, un lot de document attend au plus une analyse de texte (moins de 1 s au plafond). |
 | `ENABLE_EXTENSION_OIDC`, `EXTENSION_OIDC_ISSUER`, `EXTENSION_OIDC_AUDIENCE` | `false`, vide, vide | Jeton OIDC propre à l'extension, vérifié par oauth2-proxy (émetteur, signature, audience exacte, expiration) : [`extension-oidc.md`](./extension-oidc.md) (D-057). |
 | `EXTENSION_REQUIRE_BEARER` | `false` | `true` (production) : toute requête sans jeton porteur est refusée (401 `bearer_required`), le cookie de session n'ouvre plus l'API. Exige `ENABLE_EXTENSION_OIDC=true` (sinon échec du démarrage). |
-| `EXTENSION_ALLOWED_ORIGINS` | vide | Origines `chrome-extension://<identifiant de 32 lettres a-p>` autorisées sur `/api/v1/`, séparées par des virgules (phase 3, D-054, §8.1). Vide : toute analyse refusée (403). Entrée mal formée : échec du démarrage. |
+| `EXTENSION_ALLOWED_ORIGINS` | vide | Origines `chrome-extension://<identifiant de 32 lettres a-p>` ou `moz-extension://<UUID fixé par la stratégie, en minuscules>` autorisées sur `/api/v1/`, séparées par des virgules (phase 3, D-054 ; Firefox, D-074 ; §8.1). Vide : toute analyse refusée (403). Entrée mal formée, ou origine `moz-extension://` sans `ENABLE_EXTENSION_OIDC=true` : échec du démarrage. |
 | `MAX_TEXT_QUEUE` | `8` | Requêtes de texte autorisées à **attendre** leur tour. Au-delà : 429 immédiat. Borne la mémoire retenue par les requêtes en attente (au plus 8 corps de 244 Kio). |
 
 Plafond de corps, **dérivé** et non réglable séparément (D-006) :
@@ -449,7 +449,17 @@ l'utilisateur. Le serveur n'accepte donc que les origines listées dans `EXTENSI
 - Ce n'est **pas** une authentification (un client hors navigateur forge `Origin`) : la règle protège la session d'un utilisateur contre
   les autres extensions de **son** navigateur. Réexaminée pour les jetons (D-057) : **conservée** telle quelle, défense en profondeur sans coût
   ([`extension-oidc.md`](./extension-oidc.md) §5).
-- Firefox : l'origine `moz-extension://` est propre à chaque installation (supposé) ; non prise en charge par cette liste ; avec l'option 2, à accepter pour les seules requêtes avec jeton (phase Firefox).
+- **Firefox** (phase « Firefox », D-074) : Firefox envoie `Origin: moz-extension://<UUID>`, un UUID tiré au hasard à chaque installation,
+  **sauf** si la stratégie d'entreprise le fixe (préférence `extensions.webextensions.uuids`, avec
+  `extensions.webextensions.keepUuidOnUninstall`). Observé sur Firefox ESR 153 et 162 (2026-12-20) : avec la permission d'hôte, `POST` avec
+  `Origin: moz-extension://<UUID fixé>`, `GET` sans `Origin`, comme Chrome. Règle :
+  - l'UUID **fixé** se liste exactement comme un identifiant Chrome (`moz-extension://` suivi de l'UUID en minuscules, sans accolades ni
+    barre finale) ; un autre UUID (autre installation, UUID modifié dans `about:config`) est refusé (403) ;
+  - une requête dont l'`Origin` est `moz-extension://…` doit porter un jeton (`Authorization: Bearer`), **quelle que soit** la valeur
+    d'`EXTENSION_REQUIRE_BEARER` : sinon 401 `bearer_required` (les constructions Firefox sont en OIDC seulement) ;
+  - le serveur refuse de démarrer si une origine `moz-extension://` est listée sans `ENABLE_EXTENSION_OIDC=true` (sans vérification des
+    jetons par oauth2-proxy, un en-tête `Bearer` forgé accompagné du cookie passerait) ;
+  - règle Chrome inchangée.
 
 ## 9. Décisions ouvertes
 

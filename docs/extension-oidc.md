@@ -73,8 +73,14 @@ forcément été authentifiée par ce jeton, puisqu'oauth2-proxy refuse tout en-
 Elle reste appliquée telle quelle aux requêtes avec jeton : POST avec l'`Origin` d'une extension autorisée, `GET /version` sans `Origin`
 accepté. Chrome envoie toujours cette origine depuis l'extension : aucun coût, et une défense en profondeur. Avec
 `EXTENSION_REQUIRE_BEARER=true`, la vraie protection contre les autres extensions devient l'absence de cookie accepté sur l'API.
-**Firefox** (plus tard) : l'origine `moz-extension://` change à chaque installation ; il faudra accepter cette origine pour les seules
-requêtes avec jeton.
+**Firefox** (D-074) : l'origine `moz-extension://<UUID>` est fixée par la stratégie d'entreprise (préférences
+`extensions.webextensions.uuids` et `extensions.webextensions.keepUuidOnUninstall`) et listée exactement ; une telle origine n'est
+acceptée qu'avec un jeton, quelle que soit la valeur d'`EXTENSION_REQUIRE_BEARER` (contrat §8.1). Chez le fournisseur, le même client
+reçoit l'URI de redirection Firefox `https://<SHA-1 en hexadécimal de l'identifiant Gecko>.extensions.allizom.org/` (fixe pour un
+identifiant donné, calculée par Firefox, `identity.getRedirectURL()`) et l'origine web `moz-extension://<UUID fixé>` (échange du code par
+CORS, sans permission d'hôte sur le fournisseur). Laboratoire : `keycloak/lab/obfusk8-extension-client.json` (identifiant
+`obfusk8-lab@obfusk8.lab.local`). Vérifié sur la pile (2026-12-20) : un autre UUID ne peut ni échanger un code (Keycloak refuse
+l'origine) ni utiliser un jeton valide (403 `origin_refused`).
 
 ## 6. Fournisseur d'identité
 

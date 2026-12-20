@@ -489,7 +489,9 @@ services:
       # exist (404), the document flow is strictly unchanged.
       - ENABLE_EXTENSION_API=${ENABLE_EXTENSION_API:-false}
       # EXTENSION_ALLOWED_ORIGINS (phase 3, D-054): comma-separated
-      # chrome-extension://<id> origins allowed on /api/v1/. Empty (default)
+      # chrome-extension://<id> origins allowed on /api/v1/, and Firefox's
+      # moz-extension://<UUID pinned by the enterprise policy>, accepted with
+      # a token only and only with ENABLE_EXTENSION_OIDC=true (D-074). Empty (default)
       # = every analysis/pseudonymization refused (403). With the session
       # cookie, any other extension holding a host permission on the server
       # could otherwise call the API as the user. Malformed entry = startup fails.

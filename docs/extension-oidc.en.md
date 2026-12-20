@@ -70,8 +70,13 @@ was necessarily authenticated by that token, since oauth2-proxy refuses any inva
 
 It still applies as is to token requests: POST with the `Origin` of an allowed extension, `GET /version` without `Origin` accepted.
 Chrome always sends that origin from the extension: no cost, defence in depth. With `EXTENSION_REQUIRE_BEARER=true`, the real protection
-against other extensions becomes that no cookie is accepted on the API. **Firefox** (later): the `moz-extension://` origin changes with
-each installation; it will have to be accepted for token requests only.
+against other extensions becomes that no cookie is accepted on the API. **Firefox** (D-074): the `moz-extension://<UUID>` origin is
+pinned by the enterprise policy (preferences `extensions.webextensions.uuids` and `extensions.webextensions.keepUuidOnUninstall`) and listed
+exactly; such an origin is accepted with a token only, whatever `EXTENSION_REQUIRE_BEARER` says (contract §8.1). At the provider, the same
+client gets the Firefox redirect URI `https://<hexadecimal SHA-1 of the Gecko id>.extensions.allizom.org/` (fixed for a given id,
+computed by Firefox, `identity.getRedirectURL()`) and the web origin `moz-extension://<pinned UUID>` (code redeemed through CORS, no host
+permission on the provider). Lab: `keycloak/lab/obfusk8-extension-client.json` (id `obfusk8-lab@obfusk8.lab.local`). Checked on the
+stack (2026-12-20): another UUID can neither redeem a code (Keycloak refuses the origin) nor use a valid token (403 `origin_refused`).
 
 ## 6. Identity provider
 

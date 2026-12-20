@@ -614,6 +614,13 @@ Compilée depuis le dépôt (décisions, constats, comptes rendus) ; ordre propo
 31. **Détection des visages et des éléments visuels** (ajouté le 2026-12-19, D-073) : obfusk8 ne détecte ni visages, ni signatures, ni
     tampons dans les images ; une image sans texte lisible n'est générée qu'après confirmation de l'agent. À discuter pour le pilote
     (backlog de détection, point 12).
+32. **Postes partagés sous Firefox** (ajouté le 2026-12-20, D-074) : Firefox ne signale jamais le verrouillage du poste à l'extension ;
+    l'effacement n'y a lieu qu'au délai d'inactivité (60 min par défaut). Sur les postes partagés sous Firefox : délai raccourci par
+    stratégie (`idleMinutes`, policies.json `3rdparty`) **et** verrouillage automatique du poste.
+33. **Distribution de l'extension pour Firefox en production** (ajouté le 2026-12-20, D-074) : prototype en Firefox ESR, paquet non
+    signé installé par stratégie (rien n'est envoyé à Mozilla) ; la version stable de Firefox n'accepte qu'un paquet signé par
+    Mozilla (signature « non listée » : le paquet est transmis à Mozilla). Choix selon le parc de l'établissement ; dans tous les cas,
+    l'UUID est fixé par la stratégie et listé dans `EXTENSION_ALLOWED_ORIGINS` et chez le fournisseur d'identité.
 
 ## D-046 — Keycloak réservé au laboratoire — décision humaine du 2026-10-07
 
@@ -1355,3 +1362,36 @@ Branche `fix/retours-2026-12-19` (serveur et extension).
   clé existante (« Image illisible ou corrompue. ») ; clé d'origine rétablie, test refusant toute clé en double.
 - **Alternatives écartées** : confirmation côté client seulement (contournable : le serveur la contrôle) ; refus (D-072, remplacé) ;
   retrait du travail à la première tentative sans case (perte du travail pour un oubli).
+
+## D-074 — Phase « Firefox » : origine de l'extension Firefox — décisions humaines du 2026-12-20 (étude validée)
+
+Consignée aussi dans l'extension (D-029). Branches locales `feat/firefox-serveur` (depuis `feat/text-api`) et `feat/firefox`
+(extension) ; rien n'est poussé.
+
+- **Contexte** (étude, observé le 2026-12-20 sur Firefox ESR 153.9.0esr et 162.0.1 officiels, code de Firefox lu) : l'origine d'une
+  extension Firefox est `moz-extension://<UUID>`, UUID tiré au hasard à l'installation et rangé dans la préférence
+  `extensions.webextensions.uuids` ; Firefox réutilise l'UUID déjà présent dans cette préférence, que la stratégie d'entreprise peut
+  fixer (préfixe `extensions.` admis par la stratégie `Preferences`). Avec la permission d'hôte : `POST` avec
+  `Origin: moz-extension://<UUID fixé>`, `GET` sans `Origin`, comme Chrome.
+- **Décision** :
+  1. **UUID fixé par la stratégie** (avec `extensions.webextensions.keepUuidOnUninstall`) et **listé exactement** dans
+     `EXTENSION_ALLOWED_ORIGINS` (`moz-extension://` suivi de l'UUID en minuscules) ; **jeton toujours exigé** pour une origine
+     `moz-extension://` (401 `bearer_required`, quelle que soit la valeur d'`EXTENSION_REQUIRE_BEARER`) ; démarrage refusé si une
+     telle origine est listée sans `ENABLE_EXTENSION_OIDC=true`. Règle Chrome inchangée. Échec fermé vérifié sur la pile quand l'UUID
+     est modifié (`about:config`) : Keycloak refuse l'échange du code depuis cette origine, et un jeton valide est refusé (403
+     `origin_refused`, corps non lu, audit).
+  2. Constructions Firefox de l'extension en **OIDC seulement**, laboratoire compris.
+  3. Verrouillage non signalé par Firefox : délai d'inactivité de 60 min gardé, avis à l'agent ; D-058 point 1 précisé (effacement
+     immédiat au verrouillage là où le navigateur le signale, sinon au délai d'inactivité) ; D-045 point 32.
+  4. Identifiant Gecko du laboratoire `obfusk8-lab@obfusk8.lab.local` ; en production, celui de la configuration de l'établissement.
+  5. Prototype en Firefox ESR, paquet non signé installé par stratégie ; rien n'est envoyé à Mozilla ; production : D-045 point 33.
+  6. Outil de test de l'extension : client WebDriver BiDi sans dépendance.
+  7. **Même client Keycloak** `obfusk8-extension` complété (URI de retour `https://<SHA-1 de l'identifiant Gecko>.extensions.allizom.org/`,
+     origine web `moz-extension://<UUID fixé>`, retour de déconnexion).
+  8. **Accord** pour corriger le commentaire d'`EXTENSION_ALLOWED_ORIGINS` dans `docker-compose.yml` (commentaire seulement).
+- **Alternatives écartées** : toute origine `moz-extension://` acceptée avec un jeton (contrôle réduit à la forme, et Keycloak aurait dû
+  accepter toutes les origines web) ; permission d'hôte sur le fournisseur pour Firefox (avertissement à l'installation, inutile avec
+  l'UUID fixé).
+- **Conséquences** : déploiement Firefox par stratégie obligatoire pour que l'extension fonctionne (sans UUID fixé : connexion et
+  analyses refusées) ; tests `test_text_api_origin.py`, `test_documents_api.py` ; contrat §4 et §8.1 FR/EN, `extension-oidc.md` §5,
+  `env.*.example`.
