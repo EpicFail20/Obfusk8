@@ -29,7 +29,10 @@ Modes (one per run; exit code 1 on any failed check):
                   enforced, exact redirect, no refresh token, CORS for the
                   extension, silent renewal with prompt=none), accepted and
                   refused tokens, Authorization dropped on the web routes,
-                  same identity (sub) for the cookie and the token.
+                  same identity (sub) for the cookie and the token, and the
+                  AUDIENCE REFERENCE (D-076): one lab test client per case
+                  (keycloak/lab/test-*-client.json), alg none, real expiry of a
+                  120-second token (about 2 min of waiting).
   expired         waits until the token has expired (5 min), then: refused.
   require-bearer  stack with EXTENSION_REQUIRE_BEARER=true: the session
                   cookie is refused on /api/v1/ (401 bearer_required), the
@@ -78,6 +81,9 @@ from obfusk8_client import (
 ISSUER = os.environ.get("E2E_OIDC_ISSUER", "https://keycloak.lab.local/realms/lab")
 CLIENT_ID = "obfusk8-extension"
 OTHER_CLIENT_ID = "obfusk8-test-autre-application"
+# Lab-only client of the extension's end-to-end tests: 120-second tokens (D-075), used here for the
+# real expiry of the audience reference.
+SHORT_CLIENT_ID = "obfusk8-extension-test"
 EXTENSION_ID = EXTENSION_ORIGIN.removeprefix("chrome-extension://")
 REDIRECT_URI = f"https://{EXTENSION_ID}.chromiumapp.org/"
 OTHER_REDIRECT_URI = REDIRECT_URI + "autre-application"
@@ -248,6 +254,12 @@ def forged_other_issuer(token: str) -> str:
     return f"{header}.{payload}.{signature}"
 
 
+def unsigned(token: str) -> str:
+    """Same claims, `alg: none` and no signature."""
+    header = b64url(json.dumps({"alg": "none", "typ": "JWT"}).encode())
+    return f"{header}.{b64url(json.dumps(claims(token)).encode())}."
+
+
 def tampered(token: str) -> tuple[str, str]:
     header, payload, signature = token.split(".")
     body = claims(token)
@@ -381,7 +393,6 @@ def server_checks(config: dict[str, Any], user: str, password: str, body: dict[s
     impostor = forged_other_issuer(access)
     USED_TOKENS.extend([bad_signature, bad_payload, impostor])
     refused = {
-        "jeton d'une autre application du même émetteur": other["access_token"],
         "ID token de l'extension (audience obfusk8-extension)": body["id_token"],
         "signature altérée": bad_signature,
         "charge utile altérée (autre sub)": bad_payload,
@@ -463,9 +474,63 @@ def one_identity(user: str, password: str, access: str) -> None:
     )
 
 
+# The audience reference (D-076, human decision of 2026-12-20; replaces the unversioned "19 cases"):
+# every token oauth2-proxy and the application must refuse, plus the ones they accept on purpose, each on
+# GET version and POST analyze. Tokens signed by the lab Keycloak come from one test client per case
+# (keycloak/lab/test-<case>-client.json, lab only). Expected: (status, answered by the application).
+FIXTURE_CASES: tuple[tuple[str, str, int, bool], ...] = (
+    ("sans-audience", "audience absente", HTTP_FORBIDDEN, False),
+    ("audience-account", "audience « account » (large)", HTTP_FORBIDDEN, False),
+    ("autre-application", "autre client du même émetteur (audience autre-application)", HTTP_FORBIDDEN, False),
+    ("sans-groupe", "audience obfusk8-api sans groupe autorisé", HTTP_UNAUTHORIZED, False),
+    ("courriel-non-verifie", "audience obfusk8-api, courriel non vérifié", HTTP_FORBIDDEN, False),
+    (
+        "sans-identite",
+        "audience obfusk8-api sans sub ni courriel : refusé par l'application (D-035)",
+        HTTP_FORBIDDEN,
+        True,
+    ),
+    # Accepted on purpose or as observed, so that a change shows: EXT-66 (risk accepted) and EXT-80 (open).
+    ("audience-proxy", "audience du client d'oauth2-proxy : ACCEPTÉ (EXT-66, 🟡)", HTTP_OK, True),
+    ("audiences-multiples", "audiences obfusk8-api et autre-application : ACCEPTÉ (EXT-80, ⏳)", HTTP_OK, True),
+)
+
+
+def expect(label: str, token: str, status: int, by_app: bool) -> None:
+    for method, path in (("GET", "/api/v1/version"), ("POST", "/api/v1/text/analyze")):
+        response = api(method, path, token, json={"text": TEXT} if method == "POST" else None)
+        json_answer = response.headers.get("content-type", "").startswith("application/json")
+        check(
+            f"Référence d'audience : {label}, {method} {path.rsplit('/', 1)[-1]}",
+            response.status_code == status and json_answer == by_app,
+            response.status_code,
+        )
+
+
+def audience_reference(config: dict[str, Any], user: str, password: str, body: dict[str, Any]) -> None:
+    access = body["access_token"]
+    for case, label, status, by_app in FIXTURE_CASES:
+        client = OTHER_CLIENT_ID if case == "autre-application" else f"obfusk8-test-{case}"
+        _, fixture = sign_in(config, user, password, client, REDIRECT_URI + case)
+        USED_TOKENS.append(fixture["access_token"])
+        expect(label, fixture["access_token"], status, by_app)
+    none = unsigned(access)
+    USED_TOKENS.append(none)
+    expect("alg none, sans signature", none, HTTP_FORBIDDEN, False)
+    # Real expiry, with the 120-second test client (D-075): accepted, then refused.
+    _, short = sign_in(config, user, password, SHORT_CLIENT_ID, REDIRECT_URI)
+    token = short["access_token"]
+    expect("jeton du client de test, avant échéance", token, HTTP_OK, True)
+    wait = claims(token)["exp"] - time.time() + 5
+    print(f"     attente de l'échéance du jeton de 120 s : {wait:.0f} s")
+    time.sleep(max(wait, 0))
+    expect("jeton expiré", token, HTTP_FORBIDDEN, False)
+
+
 def mode_tokens(config: dict[str, Any], user: str, password: str) -> None:
     body = keycloak_client(config, user, password)
     server_checks(config, user, password, body)
+    audience_reference(config, user, password, body)
     web_routes(body["access_token"])
     one_identity(user, password, body["access_token"])
 

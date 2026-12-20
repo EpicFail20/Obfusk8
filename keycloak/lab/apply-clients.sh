@@ -50,4 +50,8 @@ apply() {
 echo "Royaume $realm du Keycloak de laboratoire ($container) :"
 apply "$dir/obfusk8-extension-client.json"
 apply "$dir/obfusk8-extension-test-client.json"
-apply "$dir/test-other-application-client.json"
+# Test fixtures: tokens that the server must refuse (or, EXT-66, accepts), one client per audience
+# case of benchmarks/e2e/e2e_extension_oidc.py tokens (D-076).
+for fixture in "$dir"/test-*-client.json; do
+    apply "$fixture"
+done

@@ -1,0 +1,40 @@
+{
+  "clientId": "obfusk8-test-sans-identite",
+  "name": "TEST FIXTURE (LAB ONLY): audience obfusk8-api, neither sub nor email (no basic and no email scope)",
+  "description": "Audience case of the server's bench (benchmarks/e2e/e2e_extension_oidc.py tokens, D-076): audience obfusk8-api, neither sub nor email (no basic and no email scope). Lab only.",
+  "protocol": "openid-connect",
+  "enabled": true,
+  "publicClient": true,
+  "standardFlowEnabled": true,
+  "implicitFlowEnabled": false,
+  "directAccessGrantsEnabled": false,
+  "serviceAccountsEnabled": false,
+  "consentRequired": false,
+  "fullScopeAllowed": false,
+  "redirectUris": [
+    "https://glaimpfdmfkidcgalcblojmkomplcgpa.chromiumapp.org/sans-identite"
+  ],
+  "webOrigins": [],
+  "attributes": {
+    "pkce.code.challenge.method": "S256",
+    "use.refresh.tokens": "false",
+    "access.token.lifespan": "300"
+  },
+  "defaultClientScopes": [
+    "groups"
+  ],
+  "optionalClientScopes": [],
+  "protocolMappers": [
+    {
+      "name": "audience-obfusk8-api",
+      "protocol": "openid-connect",
+      "protocolMapper": "oidc-audience-mapper",
+      "config": {
+        "included.custom.audience": "obfusk8-api",
+        "access.token.claim": "true",
+        "id.token.claim": "false",
+        "introspection.token.claim": "true"
+      }
+    }
+  ]
+}

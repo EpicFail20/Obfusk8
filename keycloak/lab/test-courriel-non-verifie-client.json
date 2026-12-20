@@ -1,0 +1,67 @@
+{
+  "clientId": "obfusk8-test-courriel-non-verifie",
+  "name": "TEST FIXTURE (LAB ONLY): audience obfusk8-api, email_verified forced to false",
+  "description": "Audience case of the server's bench (benchmarks/e2e/e2e_extension_oidc.py tokens, D-076): audience obfusk8-api, email_verified forced to false. Lab only.",
+  "protocol": "openid-connect",
+  "enabled": true,
+  "publicClient": true,
+  "standardFlowEnabled": true,
+  "implicitFlowEnabled": false,
+  "directAccessGrantsEnabled": false,
+  "serviceAccountsEnabled": false,
+  "consentRequired": false,
+  "fullScopeAllowed": false,
+  "redirectUris": [
+    "https://glaimpfdmfkidcgalcblojmkomplcgpa.chromiumapp.org/courriel-non-verifie"
+  ],
+  "webOrigins": [],
+  "attributes": {
+    "pkce.code.challenge.method": "S256",
+    "use.refresh.tokens": "false",
+    "access.token.lifespan": "300"
+  },
+  "defaultClientScopes": [
+    "basic",
+    "groups"
+  ],
+  "optionalClientScopes": [],
+  "protocolMappers": [
+    {
+      "name": "audience-obfusk8-api",
+      "protocol": "openid-connect",
+      "protocolMapper": "oidc-audience-mapper",
+      "config": {
+        "included.custom.audience": "obfusk8-api",
+        "access.token.claim": "true",
+        "id.token.claim": "false",
+        "introspection.token.claim": "true"
+      }
+    },
+    {
+      "name": "email",
+      "protocol": "openid-connect",
+      "protocolMapper": "oidc-usermodel-property-mapper",
+      "config": {
+        "user.attribute": "email",
+        "claim.name": "email",
+        "jsonType.label": "String",
+        "access.token.claim": "true",
+        "id.token.claim": "true",
+        "userinfo.token.claim": "true"
+      }
+    },
+    {
+      "name": "email-not-verified",
+      "protocol": "openid-connect",
+      "protocolMapper": "oidc-hardcoded-claim-mapper",
+      "config": {
+        "claim.name": "email_verified",
+        "claim.value": "false",
+        "jsonType.label": "boolean",
+        "access.token.claim": "true",
+        "id.token.claim": "true",
+        "userinfo.token.claim": "true"
+      }
+    }
+  ]
+}

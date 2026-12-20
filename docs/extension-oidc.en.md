@@ -115,6 +115,9 @@ The script (re)creates exactly, in the `lab` realm, the clients described by the
   `azp` is `obfusk8-extension-test`). Test: `app/tests/test_keycloak_lab_clients.py`;
 - `obfusk8-test-autre-application`: **test fixture**, audience `autre-application`, to prove that another application's token is
   refused. Accepted by nothing.
+- **Fixtures of the audience reference** (D-076, lab only): `obfusk8-test-sans-audience`, `-audience-account`,
+  `-audiences-multiples`, `-audience-proxy`, `-sans-groupe`, `-courriel-non-verifie`, `-sans-identite`: one signed token per case,
+  replayed by the `tokens` mode of `benchmarks/e2e/e2e_extension_oidc.py` (expected results: D-076; two are accepted, EXT-66 and EXT-80).
 
 oauth2-proxy's client (`anonymiseur-app`) is never modified. The admin password is read inside the container, never printed.
 Lab `.env`: `ENABLE_EXTENSION_OIDC=true`, `EXTENSION_OIDC_ISSUER=https://keycloak.lab.local/realms/lab` (HTTPS through Traefik since D-062),
