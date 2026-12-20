@@ -64,7 +64,8 @@ d'une requête légitime) et `tests/conftest.py` (origine de test). Bancs : `BEN
 barre latérale (Firefox ESR 153 et plus, OIDC seulement, D-074 ; client Keycloak du laboratoire complété de l'URI de retour
 exacte `https://0ec2d7d6850e20579e27250dc9f70b6655a13b56.extensions.allizom.org/`, SHA-1 de l'identifiant Gecko
 `obfusk8-lab@obfusk8.lab.local`, et de l'origine de l'UUID fixé ; **aucun joker dans une URI de redirection**, test
-`app/tests/test_keycloak_lab_clients.py`). Prototype authentifié par
+`app/tests/test_keycloak_lab_clients.py` ; client de test `obfusk8-extension-test`, laboratoire seulement, copie exacte avec des jetons
+de 120 s pour les tests de bout en bout de l'extension, D-075). Prototype authentifié par
 le cookie de session (option 3) ; **option 2 (jeton OIDC) obligatoire avant la production** (D-045 §C point 18, `docs/extension-oidc.md`).
 L'extension pseudonymise elle-même à partir de `/analyze` : toute modification des règles de `text_api.pseudonymize` (D-004) impose de
 rejouer sa conformité (`benchmarks/conformity/`, puis `tools/run.sh conformity` dans l'extension).
@@ -237,6 +238,12 @@ rendu, sans arrêt ni proposition de régénération. Exigence maintenue : aucun
   pile du laboratoire (`e2e-lab`, `e2e-lab-firefox`, bancs sur la pile) se lancent l'une après l'autre (limites de débit).
 - VM de 4 cœurs et environ 6 Go disponibles : **deux suites en parallèle au maximum**, jamais pendant une suite qui frappe la pile.
 - Pendant le développement, ne rejouer que les tests concernés ; les suites complètes une seule fois, à la fin du lot.
+- **Groupe lent** (décision humaine du 2026-12-20, extension D-030) : expiration réelle du jeton, inactivité d'une minute, coût du
+  parcours des racines fantômes (`tests/slow.ts` de l'extension). Pendant un lot, seuls les tests rapides tournent ; le groupe lent
+  tourne une fois, à la clôture du lot, avant la fusion : `SLOW=1 tools/run.sh browser|browser-firefox|e2e-lab|e2e-lab-firefox`.
+- **Une attente sur condition doit attendre vraiment** (décision humaine du 2026-12-20, extension EXT-E-28) : la faire échouer une
+  fois (condition fausse exprès, délai court) avant de s'y fier ; une condition asynchrone (promesse) doit être attendue (`await`),
+  sinon elle compte vraie aussitôt.
 - Ne reconstruire une image que si son contenu a changé.
 - Regrouper les lectures et commandes indépendantes dans un même tour ; mener en parallèle les vérifications indépendantes à la source
   (documentation de plusieurs composants).
