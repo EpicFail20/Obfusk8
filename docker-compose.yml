@@ -477,7 +477,7 @@ services:
       # EXT-75 (D-069 point 2): estimated cost ceiling of a PDF, in characters
       # (text of its text pages + PDF_OCR_PAGE_COST_CHARS per page read by the
       # OCR), refused at the entrance. Measured values: see app/main.py.
-      - MAX_PDF_ANALYSIS_CHARS=${MAX_PDF_ANALYSIS_CHARS:-45000}
+      - MAX_PDF_ANALYSIS_CHARS=${MAX_PDF_ANALYSIS_CHARS:-60000}
       # Time limit of a document's detection (passe finale lot 2, EXT-75): the
       # cooperative checks stop it at MAX_DETECTION_SECONDS with a precise
       # message; the child process doing it is KILLED at MAX_DETECTION_SECONDS

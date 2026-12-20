@@ -1491,3 +1491,33 @@ Consignée aussi dans l'extension (D-029). Branches locales `feat/firefox-serveu
 - **EXT-43** (compte sans courriel → 500) : un défaut, corrigé au lot 1 (refus propre et documenté, aucun 500, test dédié ; aucun autre
   chemin d'authentification ne renvoie 500).
 - **EXT-63** : vérifié par l'humain dans la console Keycloak.
+
+## D-079 — Passe finale, lot 2 : documents interruptibles et en arrière-plan — choix proposés (2026-12-20, à valider)
+
+Mise en œuvre de D-045 point 29 et de D-068 point 3 (EXT-75). Choix réversibles, appliqués et **proposés** à l'humain :
+1. **Processus fils par document** (`app/document_worker.py`), méthode `forkserver` (serveur de fork préchargé avec l'application, un
+   seul fil : sûr pour PyMuPDF, qui déconseille les fils) ; jamais `fork` depuis l'application (fils multiples). Le fils est **tué**
+   (SIGKILL) à `MAX_DETECTION_SECONDS` + `DETECTION_KILL_MARGIN_SECONDS` (90 + 10 s, réglables) ou à l'annulation. Les vérifications
+   coopératives gardent leur message précis ; la marge leur laisse le temps de jouer.
+2. **Un seul fil documents** conservé (D-019) : un document à la fois ; l'attente d'un document est désormais bornée par l'échéance.
+   Un second fil (deux fils en parallèle) reste une option du pilote (mémoire : 163 Mio au repos avec le serveur de fork, limite 1 Gio).
+3. **Analyse en arrière-plan** : admission immédiate (taille, identité, quota) ; registre `ANALYSES` en mémoire ; l'analyse est confiée
+   directement au fil documents (indépendante de la boucle d'événements) ; échec répondu **une fois** puis oublié ; échecs jamais
+   demandés purgés après `JOB_REVIEW_TTL_SECONDS`.
+4. **Interface web** : `POST /api/detect` répond une page d'attente (202) qui se recharge toutes les 2 s (`<meta http-equiv="refresh">`,
+   sans script) sur `GET /api/analysis/{job_id}` ; annulation par le bouton existant (`/api/cancel/{job_id}`, valable pendant
+   l'analyse) ; la page de révision peut désormais être rechargée. Routeur Traefik dédié `app-analysis` (120 par minute et par
+   utilisateur, rafale 60).
+5. **API documents** : `POST` 202 `{"job_id", "state": "analysing"}` ; `GET` donne l'état puis la révision ; `DELETE` annule pendant
+   l'analyse. L'extension interroge chaque seconde, garde l'identifiant du travail en `storage.session` pendant l'analyse (un
+   effacement depuis n'importe quelle vue le supprime sur le serveur, D-015), propose « Annuler l'analyse », et reprend l'attente après
+   un rechargement.
+6. **Seccomp** : `sendmsg`, `epoll_wait`, `open`, `sysinfo` ajoutés (`seccomp/README.md`, méthode d'audit ; aucun appel sensible).
+7. **Seuils** (D-070 point 2) remesurés à travers la chaîne, analyse en arrière-plan, échéance réelle active (2026-12-20) : PDF texte
+   dense 10, 15 et 20 pages (28 305, 42 660, 57 015 caractères) en 22,2, 48,3 et 73,5 s ; PDF numérisé 10 et 15 pages en 45,6 et
+   68,1 s. **`MAX_PDF_ANALYSIS_CHARS` relevé de 45 000 à 60 000** (environ 21 pages denses, 13 pages numérisées au plus), pire cas vers
+   75 s sous les 90 s ; `PDF_OCR_PAGE_COST_CHARS` inchangé (4 500). Un dépassement imprévu est tué à 100 s au lieu de bloquer la file.
+   `CLAUDE.md` du serveur mentionne encore 45 000 : diff au compte rendu (non appliqué).
+
+**Alternatives écartées** : `spawn` (application réimportée à chaque document) ; `fork` depuis l'application (verrous d'autres fils) ;
+tâche `asyncio` (liée à la boucle de la requête) ; interrogation par script dans la page web (inutile : rechargement HTML).

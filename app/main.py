@@ -142,12 +142,16 @@ MAX_PDF_PAGES = int(os.environ.get("MAX_PDF_PAGES", "200"))
 # docs/phase-documents-report.md §9), worst case = the dense bench PDF (45
 # lines a page, a name and a phone number on each, all propagated):
 # 28 305 characters in 21.5 s, 42 660 in 50.1 s, 57 015 in 76.7 s, 71 370 in
-# 118 s (faster than linear, EXT-75). 45 000 keeps that worst case near 55 s,
-# under MAX_DETECTION_SECONDS (90). A scanned page: 2.4 s for 30 lines
+# 118 s (faster than linear, EXT-75). A scanned page: 2.4 s for 30 lines
 # through the chain, 5.6 s of OCR alone for a dense page of 55 lines; at the
 # ceiling's rate (about 820 characters a second) the dense page weighs 4 500
-# characters, so at most 10 scanned pages per PDF.
-MAX_PDF_ANALYSIS_CHARS = int(os.environ.get("MAX_PDF_ANALYSIS_CHARS", "45000"))
+# characters. Passe finale, lot 2 (D-079, proposed): since the analysis runs
+# in a child process killed at its deadline, nothing can hold the document
+# thread beyond it; remeasured on 2026-12-20 through the chain (background
+# analysis): 57 015 characters in 73.5 s, 15 scanned pages (67 500) in 68.1 s.
+# 60 000 (about 21 dense pages, at most 13 scanned pages) keeps the worst
+# case under MAX_DETECTION_SECONDS (90) on this VM; 45 000 before.
+MAX_PDF_ANALYSIS_CHARS = int(os.environ.get("MAX_PDF_ANALYSIS_CHARS", "60000"))
 PDF_OCR_PAGE_COST_CHARS = int(os.environ.get("PDF_OCR_PAGE_COST_CHARS", "4500"))
 MAX_MANUAL_ZONES = int(os.environ.get("MAX_MANUAL_ZONES", "500"))
 # Maximum length allowed for the `theme` form field (see

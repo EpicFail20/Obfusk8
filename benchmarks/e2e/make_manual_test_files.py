@@ -63,8 +63,8 @@ def main() -> int:
         "1-numerise-2-pages.pdf": scanned_pdf(2),
         "2-photo-enregistree-en-pdf.pdf": photo_pdf(),
         "3-avec-recherche-calque-decale.pdf": searchable_pdf(40.0),
-        # 11 scanned pages: 11 x 4 500 > 45 000 (MAX_PDF_ANALYSIS_CHARS).
-        "4-trop-long-11-pages-numerisees.pdf": scanned_pdf(11),
+        # 14 scanned pages: 14 x 4 500 > 60 000 (MAX_PDF_ANALYSIS_CHARS, D-079).
+        "4-trop-long-14-pages-numerisees.pdf": scanned_pdf(14),
         "5-photo-lettre-couchee.pdf": photos.photo_pdf(
             photos.Shot("exif-ignore", exif_sideways=True, pdf_honours_exif=False, turn=1.5)
         ),

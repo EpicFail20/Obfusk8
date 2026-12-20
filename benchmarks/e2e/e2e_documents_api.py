@@ -370,9 +370,9 @@ def flow_scanned(token: str) -> None:
 
 
 def too_long(token: str, session: requests.Session) -> None:
-    """EXT-75: 11 scanned pages (11 x 4 500 > 45 000), refused before any
-    analysis by both accesses with the same message."""
-    document = scanned_pdf(11)
+    """EXT-75: 14 scanned pages (14 x 4 500 > 60 000, D-079), refused before
+    any analysis by both accesses with the same message."""
+    document = scanned_pdf(14)
     started = time.monotonic()
     api = upload(token, document, "long-fictif.pdf")
     elapsed = time.monotonic() - started
