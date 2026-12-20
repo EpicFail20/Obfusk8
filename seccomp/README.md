@@ -331,3 +331,31 @@ documentation.
 - Réseaux `app-internal`/`backend` tous deux `internal: true`, sans route sortante vers Internet — un reverse shell lancé depuis le conteneur ne peut pas téléphoner vers l'extérieur ; seul un pivot vers `presidio-analyzer` (déjà accessible en HTTP depuis `app` de toute façon) resterait possible.
 
 **Angle non couvert, laissé en observation (pas un défaut introduit par ce changement)** : `/data/tmp`/`/data/audit` (bind mounts `ext4`, distincts du `tmpfs` `/tmp`) ne sont **pas** montés `noexec` — confirmé par `mount`. Ce n'est pas un vecteur direct via le flux d'upload actuel (l'appli n'y écrit que des documents ré-encodés par Pillow/PyMuPDF/python-docx, jamais des octets bruts arbitraires nommés par l'attaquant), et ce n'est pas spécifique à l'ajout du sous-processus (ces montages étaient déjà ainsi avant). Mais la capacité de sous-processus rend ce genre de détail plus pertinent qu'avant : si un attaquant obtenait un jour une primitive d'écriture de fichier arbitraire dans `/data/tmp`, il pourrait maintenant l'exécuter. Ajouter `noexec`/`nosuid` à ces deux montages serait une amélioration défensive raisonnable, mais modifier des montages bind existants en production est un changement d'infrastructure distinct, non trivial à faire sans risquer de casser l'écriture des fichiers de sortie — **laissé à la décision de l'utilisateur**, pas fait ici.
+
+## Mise à jour : processus fils d'un document (passe finale, lot 2, EXT-75, 2026-12-20)
+
+**Besoin.** La détection d'un document tourne désormais dans un processus fils tué à l'échéance (`app/document_worker.py`), créé par
+la méthode `forkserver` de `multiprocessing` : un serveur de fork (copie propre de l'application, un seul fil) est lancé une fois, et
+chaque document est un fork de ce serveur. Les fils et le suivi des ressources de `multiprocessing` tournent sous le même profil.
+
+**Méthode** (celle de ce document) : `app` sous `app-audit.json` (surcharge Compose hors dépôt, `security_opt: !override`), démarrage
+puis scénarios rejoués (`benchmarks/e2e/e2e_document_flow.py`, 8 cas ; `benchmarks/e2e/e2e_documents_api.py flow`), puis
+`sudo dmesg | grep 'audit: type=1326'`. Comparaison avec l'image d'avant le lot (`obfusk8-local:avant-final2-app`) sur le même scénario,
+pour séparer les appels nouveaux des appels déjà connus.
+
+**Appels nouveaux, ajoutés aux deux profils** (aucun dans la liste des appels sensibles : `ptrace`, `mount`, `bpf`, `unshare`,
+`setns`, `keyctl`, `perf_event_open`, `process_vm_*`) :
+
+| Appel | Émis par | Raison |
+|---|---|---|
+| `sendmsg` (46) | fil des documents (`document_0`) | passage des descripteurs du fils au serveur de fork (`SCM_RIGHTS` sur un socket Unix) |
+| `epoll_wait` (232) | serveur de fork et ses fils (`python3.14`) | boucle d'attente du serveur de fork (`selectors`) ; `epoll_pwait` était déjà autorisé |
+| `open` (2) | démarrage de l'application, serveur de fork | ancienne forme d'`openat` (déjà autorisé), même effet ; une fois par processus |
+| `sysinfo` (99) | démarrage de l'application, serveur de fork | lecture d'informations système (mémoire) par la bibliothèque C ; une fois par processus |
+
+**Déjà connus, inchangés** : `openat2` (runc), `io_uring_setup` et `io_uring_enter` (uvicorn), refusés volontairement ; l'image d'avant
+le lot montre aussi `unlinkat` et `rmdir`, une fois chacun pendant le balayage des fichiers temporaires (préexistant, non traité ici).
+
+**Vérifié en blocage réel** (`app-enforce.json`) : 8 cas web sans valeur exposée ; arrêt à l'échéance observé (échéance abaissée le
+temps de la mesure à 8 s plus 1 s de marge, PDF texte dense de 10 pages : fils tué à 9,1 s, code de sortie -9, message du PDF trop long,
+aucun fils restant). Mémoire de `app` au repos : 163 Mio (71 Mio avant : le serveur de fork précharge l'application).

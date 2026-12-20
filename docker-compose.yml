@@ -478,6 +478,12 @@ services:
       # (text of its text pages + PDF_OCR_PAGE_COST_CHARS per page read by the
       # OCR), refused at the entrance. Measured values: see app/main.py.
       - MAX_PDF_ANALYSIS_CHARS=${MAX_PDF_ANALYSIS_CHARS:-45000}
+      # Time limit of a document's detection (passe finale lot 2, EXT-75): the
+      # cooperative checks stop it at MAX_DETECTION_SECONDS with a precise
+      # message; the child process doing it is KILLED at MAX_DETECTION_SECONDS
+      # + DETECTION_KILL_MARGIN_SECONDS whatever it is doing (app/document_worker.py).
+      - MAX_DETECTION_SECONDS=${MAX_DETECTION_SECONDS:-90}
+      - DETECTION_KILL_MARGIN_SECONDS=${DETECTION_KILL_MARGIN_SECONDS:-10}
       - PDF_OCR_PAGE_COST_CHARS=${PDF_OCR_PAGE_COST_CHARS:-4500}
       - MAX_DOCX_PARAGRAPHS=${MAX_DOCX_PARAGRAPHS:-5000}
       - MAX_DOCX_UNCOMPRESSED_MB=${MAX_DOCX_UNCOMPRESSED_MB:-200}

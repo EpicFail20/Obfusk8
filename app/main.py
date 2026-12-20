@@ -76,6 +76,7 @@ import name_hints
 import text_api
 import documents_api
 import page_reading
+import document_worker
 import pdf_pages
 from antivirus import AntivirusUnavailableError, get_scanner, is_av_enforced
 from docx import Document as WordDocument
@@ -255,7 +256,10 @@ def _reject(reason: str, status_code: int, detail: str) -> None:
     closed category (see metrics.py): never a value derived from
     user input."""
     metrics.DOCUMENTS_REJECTED.labels(reason=reason).inc()
-    raise HTTPException(status_code=status_code, detail=detail)
+    refusal = HTTPException(status_code=status_code, detail=detail)
+    # Read by document_worker: a refusal inside the child process is counted again by the parent (lot 2).
+    refusal.reject_reason = reason  # type: ignore[attr-defined]
+    raise refusal
 
 
 def _send_alert(alert: Alert) -> None:
@@ -3704,8 +3708,68 @@ def _detect_document_sync(
             _release_pending_place(user_sub)
 
 
-def _detect_reserved(raw, kind, theme, filename_hash, user_sub, size_mb, job_id=None, render=True):
-    """Rest of _detect_document_sync, once a pending place is reserved."""
+# EXT-75, D-045 point 29 (passe finale, lot 2): the detection runs in a child
+# process (document_worker), killed at a hard deadline: the cooperative
+# MAX_DETECTION_SECONDS checks keep their precise message, and this margin
+# leaves them the time to fire first; past it, nothing can hold the
+# document thread any longer (the PDF zone localization and grouping never
+# checked the deadline, EXT-75).
+DETECTION_KILL_MARGIN_SECONDS = int(os.environ.get("DETECTION_KILL_MARGIN_SECONDS", "10"))
+
+
+def _detect_reserved(raw, kind, theme, filename_hash, user_sub, size_mb, job_id=None, render=True, cancel=None):
+    """Rest of _detect_document_sync, once a pending place is reserved: the
+    computation in a child process (_detect_in_child), then, here, the job
+    stored, the metrics and the review page. `cancel` (a threading.Event)
+    kills the child when set (lot 2: cancellation during the analysis)."""
+    job_id = job_id or uuid.uuid4().hex
+    try:
+        job, body, seconds = document_worker.run_isolated(
+            "main",
+            "_detect_in_child",
+            (raw, kind, theme, filename_hash, user_sub, size_mb, job_id, render),
+            MAX_DETECTION_SECONDS + DETECTION_KILL_MARGIN_SECONDS,
+            cancel,
+        )
+    except HTTPException as exc:
+        reason = getattr(exc, "reject_reason", None)
+        if reason is not None:
+            metrics.DOCUMENTS_REJECTED.labels(reason=reason).inc()
+        raise
+    except document_worker.WorkTimedOut:
+        log.warning("Job %s : traitement arrêté à l'échéance (%d s), processus tué", job_id, MAX_DETECTION_SECONDS)
+        _reject(
+            "trop_volumineux",
+            400,
+            STRINGS["pdf_detection_timeout" if kind == "pdf" else "detection_timeout"].format(
+                max_seconds=MAX_DETECTION_SECONDS
+            ),
+        )
+    except (document_worker.WorkCrashed, RuntimeError) as exc:
+        log.error("Job %s : le processus de traitement s'est arrêté sans réponse (%s)", job_id, type(exc).__name__)
+        raise HTTPException(status_code=500, detail=STRINGS["document_worker_failed"]) from exc
+    metrics.DETECTION_DURATION_SECONDS.labels(format=job["kind"]).observe(seconds)
+    with _PENDING_JOBS_LOCK:
+        PENDING_JOBS[job_id] = job
+        metrics.PENDING_JOBS.set(len(PENDING_JOBS))
+    return HTMLResponse(body) if body is not None else None
+
+
+def _detect_in_child(raw, kind, theme, filename_hash, user_sub, size_mb, job_id, render):
+    """In the child process: the handlers as before (they store the job in
+    the child's own PENDING_JOBS, which dies with it), then the job and the
+    review page handed back to the parent. Nothing of the document is
+    logged beyond what the handlers already log."""
+    started = time.monotonic()
+    response = _detect_compute(raw, kind, theme, filename_hash, user_sub, size_mb, job_id, render)
+    with _PENDING_JOBS_LOCK:
+        job = PENDING_JOBS.pop(job_id)
+    body = bytes(response.body).decode("utf-8") if response is not None else None
+    return job, body, time.monotonic() - started
+
+
+def _detect_compute(raw, kind, theme, filename_hash, user_sub, size_mb, job_id, render):
+    """The detection itself (in the child process since lot 2)."""
 
     # The `theme` field is a form field freely controlled by the
     # client (forgeable, unbounded, not constrained to a known theme). It
@@ -3724,8 +3788,6 @@ def _detect_reserved(raw, kind, theme, filename_hash, user_sub, size_mb, job_id=
     selected_theme = THEMES.get(theme) if theme else None
     if theme and selected_theme is None:
         log.warning("Thème inconnu demandé (%r), poursuite sans thème", theme)
-
-    job_id = job_id or uuid.uuid4().hex
 
     if kind == "docx":
         return _handle_detect_docx(raw, theme, selected_theme, job_id, filename_hash, user_sub, size_mb, render)

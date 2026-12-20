@@ -73,6 +73,8 @@ COPY documents_api.py ./
 COPY pdf_pages.py ./
 # Reading of a photographed page: orientation, deskew, refusal of an unreadable page (D-071).
 COPY page_reading.py ./
+# A document's processing in a child process stopped at its hard deadline (EXT-75, passe finale lot 2).
+COPY document_worker.py ./
 # Unicode normalization before detection (phase 2, D-014).
 COPY text_normalization.py ./
 # Name hints of the text API (EXT-46, D-064) and their given names (INSEE,

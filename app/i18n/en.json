@@ -13,6 +13,7 @@
   "unauthorized_request": "Unauthorized request",
   "request_body_too_large": "Request too large (file limited to {max_mb} MB)",
   "detection_timeout": "This document is too large to be analyzed within the allotted time (max {max_seconds}s) — reduce its size or contact the administrator.",
+  "document_worker_failed": "Processing of the document stopped. Try again; if the problem persists, give the time of the attempt to the administrator.",
 
   "docx_zip_bomb_entries": "Suspicious archive structure detected (anti zip-bomb protection, {count} entries, max {max_entries}).",
   "docx_invalid_corrupt": "Invalid or corrupted ZIP/DOCX file",

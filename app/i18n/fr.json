@@ -13,6 +13,7 @@
   "unauthorized_request": "Requête non autorisée",
   "request_body_too_large": "Requête trop volumineuse (fichier limité à {max_mb} Mo)",
   "detection_timeout": "Ce document est trop volumineux pour être analysé dans le temps imparti (max {max_seconds}s) — réduisez sa taille ou contactez l'administrateur.",
+  "document_worker_failed": "Le traitement du document s'est interrompu. Réessayez ; si le problème persiste, communiquez l'heure de l'essai à l'administrateur.",
 
   "docx_zip_bomb_entries": "Structure d'archive suspecte détectée (protection anti zip-bomb, {count} entrées, max {max_entries}).",
   "docx_invalid_corrupt": "Fichier ZIP/DOCX invalide ou corrompu",

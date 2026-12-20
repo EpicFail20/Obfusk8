@@ -19,12 +19,27 @@ APP_DOMAIN, so every test sees the same fictitious origin, which the
 document-flow helpers send (tests/doc_headers.py).
 """
 
+import os
 from collections.abc import Iterator
 
+# Lot 2 (document_worker): the tests start the document's child process by
+# "fork", so that it sees their substitutions of main's functions (the
+# application uses "forkserver"). Set before main is imported.
+os.environ.setdefault("DOCUMENT_WORKER_START", "fork")
+
+import document_worker
 import pytest
 
 import main
 from tests.doc_headers import TEST_ORIGIN
+
+
+@pytest.fixture(autouse=True)
+def _detection_in_the_test_process(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Lot 2: the tests observe what the detection does (values read, OCR calls): it runs in the test's
+    process; tests/test_document_child_process.py turns the real child process back on."""
+    monkeypatch.setattr(document_worker, "INLINE_FOR_TESTS", True)
+    yield
 
 
 @pytest.fixture(autouse=True)
