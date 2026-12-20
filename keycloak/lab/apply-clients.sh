@@ -49,4 +49,5 @@ apply() {
 
 echo "Royaume $realm du Keycloak de laboratoire ($container) :"
 apply "$dir/obfusk8-extension-client.json"
+apply "$dir/obfusk8-extension-test-client.json"
 apply "$dir/test-other-application-client.json"

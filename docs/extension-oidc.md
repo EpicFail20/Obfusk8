@@ -113,6 +113,10 @@ Le script (re)crée exactement, dans le royaume `lab`, les clients décrits par 
   `https://glaimpfdmfkidcgalcblojmkomplcgpa.chromiumapp.org/`, « Web origins » `chrome-extension://glaimpfdmfkidcgalcblojmkomplcgpa`,
   audience `obfusk8-api` (jeton d'accès seulement), portées `basic`, `email`, `groups` (pas `roles`, qui ajouterait `aud: account`),
   jeton d'accès de 5 min, **aucun jeton de rafraîchissement** (D-057 point 5) ;
+- `obfusk8-extension-test` : **copie de `obfusk8-extension` pour les tests de bout en bout de l'extension** (laboratoire seulement,
+  jamais en production) : mêmes URI, origines, audience et PKCE, jeton d'accès de **120 s** (l'extension renouvelle quand il reste
+  moins de 60 s ; un jeton de 60 s naîtrait « renouvelable »). Ses jetons sont acceptés sans aucun changement du serveur (audience
+  `obfusk8-api`, seule vérifiée par oauth2-proxy ; `azp` vaut `obfusk8-extension-test`). Test : `app/tests/test_keycloak_lab_clients.py` ;
 - `obfusk8-test-autre-application` : **témoin de test**, audience `autre-application`, pour prouver qu'un jeton d'une autre application
   est refusé. N'est accepté par rien.
 

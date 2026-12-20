@@ -109,6 +109,10 @@ The script (re)creates exactly, in the `lab` realm, the clients described by the
   `https://glaimpfdmfkidcgalcblojmkomplcgpa.chromiumapp.org/`, "Web origins" `chrome-extension://glaimpfdmfkidcgalcblojmkomplcgpa`,
   audience `obfusk8-api` (access token only), scopes `basic`, `email`, `groups` (not `roles`, which would add `aud: account`),
   5-minute access token, **no refresh token** (D-057 point 5);
+- `obfusk8-extension-test`: **a copy of `obfusk8-extension` for the extension's end-to-end tests** (lab only, never in production):
+  same URIs, origins, audience and PKCE, **120-second** access token (the extension renews below 60 s left; a 60-second token would be
+  born "renewable"). Its tokens are accepted with no change to the server (audience `obfusk8-api`, the only one oauth2-proxy checks;
+  `azp` is `obfusk8-extension-test`). Test: `app/tests/test_keycloak_lab_clients.py`;
 - `obfusk8-test-autre-application`: **test fixture**, audience `autre-application`, to prove that another application's token is
   refused. Accepted by nothing.
 

@@ -82,3 +82,20 @@ def test_firefox_redirect_is_the_sha1_of_the_lab_gecko_id() -> None:
             match = FIREFOX.fullmatch(uri)
             if match is not None:
                 assert match.group(1) == expected, f"{name}: {uri!r} is not the lab Gecko id's redirect URI"
+
+
+def test_test_client_is_the_extension_client_with_short_tokens() -> None:
+    # Chore tests-rapides (human decision of 2026-12-20): the end-to-end tests of the extension use a
+    # lab-only copy of obfusk8-extension whose tokens last 120 s (the extension renews below 60 s left:
+    # a 60 s token would be born "renewable"). Same redirects, origins, audience mapper and PKCE, so
+    # that its tokens are accepted by the server unchanged (audience obfusk8-api; azp is not checked).
+    clients = {client["clientId"]: client for _, client in _clients()}
+    real, test = clients["obfusk8-extension"], clients["obfusk8-extension-test"]
+    differ = {"clientId", "name", "description", "attributes"}
+    assert {k: v for k, v in real.items() if k not in differ} == {k: v for k, v in test.items() if k not in differ}
+    real_attributes = {k: v for k, v in real["attributes"].items() if k != "access.token.lifespan"}
+    test_attributes = {k: v for k, v in test["attributes"].items() if k != "access.token.lifespan"}
+    assert real_attributes == test_attributes
+    assert real["attributes"]["access.token.lifespan"] == "300"
+    assert test["attributes"]["access.token.lifespan"] == "120"
+    assert "LAB ONLY" in test["name"]

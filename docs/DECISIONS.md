@@ -1409,3 +1409,17 @@ Consignée aussi dans l'extension (D-029). Branches locales `feat/firefox-serveu
   contient `*`) ; calcul de l'URI de production documenté FR/EN (`extension-oidc.md` §5). Les clients intégrés de Keycloak (`account`,
   `account-console`, `security-admin-console`) gardent leurs URI relatives à joker d'origine : non gérés par `apply-clients.sh`, signalés
   à l'humain. Diff de `CLAUDE.md` appliqué (méthode de travail comprise).
+
+## D-075 — Client Keycloak de test de l'extension (laboratoire seulement) — décision humaine du 2026-12-20 (extension D-030)
+
+- **Contexte** : les tests de bout en bout de l'extension attendaient l'expiration réelle d'un jeton de 5 min.
+- **Décision** : client `obfusk8-extension-test` dans `keycloak/lab/` (appliqué par `apply-clients.sh`, **laboratoire seulement**,
+  jamais chez un fournisseur réel) : copie exacte d'`obfusk8-extension` (URI de retour exactes, origines, audience `obfusk8-api`,
+  PKCE S256, aucun jeton de rafraîchissement), jeton d'accès de **120 s** (60 s demandées : l'extension renouvelle quand il reste moins
+  de 60 s, un jeton de 60 s naîtrait « renouvelable »). **Aucun changement de la configuration du serveur ni de sa vérification
+  d'audience** : oauth2-proxy vérifie `aud` (`obfusk8-api`), pas `azp`.
+- **Vérifications** : `app/tests/test_keycloak_lab_clients.py` (non-dérive : seuls l'identifiant, le nom, la description et la durée du
+  jeton diffèrent ; aucune URI à joker) ; `tests/e2e/lab-oidc.test.ts` de l'extension (`aud`, `azp`, 120 s, analyses servies) ; mode
+  `tokens` de `benchmarks/e2e/e2e_extension_oidc.py` rejoué (refus d'audience, de signature et d'émetteur).
+- **Alternative écartée** : régler temporairement `obfusk8-extension` pendant les tests (repli prévu par la décision, inutile).
+
