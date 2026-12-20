@@ -362,6 +362,18 @@ services:
       - "traefik.http.middlewares.oauth2-errors.errors.statusRewrites.401=302"
       - "traefik.enable=true"
       - "traefik.http.routers.auth.rule=Host(`${APP_DOMAIN}`) && PathPrefix(`/oauth2`)"
+      # EXT-43 (passe finale, D-078): no 500 on the sign-in paths. oauth2-proxy
+      # answers 500 to a callback without parameters or with a malformed state
+      # (observed on v7.15.6, 2026-12-20; an account without a verified e-mail
+      # now gets 403). Any 500 of /oauth2 becomes a 403 showing oauth2-proxy's
+      # own error page (refused callback), whose footer explains the usual
+      # causes (oauth2-proxy.cfg). The cause stays in oauth2-proxy's log.
+      - "traefik.http.middlewares.auth-errors.errors.status=500"
+      - "traefik.http.middlewares.auth-errors.errors.service=auth@docker"
+      - "traefik.http.middlewares.auth-errors.errors.query=/oauth2/callback?error=sign_in_refused"
+      - "traefik.http.middlewares.auth-errors.errors.statusRewrites.500=403"
+      - "traefik.http.middlewares.auth-errors.errors.errorRequestHeaders="
+      - "traefik.http.routers.auth.middlewares=auth-errors"
       - "traefik.http.routers.auth.entrypoints=websecure"
       - "traefik.http.routers.auth.tls=true"
       - "traefik.http.services.auth.loadbalancer.server.port=4180"
