@@ -1452,3 +1452,21 @@ Consignée aussi dans l'extension (D-029). Branches locales `feat/firefox-serveu
   l'expiration réelle).
 - **Journal des événements de sécurité** : décision de principe, D-045 point 36.
 
+## D-077 — EXT-80 : vérification d'`azp` par l'application — décision humaine du 2026-12-20
+
+- **Décision** : l'application vérifiera le **client émetteur** du jeton contre une **liste fixe** de clients autorisés, variable
+  `EXTENSION_ALLOWED_AZP` (laboratoire : `obfusk8-extension`, et `obfusk8-extension-test` pour les tests de bout en bout seulement).
+  **Réalisation à la passe finale** ; EXT-80 reste ⏳ d'ici là. Le mode `tokens` du banc passera alors le cas « audiences multiples » de
+  l'acceptation au refus (D-076).
+- **Entra ID** (vérifié à la source le 2026-12-20, *Access token claims reference* et *Microsoft Graph app manifest*) : le client est
+  `azp` dans un jeton v2.0 et `appid` dans un jeton v1.0 (« only present in v1.0 tokens » / « only present in v2.0 tokens » ; `azp` est
+  « a replacement for `appid` »). La version est fixée par l'inscription de **l'API** (`api.requestedAccessTokenVersion` : `null` ou `1`
+  → v1.0, `2` → v2.0), « independent of the endpoint or client used to request the access token ». L'application lira donc `azp`, ou à
+  défaut `appid` (selon `ver`), jamais les deux pour un même jeton. **Compatible avec l'inscription unique** (D-045 point 24) : le client de
+  l'extension est alors cette inscription, son identifiant est la seule valeur de la liste ; recommandation pour le pilote :
+  `requestedAccessTokenVersion = 2`, pour un seul format de jeton.
+- **EXT-66 couvert en partie** : un jeton dont l'audience est celle d'oauth2-proxy mais obtenu par un autre client sera refusé ; un jeton
+  obtenu par oauth2-proxy lui-même ne l'est que si son client n'est pas dans la liste (au laboratoire, `anonymiseur-app` n'y est pas ;
+  avec l'inscription unique d'Entra ID, oauth2-proxy et l'extension partagent l'identifiant : EXT-66 y reste entier).
+- **Lot `chore/tests-rapides`** : validé (D-076).
+
