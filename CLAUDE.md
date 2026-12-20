@@ -43,7 +43,8 @@ Toute route de l'application doit rester derrière ce mécanisme et derrière `o
 **Routage Traefik par labels** : des routeurs dédiés existent pour `/api/detect` et `/api/finalize` (limitation de débit par adresse IP **et**
 par utilisateur + plafond de corps), `/api/cancel/` (routeur `app-cancel` : mêmes limites, plafond de corps de 4 096 octets, sans redirection),
 `/api/preview_image` (limitation de débit), `/api/v1/` (routeur `app-text` : API texte de l'extension, activée au laboratoire depuis la phase 3 (D-054), désactivée par défaut ;
-liste blanche `EXTENSION_ALLOWED_ORIGINS` : POST avec l'`Origin` d'une extension autorisée, 403 `origin_refused` sinon, §8.1 du contrat ; limitation de débit **par utilisateur**
+liste blanche `EXTENSION_ALLOWED_ORIGINS` : POST avec l'`Origin` d'une extension autorisée, 403 `origin_refused` sinon, §8.1 du contrat ;
+Firefox : `moz-extension://<UUID fixé par la stratégie>` listé exactement, jeton toujours exigé, démarrage refusé sans `ENABLE_EXTENSION_OIDC`, D-074 ; limitation de débit **par utilisateur**
 sur `X-Auth-Request-User`, plafond de corps dérivé de `MAX_TEXT_CHARS`, voir `docs/api-extension.md` §7) et `/metrics` (liste d'IP autorisées). **Toute autre route tombe dans le routeur `app` par défaut :
 authentifiée, mais sans limitation de débit ni plafond de corps en bordure.** Toute nouvelle route exposée exige donc son propre routeur.
 Les routes de documents utilisent `doc-auth-errors` (redirection vers la connexion sur 401 seulement) : `oauth2-errors` (401-403) transformait
@@ -59,7 +60,11 @@ EXT-47) et `Origin` (à défaut `Referer`) égal à `https://${APP_DOMAIN}` sur 
 absent = tout refusé). Toute nouvelle route qui modifie un état applique le même contrôle d'origine. Tests : `tests/doc_headers.py` (en-têtes
 d'une requête légitime) et `tests/conftest.py` (origine de test). Bancs : `BENCH_RESOLVE_ADDRESS=<BIND_ADDRESS>`, session vérifiée par
 `/oauth2/auth` (EXT-52).
-**Extension** (phase 3) : dépôt séparé et privé `obfusk8-extension` (son propre `CLAUDE.md`), panneau latéral MV3. Prototype authentifié par
+**Extension** (phase 3) : dépôt séparé et privé `obfusk8-extension` (son propre `CLAUDE.md`), panneau latéral MV3 (Chrome, Edge) et
+barre latérale (Firefox ESR 153 et plus, OIDC seulement, D-074 ; client Keycloak du laboratoire complété de l'URI de retour
+exacte `https://0ec2d7d6850e20579e27250dc9f70b6655a13b56.extensions.allizom.org/`, SHA-1 de l'identifiant Gecko
+`obfusk8-lab@obfusk8.lab.local`, et de l'origine de l'UUID fixé ; **aucun joker dans une URI de redirection**, test
+`app/tests/test_keycloak_lab_clients.py`). Prototype authentifié par
 le cookie de session (option 3) ; **option 2 (jeton OIDC) obligatoire avant la production** (D-045 §C point 18, `docs/extension-oidc.md`).
 L'extension pseudonymise elle-même à partir de `/analyze` : toute modification des règles de `text_api.pseudonymize` (D-004) impose de
 rejouer sa conformité (`benchmarks/conformity/`, puis `tools/run.sh conformity` dans l'extension).
@@ -221,6 +226,21 @@ rendu, sans arrêt ni proposition de régénération. Exigence maintenue : aucun
 7. **Langue** (décision humaine du 2026-10-04) : réponses, comptes rendus, messages de commit et documents de travail en **français**.
    Les identifiants du code et les commentaires du code restent en anglais ; la documentation destinée aux utilisateurs et aux administrateurs
    reste bilingue FR/EN.
+
+**Méthode de travail** (décision humaine du 2026-12-20, pour gagner du temps) :
+- Jamais de `sleep` ni de surveillance d'un fichier de sortie dans les commandes. Les suites longues se lancent en arrière-plan : leur fin
+  est signalée automatiquement.
+- Pendant qu'une suite tourne, avancer sur ce qui n'en dépend pas : documentation, compte rendu, découpage des commits, relecture du
+  diff, préparation du test suivant.
+- Lancer en parallèle les suites indépendantes si les ressources de la VM le permettent (`nproc` et `free -h`, une fois par session) :
+  par exemple la suite serveur et `check` de l'extension, ou Firefox ESR et la version stable. **Exception** : les suites qui frappent la
+  pile du laboratoire (`e2e-lab`, `e2e-lab-firefox`, bancs sur la pile) se lancent l'une après l'autre (limites de débit).
+- VM de 4 cœurs et environ 6 Go disponibles : **deux suites en parallèle au maximum**, jamais pendant une suite qui frappe la pile.
+- Pendant le développement, ne rejouer que les tests concernés ; les suites complètes une seule fois, à la fin du lot.
+- Ne reconstruire une image que si son contenu a changé.
+- Regrouper les lectures et commandes indépendantes dans un même tour ; mener en parallèle les vérifications indépendantes à la source
+  (documentation de plusieurs composants).
+- Comptes rendus de réponse plus courts : résultats, écarts, décisions. Le détail va dans le fichier de compte rendu.
 
 ---
 
