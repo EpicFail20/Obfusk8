@@ -621,6 +621,10 @@ Compilée depuis le dépôt (décisions, constats, comptes rendus) ; ordre propo
     signé installé par stratégie (rien n'est envoyé à Mozilla) ; la version stable de Firefox n'accepte qu'un paquet signé par
     Mozilla (signature « non listée » : le paquet est transmis à Mozilla). Choix selon le parc de l'établissement ; dans tous les cas,
     l'UUID est fixé par la stratégie et listé dans `EXTENSION_ALLOWED_ORIGINS` et chez le fournisseur d'identité.
+34. **Documents caviardés bloqués sous Firefox en mode forcé** (ajouté le 2026-12-20, décision humaine ; extension D-029, EXT-E-20) :
+    sous Firefox, la CSP de `gemini.google.com` et de `copilot.microsoft.com` (relevée le 2026-12-20, page d'accueil) empêche
+    l'extension de lire un fichier pour le reconnaître : un document caviardé y est bloqué. Accepté pour le prototype ; **à régler avant
+    le pilote** si l'établissement combine Firefox, mode forcé et Gemini ou Copilot (piste au backlog de l'extension).
 
 ## D-046 — Keycloak réservé au laboratoire — décision humaine du 2026-10-07
 
