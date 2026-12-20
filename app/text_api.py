@@ -120,9 +120,16 @@ _IDENTITY_HEADERS = ("x-auth-request-user",)
 
 # Phase 3 (D-054 point 6): Origin of an allowed browser extension. Chrome's
 # extension ids are 32 letters a-p (base-16 digits of a SHA-256, shifted to
-# letters). Firefox's moz-extension:// origin is per installation and cannot
-# be listed: it comes with option 2 of D-010 (tokens), not here.
-_EXTENSION_ORIGIN = re.compile(r"chrome-extension://[a-p]{32}")
+# letters).
+_CHROME_ORIGIN = r"chrome-extension://[a-p]{32}"
+# Phase "Firefox" (D-074): Firefox sends moz-extension://<UUID>, a lowercase
+# UUID drawn per installation unless the enterprise policy pins it
+# (preference extensions.webextensions.uuids; observed on ESR 153 on
+# 2026-12-20: `Origin: moz-extension://<pinned UUID>` on a POST, none on a GET
+# to a host the extension has a permission for). Only a pinned UUID can be
+# listed; such an origin is accepted with a bearer token only (below).
+_FIREFOX_ORIGIN = re.compile(r"moz-extension://[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+_EXTENSION_ORIGIN = re.compile(f"{_CHROME_ORIGIN}|{_FIREFOX_ORIGIN.pattern}")
 
 # Phase "option 2" (D-057 point 8): `Authorization: Bearer <token>`, exactly as
 # oauth2-proxy v7.15.5 recognizes it (scheme "Bearer", case-sensitive, one
@@ -160,7 +167,8 @@ def _env_positive(env: Mapping[str, str], name: str, default: int) -> int:
 
 
 def _env_origins(env: Mapping[str, str], name: str) -> frozenset[str]:
-    """Comma-separated chrome-extension://<id> origins; empty or unset: none.
+    """Comma-separated chrome-extension://<id> or moz-extension://<pinned
+    UUID> origins; empty or unset: none.
     Any malformed entry fails startup rather than being skipped: a typo must
     not silently lock the extension out, nor widen anything."""
     raw = env.get(name, "")
@@ -168,7 +176,10 @@ def _env_origins(env: Mapping[str, str], name: str) -> frozenset[str]:
         return frozenset()
     origins = [part.strip() for part in raw.split(",")]
     if not all(_EXTENSION_ORIGIN.fullmatch(origin) for origin in origins):
-        raise TextApiConfigError(f"{name} must list chrome-extension://<32 letters a-p> origins, comma-separated")
+        raise TextApiConfigError(
+            f"{name} must list chrome-extension://<32 letters a-p> or moz-extension://<lowercase UUID> origins,"
+            " comma-separated"
+        )
     return frozenset(origins)
 
 
@@ -182,7 +193,7 @@ class TextApiSettings:
     max_analysis_seconds: int = 10
     max_concurrency: int = 1
     max_queue: int = 8
-    # Origins (chrome-extension://<id>) allowed on /api/v1/ — none by
+    # Origins (chrome-extension://<id>, moz-extension://<pinned UUID>) allowed on /api/v1/ — none by
     # default. The session cookie (option 3 of D-010) rides along with any
     # request of any extension that holds a host permission on the server:
     # this list keeps the API to the obfusk8 extension (D-054 point 6).
@@ -200,6 +211,9 @@ class TextApiSettings:
         # authenticates by cookie: a cookie plus a forged header would pass.
         if self.require_bearer and not self.oidc_enabled:
             raise TextApiConfigError("EXTENSION_REQUIRE_BEARER=true requires ENABLE_EXTENSION_OIDC=true")
+        # Same reason for a Firefox origin, always accepted with a token only (D-074 point 1).
+        if not self.oidc_enabled and any(_FIREFOX_ORIGIN.fullmatch(origin) for origin in self.allowed_origins):
+            raise TextApiConfigError("a moz-extension:// origin requires ENABLE_EXTENSION_OIDC=true")
 
     @property
     def max_body_bytes(self) -> int:
@@ -430,6 +444,22 @@ def origin_allowed(request: Request, allowed: frozenset[str], *, required: bool)
     if not values:
         return not required
     return len(values) == 1 and values[0] in allowed
+
+
+def firefox_origin_present(request: Request) -> bool:
+    """D-074 point 1: the request carries exactly one Origin header, a
+    moz-extension:// one. Such a request must carry a bearer token whatever
+    EXTENSION_REQUIRE_BEARER says: the Firefox builds are OIDC only, and the
+    session cookie must never be accepted on the strength of an origin that
+    only an enterprise preference pins. Several Origin headers are refused
+    by origin_allowed anyway."""
+    values = request.headers.getlist("origin")
+    return len(values) == 1 and values[0].startswith("moz-extension:")
+
+
+def bearer_required(request: Request, settings_require: bool) -> bool:
+    """True when this request must carry a bearer token (D-057 point 8, D-074 point 1)."""
+    return settings_require or firefox_origin_present(request)
 
 
 def bearer_present(request: Request) -> bool:
@@ -721,7 +751,7 @@ class _TextApi:
         try:
             if not has_identity(request):
                 raise ApiError(403, "forbidden", "text_api_identity_missing")
-            if self.settings.require_bearer and not bearer_present(request):
+            if bearer_required(request, self.settings.require_bearer) and not bearer_present(request):
                 raise ApiError(401, "bearer_required", "text_api_bearer_required")
             if not origin_allowed(request, self.settings.allowed_origins, required=True):
                 raise ApiError(403, "origin_refused", "text_api_origin_refused")
@@ -799,7 +829,7 @@ class _TextApi:
         request_id = uuid.uuid4().hex
         if not has_identity(request):
             return self._error_response(ApiError(403, "forbidden", "text_api_identity_missing"), request_id)
-        if self.settings.require_bearer and not bearer_present(request):
+        if bearer_required(request, self.settings.require_bearer) and not bearer_present(request):
             return self._error_response(ApiError(401, "bearer_required", "text_api_bearer_required"), request_id)
         if not origin_allowed(request, self.settings.allowed_origins, required=False):
             return self._error_response(ApiError(403, "origin_refused", "text_api_origin_refused"), request_id)

@@ -89,7 +89,7 @@ def _flow(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 
 def _app(**overrides: Any) -> FastAPI:
-    deps = dataclasses.replace(main._documents_api_deps(), allowed_origins=frozenset({EXT_ORIGIN}), **overrides)
+    deps = dataclasses.replace(main._documents_api_deps(), **{"allowed_origins": frozenset({EXT_ORIGIN}), **overrides})
     app = FastAPI()
     app.include_router(documents_api.create_router(deps))
     return app
@@ -338,6 +338,22 @@ def test_get_sans_origine_accepte_mais_origine_etrangere_refusee(app: FastAPI) -
     path = f"{BASE}/{review['job_id']}"
     assert _call(app, "GET", path, headers=_headers(origin=None))[0] == 200
     assert _call(app, "GET", path, headers=_headers(origin=OTHER_ORIGIN))[0] == 403
+
+
+FIREFOX_ORIGIN = "moz-extension://0b6e3f9a-1c2d-4e5f-8a9b-0c1d2e3f4a5b"
+
+
+def test_firefox_origine_fixee_acceptee_autre_installation_refusee() -> None:
+    # D-074: a pinned Firefox origin is listed like a Chrome one (the token is always required here).
+    app = _app(allowed_origins=frozenset({EXT_ORIGIN, FIREFOX_ORIGIN}))
+    status, _, review = _upload(app, _pdf([NAME]), origin=FIREFOX_ORIGIN)
+    assert status == 201, review
+    path = f"{BASE}/{review['job_id']}"
+    other = "moz-extension://5a4f3e2d-1c0b-4a9f-8e7d-6c5b4a3f2e1d"
+    assert _call(app, "GET", path, headers=_headers(origin=other))[0] == 403
+    assert _call(app, "DELETE", path, headers=_headers(origin=other))[0] == 403
+    assert _call(app, "GET", path, headers=_headers(origin=FIREFOX_ORIGIN, token=False))[0] == 401
+    assert _call(app, "DELETE", path, headers=_headers(origin=FIREFOX_ORIGIN))[0] == 200
 
 
 # --- review ----------------------------------------------------------------------

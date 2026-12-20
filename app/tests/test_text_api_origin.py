@@ -20,6 +20,13 @@ Chrome sends `Origin: chrome-extension://<id>` on a POST from an extension
 page and no Origin on a GET (observed on 2026-10-07): POST requires an
 allowed origin, GET /version accepts an absent one, any other origin is
 refused (403, audit outcome `origin_refused`), before the body is read.
+
+Phase "Firefox" (D-074): Firefox sends `Origin: moz-extension://<UUID>`, a
+UUID drawn per installation unless the enterprise policy pins it
+(preference extensions.webextensions.uuids, observed on ESR 153 on
+2026-12-20). A pinned origin is listed exactly like a Chrome one; a
+moz-extension origin is only accepted with a bearer token, whatever
+EXTENSION_REQUIRE_BEARER says (Firefox builds are OIDC only, D-074 point 2).
 """
 
 import json
@@ -30,7 +37,7 @@ from typing import Any, cast
 
 import pytest
 import requests
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 
 import main
 import text_api
@@ -55,6 +62,10 @@ audit_dir = base.audit_dir  # pytest fixtures, used by parameter name
 extension_dir = base.extension_dir
 
 OTHER_EXTENSION = "chrome-extension://ponmlkjihgfedcbaponmlkjihgfedcba"
+# Fictitious pinned UUIDs (lowercase, as Firefox writes them).
+FIREFOX_ORIGIN = "moz-extension://0b6e3f9a-1c2d-4e5f-8a9b-0c1d2e3f4a5b"
+OTHER_FIREFOX = "moz-extension://5a4f3e2d-1c0b-4a9f-8e7d-6c5b4a3f2e1d"
+BEARER = {"authorization": "Bearer jeton-fictif"}
 VERSION = "/api/v1/version"
 
 
@@ -80,6 +91,22 @@ def test_liste_lue_depuis_l_environnement() -> None:
     assert text_api.TextApiSettings.from_env(env).allowed_origins == frozenset({EXT_ORIGIN, OTHER_EXTENSION})
 
 
+def test_liste_accepte_une_origine_firefox_fixee() -> None:
+    env = {"EXTENSION_ALLOWED_ORIGINS": f"{EXT_ORIGIN},{FIREFOX_ORIGIN}", "ENABLE_EXTENSION_OIDC": "true"}
+    assert text_api.TextApiSettings.from_env(env).allowed_origins == frozenset({EXT_ORIGIN, FIREFOX_ORIGIN})
+
+
+def test_origine_firefox_exige_la_verification_des_jetons() -> None:
+    # Without ENABLE_EXTENSION_OIDC, oauth2-proxy ignores Authorization and authenticates by cookie:
+    # a forged "Bearer x" plus the cookie would pass the Firefox rule (D-074 point 1).
+    with pytest.raises(text_api.TextApiConfigError):
+        text_api.TextApiSettings.from_env({"EXTENSION_ALLOWED_ORIGINS": FIREFOX_ORIGIN})
+    with pytest.raises(text_api.TextApiConfigError):
+        text_api.TextApiSettings(allowed_origins=frozenset({FIREFOX_ORIGIN}))
+    # Chrome origins alone: unchanged.
+    assert text_api.TextApiSettings.from_env({"EXTENSION_ALLOWED_ORIGINS": EXT_ORIGIN}).oidc_enabled is False
+
+
 @pytest.mark.parametrize(
     "value",
     [
@@ -88,7 +115,14 @@ def test_liste_lue_depuis_l_environnement() -> None:
         "chrome-extension://abcdefghijklmnopabcdefghijklmnoq",  # q is not an extension id letter (a-p)
         "chrome-extension://ABCDEFGHIJKLMNOPABCDEFGHIJKLMNOP",  # browsers send lowercase
         f"{EXT_ORIGIN}/",
-        "moz-extension://0b0f7a9e-0000-4000-8000-000000000000",  # Firefox: later, with option 2 (D-054 point 1)
+        # Firefox (D-074): only the exact lowercase form Firefox sends, without braces or slash.
+        "moz-extension://0B6E3F9A-1C2D-4E5F-8A9B-0C1D2E3F4A5B",
+        "moz-extension://{0b6e3f9a-1c2d-4e5f-8a9b-0c1d2e3f4a5b}",
+        "moz-extension://0b6e3f9a1c2d4e5f8a9b0c1d2e3f4a5b",
+        "moz-extension://0b6e3f9a-1c2d-4e5f-8a9b-0c1d2e3f4a5g",
+        f"{FIREFOX_ORIGIN}/",
+        "moz-extension://*",
+        "moz-extension://spike@obfusk8.lab.local",  # the add-on id is not the origin
         "*",
         "null",
         f"{EXT_ORIGIN},,{OTHER_EXTENSION}",  # empty entry
@@ -221,3 +255,97 @@ def test_message_origine_traduit() -> None:
     for lang in ("fr", "en"):
         strings = json.loads((Path(main.__file__).parent / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))
         assert strings["text_api_origin_refused"].strip()
+
+
+# --- Firefox (D-074) ----------------------------------------------------------------
+
+
+def _firefox_app(audit_dir: Path, extension_dir: Path, detector: Any = None) -> FastAPI:
+    deps = _deps(audit_dir, extension_dir, detector or _regex_detector(DETECT))
+    return _app(deps, allowed_origins=frozenset({EXT_ORIGIN, FIREFOX_ORIGIN}), oidc_enabled=True)
+
+
+@pytest.mark.parametrize("path", [ANALYZE, PSEUDO])
+def test_firefox_origine_fixee_avec_jeton_acceptee(audit_dir: Path, extension_dir: Path, path: str) -> None:
+    app = _firefox_app(audit_dir, extension_dir)
+    status, _, body, _ = _post(app, path, {"text": "Camille Martin"}, headers={"origin": FIREFOX_ORIGIN, **BEARER})
+    assert status == 200, body
+
+
+@pytest.mark.parametrize("path", [ANALYZE, PSEUDO])
+def test_firefox_sans_jeton_refusee_401_meme_sans_require_bearer(
+    audit_dir: Path, extension_dir: Path, caplog: pytest.LogCaptureFixture, path: str
+) -> None:
+    # EXTENSION_REQUIRE_BEARER is false (lab default): a Chrome origin passes with the cookie, a
+    # Firefox one never does (D-074 point 1).
+    detector = _regex_detector(DETECT)
+    app = _firefox_app(audit_dir, extension_dir, detector)
+    caplog.set_level(logging.DEBUG)
+    body = json.dumps({"text": f"Bonjour {CANARY}"}).encode()
+    status, resp_headers, answer, consumed = _run(
+        _call(
+            app,
+            "POST",
+            path,
+            headers={"content-type": "application/json", "origin": FIREFOX_ORIGIN},
+            chunks=[body],
+            origin=False,
+        )
+    )
+    assert status == 401
+    assert answer == {"detail": STRINGS["text_api_bearer_required"], "request_id": resp_headers["x-request-id"]}
+    assert consumed == 0 and detector.calls == []
+    (line,) = _audit_lines(audit_dir)
+    assert line["outcome"] == "bearer_required"
+    assert CANARY not in json.dumps(line) and CANARY not in caplog.text
+    # The same request from the Chrome origin is unchanged (no bearer required in the lab).
+    status, _, _, _ = _post(app, path, {"text": "Camille Martin"})
+    assert status == 200
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [OTHER_FIREFOX, FIREFOX_ORIGIN.upper(), f"{FIREFOX_ORIGIN}/", "moz-extension://"],
+    ids=["autre-installation", "majuscules", "barre-finale", "vide"],
+)
+def test_firefox_origine_non_listee_refusee_403_meme_avec_jeton(
+    audit_dir: Path, extension_dir: Path, origin: str
+) -> None:
+    # The agent changing the pinned UUID in about:config gives another origin: refused (fail closed).
+    app = _firefox_app(audit_dir, extension_dir)
+    status, _, body, _ = _post(app, ANALYZE, {"text": "x"}, headers={"origin": origin, **BEARER}, origin=False)
+    assert status == 403 and body["detail"] == STRINGS["text_api_origin_refused"]
+
+
+def test_firefox_version_origine_fixee(audit_dir: Path, extension_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(text_api._TextApi, "_fetch_recognizers_fingerprint", lambda self: None)
+    app = _firefox_app(audit_dir, extension_dir, _regex_detector({}))
+    status, _, body, _ = _run(_call(app, "GET", VERSION, headers={"origin": FIREFOX_ORIGIN}, origin=False))
+    assert status == 401 and body["detail"] == STRINGS["text_api_bearer_required"]
+    status, _, _, _ = _run(_call(app, "GET", VERSION, headers={"origin": FIREFOX_ORIGIN, **BEARER}, origin=False))
+    assert status == 200
+    # Firefox sends no Origin on a GET to a host it has a permission for (observed): as for Chrome.
+    status, _, _, _ = _run(_call(app, "GET", VERSION, headers=BEARER, origin=False))
+    assert status == 200
+
+
+def test_firefox_plusieurs_origines_refusees() -> None:
+    assert not text_api.firefox_origin_present(_fake([FIREFOX_ORIGIN, EXT_ORIGIN]))
+    assert text_api.firefox_origin_present(_fake([FIREFOX_ORIGIN]))
+    assert not text_api.firefox_origin_present(_fake([EXT_ORIGIN]))
+    assert not text_api.firefox_origin_present(_fake([]))
+
+
+def _fake(origins: list[str]) -> Request:
+    return cast(Request, _FakeHeaders(origins))
+
+
+class _FakeHeaders:
+    """The part of a Request that firefox_origin_present reads."""
+
+    def __init__(self, origins: list[str]) -> None:
+        self.headers = self
+        self._origins = origins
+
+    def getlist(self, name: str) -> list[str]:
+        return list(self._origins) if name == "origin" else []
