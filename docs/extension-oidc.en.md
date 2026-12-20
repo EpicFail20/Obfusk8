@@ -78,6 +78,24 @@ computed by Firefox, `identity.getRedirectURL()`) and the web origin `moz-extens
 permission on the provider). Lab: `keycloak/lab/obfusk8-extension-client.json` (id `obfusk8-lab@obfusk8.lab.local`). Checked on the
 stack (2026-12-20): another UUID can neither redeem a code (Keycloak refuses the origin) nor use a valid token (403 `origin_refused`).
 
+**Production redirect URI, no wildcard**: the exact URI, trailing slash included, computed from the establishment's Gecko id
+(the build's `gecko.id`; fictitious example below):
+
+```sh
+printf '%s' 'obfusk8@etablissement.example' | sha1sum | cut -c1-40
+# Redirect URI: https://<these 40 characters>.extensions.allizom.org/
+```
+
+```powershell
+$id = 'obfusk8@etablissement.example'
+-join ([Security.Cryptography.SHA1]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($id)) | ForEach-Object { $_.ToString('x2') })
+```
+
+`printf`, not `echo` (the newline would change the sum); lowercase hexadecimal. Check: `obfusk8-lab@obfusk8.lab.local` gives
+`0ec2d7d6850e20579e27250dc9f70b6655a13b56` (the lab URI). Check in Firefox, extension installed: the value of
+`browser.identity.getRedirectURL()` in the console of an extension page. No redirect URI contains `*` (the server's test
+`app/tests/test_keycloak_lab_clients.py` for the lab).
+
 ## 6. Identity provider
 
 ### Lab Keycloak (reproducible)

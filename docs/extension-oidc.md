@@ -82,6 +82,24 @@ CORS, sans permission d'hôte sur le fournisseur). Laboratoire : `keycloak/lab/o
 `obfusk8-lab@obfusk8.lab.local`). Vérifié sur la pile (2026-12-20) : un autre UUID ne peut ni échanger un code (Keycloak refuse
 l'origine) ni utiliser un jeton valide (403 `origin_refused`).
 
+**URI de retour de production, sans joker** : l'URI exacte, barre finale comprise, calculée à partir de l'identifiant Gecko de
+l'établissement (`gecko.id` de la construction ; exemple fictif ci-dessous) :
+
+```sh
+printf '%s' 'obfusk8@etablissement.example' | sha1sum | cut -c1-40
+# URI de retour : https://<ces 40 caractères>.extensions.allizom.org/
+```
+
+```powershell
+$id = 'obfusk8@etablissement.example'
+-join ([Security.Cryptography.SHA1]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($id)) | ForEach-Object { $_.ToString('x2') })
+```
+
+`printf` et non `echo` (le saut de ligne fausserait la somme) ; hexadécimal en minuscules. Contrôle : `obfusk8-lab@obfusk8.lab.local`
+donne `0ec2d7d6850e20579e27250dc9f70b6655a13b56` (URI du laboratoire). Vérification dans Firefox, extension installée : la valeur de
+`browser.identity.getRedirectURL()` dans la console d'une page de l'extension. Aucune URI de redirection ne contient `*` (test
+`app/tests/test_keycloak_lab_clients.py` du serveur pour le laboratoire).
+
 ## 6. Fournisseur d'identité
 
 ### Keycloak du laboratoire (reproductible)

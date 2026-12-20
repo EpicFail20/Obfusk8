@@ -625,6 +625,9 @@ Compilée depuis le dépôt (décisions, constats, comptes rendus) ; ordre propo
     sous Firefox, la CSP de `gemini.google.com` et de `copilot.microsoft.com` (relevée le 2026-12-20, page d'accueil) empêche
     l'extension de lire un fichier pour le reconnaître : un document caviardé y est bloqué. Accepté pour le prototype ; **à régler avant
     le pilote** si l'établissement combine Firefox, mode forcé et Gemini ou Copilot (piste au backlog de l'extension).
+35. **Autorisation d'un site retirée par l'agent** (ajouté le 2026-12-20, décision humaine ; extension EXT-E-24, 🟡) : vérifier sur un
+    poste du pilote si l'installation forcée empêche l'agent de modifier l'accès aux sites sous Chrome et Edge ; sous Firefox (retrait
+    toujours possible, signalé par badge et alerte), décider avec la DPO si le journal des contournements enregistre ce retrait.
 
 ## D-046 — Keycloak réservé au laboratoire — décision humaine du 2026-10-07
 
@@ -1399,3 +1402,10 @@ Consignée aussi dans l'extension (D-029). Branches locales `feat/firefox-serveu
 - **Conséquences** : déploiement Firefox par stratégie obligatoire pour que l'extension fonctionne (sans UUID fixé : connexion et
   analyses refusées) ; tests `test_text_api_origin.py`, `test_documents_api.py` ; contrat §4 et §8.1 FR/EN, `extension-oidc.md` §5,
   `env.*.example`.
+- **Décisions humaines du 2026-12-20, suite** : **aucun joker dans une URI de redirection** ; l'URI de retour Firefox est l'URI exacte
+  `https://<SHA-1 en hexadécimal de l'identifiant Gecko>.extensions.allizom.org/` (laboratoire :
+  `https://0ec2d7d6850e20579e27250dc9f70b6655a13b56.extensions.allizom.org/`, vérifiée dans le client en service le 2026-12-20) ; test
+  `app/tests/test_keycloak_lab_clients.py` (échoue si une URI de redirection ou de retour de déconnexion des clients de `keycloak/lab/`
+  contient `*`) ; calcul de l'URI de production documenté FR/EN (`extension-oidc.md` §5). Les clients intégrés de Keycloak (`account`,
+  `account-console`, `security-admin-console`) gardent leurs URI relatives à joker d'origine : non gérés par `apply-clients.sh`, signalés
+  à l'humain. Diff de `CLAUDE.md` appliqué (méthode de travail comprise).
