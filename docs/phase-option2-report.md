@@ -315,6 +315,9 @@ Fin            : run-tests.sh 635 passed
 oauth2-proxy 7.15.6 puis avec l'émetteur HTTPS. Si les 19 cas sont ceux de l'essai jetable de l'étape A (§3), il n'est pas versionné :
 dis-moi lesquels rejouer.
 
+*Réponse du 2026-12-20 (D-076)* : la mention des « 19 cas » est remplacée par la référence d'audience versionnée du mode `tokens`
+du banc (`benchmarks/e2e/e2e_extension_oidc.py`).
+
 Une ligne : en listant le fichier des comptes de test, j'ai affiché leurs identifiants et mots de passe dans la session (secrets du
 laboratoire, D-049).
 

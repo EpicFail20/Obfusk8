@@ -627,7 +627,13 @@ Compilée depuis le dépôt (décisions, constats, comptes rendus) ; ordre propo
     le pilote** si l'établissement combine Firefox, mode forcé et Gemini ou Copilot (piste au backlog de l'extension).
 35. **Autorisation d'un site retirée par l'agent** (ajouté le 2026-12-20, décision humaine ; extension EXT-E-24, 🟡) : vérifier sur un
     poste du pilote si l'installation forcée empêche l'agent de modifier l'accès aux sites sous Chrome et Edge ; sous Firefox (retrait
-    toujours possible, signalé par badge et alerte), décider avec la DPO si le journal des contournements enregistre ce retrait.
+    toujours possible, signalé par badge et alerte), ce retrait et son rétablissement sont enregistrés par le journal des événements de
+    sécurité (point 36).
+36. **Journal des événements de sécurité de l'extension** (décision humaine de principe du 2026-12-20 ; extension D-027 point 2,
+    jamais reporté ici jusqu'à ce jour) : **implémenté lors de la passe finale** du prototype. Il couvre les contournements en mode averti
+    (« Continuer quand même »), le retrait et le rétablissement d'une autorisation d'hôte (EXT-E-24), les confirmations (image sans texte
+    lisible, D-073) et les désactivations de contrôle. **La DPO fixe les modalités** : durée de conservation, accès, information des
+    agents. Jamais de contenu (ni texte, ni nom de fichier).
 
 ## D-046 — Keycloak réservé au laboratoire — décision humaine du 2026-10-07
 
@@ -1005,7 +1011,8 @@ Consignée aussi dans l'extension (D-019). Branches de la phase : `feat/option2-
    - `EXTENSION_OIDC_ISSUER` en `https` ; extension : émetteur `https`, CSP, retrait de l'exception `http:` (D-019 point 2).
    - Bancs et documentation FR/EN à jour ; retour arrière `docker-compose.rollback-keycloak-https.yml`, testé dans les deux sens avant
      d'appliquer.
-   - Vérifications : 19 cas d'audience rejoués, `e2e-lab` complet, plus d'avertissement « Non-secure context », `ss -tlnp`, aucun
+   - Vérifications : référence d'audience du banc rejouée (mode `tokens` de `benchmarks/e2e/e2e_extension_oidc.py`, D-076 ;
+     remplace la mention des « 19 cas », jamais définis), `e2e-lab` complet, plus d'avertissement « Non-secure context », `ss -tlnp`, aucun
      courriel ni contenu utilisateur dans les journaux. Sessions et jetons en cours invalidés (émetteur changé) : prévu dans la
      procédure de test manuel.
 3. **Tests faits par l'humain** (rien à coder) : repli sur l'inactivité sous Linux (`oidc-idle1`) et test témoin de détection.
@@ -1422,4 +1429,26 @@ Consignée aussi dans l'extension (D-029). Branches locales `feat/firefox-serveu
   jeton diffèrent ; aucune URI à joker) ; `tests/e2e/lab-oidc.test.ts` de l'extension (`aud`, `azp`, 120 s, analyses servies) ; mode
   `tokens` de `benchmarks/e2e/e2e_extension_oidc.py` rejoué (refus d'audience, de signature et d'émetteur).
 - **Alternative écartée** : régler temporairement `obfusk8-extension` pendant les tests (repli prévu par la décision, inutile).
+
+## D-076 — Référence d'audience versionnée dans le banc ; lot `chore/tests-rapides` validé — décision humaine du 2026-12-20
+
+- **Lot `chore/tests-rapides` validé** (extension D-030, serveur D-075) : jeton de 120 s, client de test dédié, test Chromium ajouté au
+  groupe lent, attentes fixes courtes gardées.
+- **Référence d'audience** : les cas de l'essai jetable de l'option 2 (jamais versionnés ; « 19 cas » dans D-062) sont désormais dans le
+  mode `tokens` de `benchmarks/e2e/e2e_extension_oidc.py`, **référence permanente**, chacun sur GET `version` et POST `analyze`.
+  Jetons signés par le Keycloak du laboratoire : un client témoin par cas (`keycloak/lab/test-<cas>-client.json`, laboratoire seulement,
+  appliqués par `apply-clients.sh`). Attendus (observés le 2026-12-20) :
+  - refusés par oauth2-proxy (403, réponse non JSON) : audience absente, audience `account`, autre client du même émetteur (audience
+    `autre-application`), ID token de l'extension (audience `obfusk8-extension`), courriel non vérifié, signature altérée, charge utile
+    altérée, autre émetteur (clé de l'imposteur), `alg: none` sans signature, chaîne non JWT, jeton expiré (client de test de 120 s,
+    expiration réelle) ;
+  - refusé par oauth2-proxy (401) : audience `obfusk8-api` sans groupe autorisé ;
+  - refusé par l'application (403 JSON, D-035) : audience `obfusk8-api` sans `sub` ni courriel ;
+  - **acceptés** (200), pour qu'un changement se voie : audience du client d'oauth2-proxy (EXT-66, 🟡) ; **audiences multiples
+    contenant `obfusk8-api`** (EXT-80, ⏳, constat de ce lot).
+- **Compte final** (observé le 2026-12-20) : **15 cas**, chacun sur deux routes, soit **30 vérifications** : 13 refus (11 par
+  oauth2-proxy en 403, 1 en 401 sans groupe, 1 par l'application en 403 JSON) et 2 acceptations surveillées (EXT-66, EXT-80), plus le
+  témoin du jeton de 120 s avant échéance ; mode `tokens` entier : 60 vérifications, 0 échec (environ 3 min, dont 2 min d'attente de
+  l'expiration réelle).
+- **Journal des événements de sécurité** : décision de principe, D-045 point 36.
 
