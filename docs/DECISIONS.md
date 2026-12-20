@@ -1470,3 +1470,24 @@ Consignée aussi dans l'extension (D-029). Branches locales `feat/firefox-serveu
   avec l'inscription unique d'Entra ID, oauth2-proxy et l'extension partagent l'identifiant : EXT-66 y reste entier).
 - **Lot `chore/tests-rapides`** : validé (D-076).
 
+
+## D-078 — Passe finale du prototype : plan validé — décision humaine du 2026-12-20
+
+- **Plan de l'étape A validé** : sept lots empilés (`final/1-auth` … `final/7-cloture`), inventaire consolidé (destinations : lot, pilote,
+  après le pilote) dans `docs/passe-finale-report.md`.
+- **Base du lot 1** : `docs/ext80-azp` (D-077 inclus).
+- **Accords donnés d'avance** (`CLAUDE.md` §9) : D1 `oauth2-proxy.cfg` (EXT-67 : aucun courriel ni donnée directement identifiante dans le
+  journal d'authentification) ; D2 configuration statique de Traefik (EXT-71) ; D4 variables et étiquettes ajoutées à
+  `docker-compose.yml` aux lots 1 à 4. Chaque modification est listée dans le compte rendu du lot ; tout assouplissement d'un contrôle
+  reste un arrêt.
+- **EXT-42** (secrets dans les documents) : entre au lot 5, mesures à l'appui, garde-fous habituels.
+- **Jeu indépendant** : complété par l'humain avant le lot 5 ; convertisseur `tools/holdout/convert.py` et notice
+  `tools/holdout/LISEZMOI.md` (rien du contenu affiché ; moins de 30 phrases : mesure non probante, dite comme telle).
+- **EXT-64** : reformatage global par `ruff format` en un commit isolé au lot 6, sans changement de logique, toutes suites rejouées.
+- **Disque** : suppression autorisée d'une liste nominative d'images locales (`obfusk8-local:avant-*`, `obfusk8-app:ext46*` antérieures au
+  2026-12-19, la plus récente image de retour arrière de chaque service gardée) ; jamais `prune -a` ni de volume. Faite le 2026-12-20
+  (26 étiquettes, 2 Go libérés : couches partagées avec les images en service).
+- **Conservation du journal des événements de sécurité** : 30 jours par défaut, marqués « à fixer par la DPO ».
+- **EXT-43** (compte sans courriel → 500) : un défaut, corrigé au lot 1 (refus propre et documenté, aucun 500, test dédié ; aucun autre
+  chemin d'authentification ne renvoie 500).
+- **EXT-63** : vérifié par l'humain dans la console Keycloak.
