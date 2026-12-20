@@ -46,7 +46,15 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from obfusk8_client import BASE_URL, HTTP_ACCEPTED, HTTP_OK, HTTP_TOO_MANY_REQUESTS, login, read_accounts
+from obfusk8_client import (
+    BASE_URL,
+    HTTP_ACCEPTED,
+    HTTP_OK,
+    HTTP_TOO_MANY_REQUESTS,
+    follow_analysis,
+    login,
+    read_accounts,
+)
 
 PACE = float(os.environ.get("E2E_PACE", "13"))  # under the per-IP limit: 5/min
 QUOTA = int(os.environ.get("E2E_QUOTA", "3"))  # MAX_PENDING_JOBS_PER_USER of the stack
@@ -66,7 +74,11 @@ def check(label: str, ok: bool, observed: object) -> None:
 def detect(session: Any, headers: dict[str, str] | None = None) -> Any:
     time.sleep(PACE)
     files = {"file": ("fictif.csv", CSV, "text/csv")}
-    return session.post(f"{BASE_URL}/api/detect", files=files, data={"theme": ""}, headers=headers or {}, timeout=60)
+    # Passe finale, lot 2: followed down to the review page, as before (a refusal is answered at once).
+    return follow_analysis(
+        session,
+        session.post(f"{BASE_URL}/api/detect", files=files, data={"theme": ""}, headers=headers or {}, timeout=60),
+    )
 
 
 def job_id(response: Any) -> str:

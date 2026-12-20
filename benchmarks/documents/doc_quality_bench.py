@@ -62,7 +62,7 @@ sys.path.insert(0, str(HERE))
 from build_quality_corpus import records  # noqa: E402
 from doc_zones_snapshot import _BLOCK_RE, FONT, pixel_zones, text_zones  # noqa: E402
 
-from obfusk8_client import BASE_URL, HTTP_OK, login  # noqa: E402
+from obfusk8_client import BASE_URL, HTTP_OK, follow_analysis, login  # noqa: E402
 
 RESULTS = HERE.parent / "results"
 PROMPTS_PER_VARIANT = 8
@@ -195,7 +195,10 @@ def _blocks(page: str, expected: int, name: str) -> None:
 
 def _detect(session: Any, name: str, data: bytes, theme: str) -> str:
     time.sleep(PACE)
-    response = session.post(f"{BASE_URL}/api/detect", files={"file": (name, data)}, data={"theme": theme}, timeout=300)
+    response = follow_analysis(
+        session,
+        session.post(f"{BASE_URL}/api/detect", files={"file": (name, data)}, data={"theme": theme}, timeout=300),
+    )
     if response.status_code != HTTP_OK or 'name="job_id"' not in response.text:
         raise RuntimeError(f"detect {name} theme={theme or '-'}: HTTP {response.status_code}")
     return response.text

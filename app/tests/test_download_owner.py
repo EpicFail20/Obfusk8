@@ -30,6 +30,7 @@ import uvloop
 from fastapi import HTTPException, Request, UploadFile
 
 import main
+from tests.web_analysis import detect_review
 from tests.doc_headers import doc_headers
 from tests.test_main_units import _FakeRequest, _SyncUpload
 
@@ -67,7 +68,7 @@ def _clean(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 def _finalized_by(user: str) -> str:
     """A CSV finalized by `user` through the web routes; its job id."""
     upload = cast(UploadFile, _SyncUpload("f.csv", b"nom,ville\nJean,Paris\n"))
-    review = _run(main.detect_document(_req(user), file=upload, theme=""))
+    review = _run(detect_review(_req(user), file=upload, theme=""))
     match = re.search(r'name="job_id" value="([0-9a-f]{32})"', bytes(review.body).decode("utf-8"))
     assert match
     job_id = match.group(1)

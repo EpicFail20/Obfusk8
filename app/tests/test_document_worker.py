@@ -35,6 +35,7 @@ import uvloop
 from fastapi import HTTPException
 
 import main
+from tests.web_analysis import detect_review
 from tests.test_main_units import _FakeRequest, _SyncUpload
 from tests.doc_headers import doc_headers
 
@@ -91,7 +92,7 @@ def test_detection_apercu_et_finalisation_sur_un_seul_fil_dedie(monkeypatch):
 
     async def scenario():
         loop_thread = threading.get_ident()
-        detect = await main.detect_document(_FakeRequest(ALICE), file=_SyncUpload("t.pdf", pdf), theme="")
+        detect = await detect_review(_FakeRequest(ALICE), file=_SyncUpload("t.pdf", pdf), theme="")
         job_id = _job_id(detect)
         preview = await main.preview_image(job_id, 0, _FakeRequest(ALICE))
         final = await main.finalize_document(
@@ -131,7 +132,7 @@ def test_la_boucle_reste_libre_pendant_un_traitement(monkeypatch):
 
         task = asyncio.ensure_future(ticker())
         started = time.monotonic()
-        response = await main.detect_document(
+        response = await detect_review(
             _FakeRequest(ALICE), file=_SyncUpload("t.csv", b"nom\nCamille Martin\n"), theme=""
         )
         elapsed = time.monotonic() - started
@@ -151,7 +152,7 @@ def test_erreur_du_traitement_identique(monkeypatch):
     unchanged (same status, same translated message)."""
 
     async def scenario():
-        return await main.detect_document(
+        return await detect_review(
             _FakeRequest(ALICE), file=_SyncUpload("t.pdf", b"%PDF-1.7 tronqu\xe9"), theme=""
         )
 
@@ -169,7 +170,7 @@ def test_delai_de_detection_inchange(monkeypatch):
     text = "\n".join(f"Ligne {i} Camille Martin" for i in range(400))
 
     async def scenario():
-        return await main.detect_document(_FakeRequest(ALICE), file=_SyncUpload("t.csv", text.encode()), theme="")
+        return await detect_review(_FakeRequest(ALICE), file=_SyncUpload("t.csv", text.encode()), theme="")
 
     with pytest.raises(HTTPException) as exc_info:
         _run(scenario())

@@ -155,7 +155,7 @@ def app() -> FastAPI:
 
 def test_api_champ_de_revision_et_confirmation_exigee(app: FastAPI) -> None:
     status, _, review = _upload(app, _object_photo(), filename="photo.jpg")
-    assert status == 201
+    assert status == 200  # review read by the state request (passe finale, lot 2)
     assert review["unreadable_image"] is True
     job = review["job_id"]
     status, body = _finalize(app, job, {})
@@ -170,6 +170,6 @@ def test_api_champ_de_revision_et_confirmation_exigee(app: FastAPI) -> None:
 
 def test_api_champ_absent_pour_une_image_lisible_et_booleen_strict(app: FastAPI) -> None:
     status, _, review = _upload(app, _readable(), filename="photo.jpg")
-    assert status == 201 and "unreadable_image" not in review
+    assert status == 200 and "unreadable_image" not in review
     assert _finalize(app, review["job_id"], {"image_checked": "true"})[0] == 400, "strict boolean"
     assert _finalize(app, review["job_id"], {"image_checked": True})[0] == 200, "ignored when not asked"

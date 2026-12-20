@@ -49,7 +49,7 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from obfusk8_client import BASE_URL, HTTP_OK, TextApi, cancel_job, login  # noqa: E402
+from obfusk8_client import BASE_URL, HTTP_OK, TextApi, cancel_job, follow_analysis, login  # noqa: E402
 
 RESULTS = HERE.parent / "results"
 SIZES = [200, 1000, 5000, 10000, 20000]
@@ -124,8 +124,12 @@ def _csv_document() -> bytes:
 def _detect(session: Any) -> tuple[float, str]:
     """(duration, review page) of one document detection."""
     started = time.monotonic()
-    response = session.post(
-        f"{BASE_URL}/api/detect", files={"file": ("bench.csv", _csv_document())}, data={"theme": ""}, timeout=180
+    # Until the review page (passe finale, lot 2: background analysis, followed every second).
+    response = follow_analysis(
+        session,
+        session.post(
+            f"{BASE_URL}/api/detect", files={"file": ("bench.csv", _csv_document())}, data={"theme": ""}, timeout=180
+        ),
     )
     elapsed = time.monotonic() - started
     if response.status_code != HTTP_OK or not re.search(r'name="job_id"', response.text):

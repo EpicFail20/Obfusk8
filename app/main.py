@@ -822,6 +822,7 @@ def _sweep_stale_jobs():
         metrics.PENDING_JOBS.set(len(PENDING_JOBS))
     if stale:
         log.info("Jobs en révision expirés purgés: %d", len(stale))
+    _sweep_stale_analyses()
 
 
 # Actually mounted volumes (see docker-compose.yml) whose free disk
@@ -3660,7 +3661,61 @@ async def detect_document(
     _require_same_origin(request)
     _document_user(request)
     raw = await file.read()
-    return await _run_document_work(_detect_document_sync, request, raw, file.filename, theme)
+    # Passe finale, lot 2: admitted now (size, identity, quota), analysed in
+    # the background; the waiting page asks for its state.
+    job_id = uuid.uuid4().hex
+    _start_analysis(request, raw, file.filename, theme, job_id, render=True)
+    return _waiting_page(job_id, status_code=202)
+
+
+# Seconds between two state requests of the waiting page.
+ANALYSIS_REFRESH_SECONDS = 2
+
+
+def _waiting_page(job_id: str, status_code: int = 200) -> HTMLResponse:
+    """Page shown while the document is analysed: it reloads its state every
+    ANALYSIS_REFRESH_SECONDS (no script needed), and offers the cancellation."""
+    return HTMLResponse(
+        f"""
+    <!doctype html>
+    <html lang="{UI_LANG}">
+    <head>
+      <meta charset="utf-8">
+      <meta http-equiv="refresh" content="{ANALYSIS_REFRESH_SECONDS};url=/api/analysis/{job_id}">
+      <title>{STRINGS["analysis_waiting_title"]}</title>
+    </head>
+    <body style="font-family:sans-serif; margin:2em;">
+      <h1>{STRINGS["analysis_waiting_title"]}</h1>
+      <p role="status">{html.escape(STRINGS["analysis_waiting_text"])}</p>
+      <progress aria-label="{html.escape(STRINGS["analysis_waiting_title"])}"></progress>
+      <p>{_cancel_job_controls(job_id)}</p>
+    </body>
+    </html>
+    """,
+        status_code=status_code,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.get("/api/analysis/{job_id}")
+async def analysis_state(job_id: str, request: Request) -> HTMLResponse:
+    """State of one of the caller's analyses (web, passe finale lot 2): the
+    waiting page while it runs, its refusal once if it failed, then its
+    review page (which can now be reloaded). Someone else's, unknown or
+    expired job: the same 404."""
+    user_sub = _document_user(request)
+    if not _JOB_ID_PATTERN.fullmatch(job_id):
+        raise HTTPException(status_code=404, detail=STRINGS["job_not_found_expired"])
+    refusal = _take_failed_analysis(job_id, user_sub)
+    if refusal is not None:
+        raise refusal
+    if _analysis_of(job_id, user_sub) is not None:
+        return _waiting_page(job_id)
+    job = _get_pending_job_for(job_id, request)
+    review = job.get("review_html")
+    if review is None:
+        raise HTTPException(status_code=404, detail=STRINGS["job_not_found_expired"])
+    return HTMLResponse(review, headers={"Cache-Control": "no-store"})
 
 
 def _detect_document_sync(
@@ -3706,6 +3761,144 @@ def _detect_document_sync(
     finally:
         with _PENDING_JOBS_LOCK:
             _release_pending_place(user_sub)
+
+
+# ---------------------------------------------------------------------------
+# Passe finale, lot 2 (D-068 point 3, D-045 point 29): the analysis in the
+# BACKGROUND, with its state. The upload answers at once; the analysis runs
+# on the document thread (submitted to it directly: it does not depend on the
+# request's event loop); the page (web) and the extension (API) ask for its
+# state; a cancellation, the extension's erasures included (D-015), kills the
+# child process doing it. Admission (size, identity, quota) stays immediate:
+# a refusal is answered to the upload itself.
+# ---------------------------------------------------------------------------
+# job_id -> {"user_sub", "state": "analysing" | "failed", "cancel": Event,
+# "error": (status, detail, headers), "created_at", "render", "future"}.
+# Under _PENDING_JOBS_LOCK. A finished analysis leaves it: its job is then in
+# PENDING_JOBS (with "review_html" for the web page).
+ANALYSES: dict[str, dict] = {}
+
+
+def _check_upload_size(raw: bytes) -> float:
+    size_mb = len(raw) / (1024 * 1024)
+    if size_mb > MAX_UPLOAD_MB:
+        raise HTTPException(
+            status_code=413,
+            detail=STRINGS["upload_too_large"].format(size_mb=f"{size_mb:.1f}", max_mb=MAX_UPLOAD_MB),
+        )
+    return size_mb
+
+
+def _start_analysis(request: Request, raw: bytes, upload_filename: str | None, theme: str, job_id: str, render: bool):
+    """Admits the document (size, identity, pending place: refused at once),
+    then submits its analysis to the document thread and returns."""
+    size_mb = _check_upload_size(raw)
+    user_sub = _document_user(request)
+    cancel = threading.Event()
+    with _PENDING_JOBS_LOCK:
+        _reserve_pending_place(user_sub)
+        ANALYSES[job_id] = {
+            "user_sub": user_sub,
+            "state": "analysing",
+            "cancel": cancel,
+            "created_at": time.time(),
+            "render": render,
+        }
+    try:
+        future = _DOCUMENT_EXECUTOR.submit(
+            _run_analysis, raw, upload_filename, theme, job_id, render, user_sub, size_mb, cancel
+        )
+    except BaseException:
+        with _PENDING_JOBS_LOCK:
+            ANALYSES.pop(job_id, None)
+            _release_pending_place(user_sub)
+        raise
+    with _PENDING_JOBS_LOCK:
+        if job_id in ANALYSES:
+            ANALYSES[job_id]["future"] = future
+
+
+def _run_analysis(raw, upload_filename, theme, job_id, render, user_sub, size_mb, cancel):
+    """On the document thread: the analysis of an admitted document; its
+    outcome recorded for the state requests. Never raises."""
+    try:
+        if cancel.is_set():
+            raise document_worker.WorkCancelled
+        filename_hash = _filename_hash(upload_filename or "")
+        _run_antivirus_scan(raw, upload_filename or "", filename_hash)
+        kind = _detect_file_kind(raw)
+        response = _detect_reserved(raw, kind, theme, filename_hash, user_sub, size_mb, job_id, render, cancel)
+        with _PENDING_JOBS_LOCK:
+            job = PENDING_JOBS.get(job_id)
+            if cancel.is_set() and job is not None:
+                # Cancelled while the job was being stored: dropped, never shown.
+                PENDING_JOBS.pop(job_id, None)
+                metrics.PENDING_JOBS.set(len(PENDING_JOBS))
+            elif job is not None and response is not None:
+                job["review_html"] = bytes(response.body).decode("utf-8")
+            ANALYSES.pop(job_id, None)
+    except document_worker.WorkCancelled:
+        with _PENDING_JOBS_LOCK:
+            ANALYSES.pop(job_id, None)
+        log.info("Job %s : analyse annulée, processus arrêté", job_id)
+    except HTTPException as exc:
+        _analysis_failed(job_id, exc.status_code, exc.detail, dict(exc.headers or {}))
+    except Exception as exc:  # noqa: BLE001 - recorded as a generic failure, logged by its class only
+        log.error("Job %s : échec inattendu de l'analyse (%s)", job_id, type(exc).__name__)
+        _analysis_failed(job_id, 500, STRINGS["document_worker_failed"], {})
+    finally:
+        with _PENDING_JOBS_LOCK:
+            _release_pending_place(user_sub)
+
+
+def _analysis_failed(job_id: str, status: int, detail: str, headers: dict) -> None:
+    with _PENDING_JOBS_LOCK:
+        entry = ANALYSES.get(job_id)
+        if entry is not None:
+            entry.update(state="failed", error=(status, detail, headers), created_at=time.time())
+
+
+def _analysis_of(job_id: str, user_sub: str) -> dict | None:
+    """The caller's analysis still in progress or failed, else None (someone
+    else's is never revealed). Lock held by the caller or not: a read."""
+    with _PENDING_JOBS_LOCK:
+        entry = ANALYSES.get(job_id)
+        return entry if entry is not None and entry["user_sub"] == user_sub else None
+
+
+def _take_failed_analysis(job_id: str, user_sub: str) -> HTTPException | None:
+    """A failed analysis is answered once, as the refusal it is, then forgotten."""
+    with _PENDING_JOBS_LOCK:
+        entry = ANALYSES.get(job_id)
+        if entry is None or entry["user_sub"] != user_sub or entry["state"] != "failed":
+            return None
+        del ANALYSES[job_id]
+    status, detail, headers = entry["error"]
+    return HTTPException(status_code=status, detail=detail, headers=headers or None)
+
+
+def _cancel_analysis(job_id: str, user_sub: str) -> bool:
+    """Cancels the caller's analysis in progress (kills its child process) or
+    forgets a failed one. False when there is none."""
+    with _PENDING_JOBS_LOCK:
+        entry = ANALYSES.get(job_id)
+        if entry is None or entry["user_sub"] != user_sub:
+            return False
+        if entry["state"] == "failed":
+            del ANALYSES[job_id]
+        else:
+            entry["cancel"].set()
+    return True
+
+
+def _sweep_stale_analyses() -> None:
+    """Failed analyses never asked for: forgotten after JOB_REVIEW_TTL_SECONDS."""
+    now = time.time()
+    with _PENDING_JOBS_LOCK:
+        for job_id in [
+            j for j, e in ANALYSES.items() if e["state"] == "failed" and now - e["created_at"] > JOB_REVIEW_TTL_SECONDS
+        ]:
+            del ANALYSES[job_id]
 
 
 # EXT-75, D-045 point 29 (passe finale, lot 2): the detection runs in a child
@@ -5410,6 +5603,12 @@ async def cancel_document(job_id: str, request: Request) -> JSONResponse:
     _document_user(request)
     if not _JOB_ID_PATTERN.fullmatch(job_id):
         raise HTTPException(status_code=404, detail=STRINGS["job_not_found_expired"])
+    # Passe finale, lot 2: during the analysis, its child process is killed.
+    user_sub = _document_user(request)
+    if _cancel_analysis(job_id, user_sub):
+        _record_audit_event(event="cancellation", job_id=job_id, format="inconnu", user=user_sub, theme="aucun")
+        log.info("Job %s : analyse annulée par son propriétaire", job_id)
+        return JSONResponse({"status": "cancelled"})
     job = _get_pending_job_for(job_id, request, pop=True)
     _record_audit_event(
         event="cancellation",
@@ -5579,9 +5778,12 @@ DOCUMENTS_API_SETTINGS = documents_api.DocumentsApiSettings.from_env()
 def _documents_api_deps() -> documents_api.DocumentsApiDeps:
     return documents_api.DocumentsApiDeps(
         run_document_work=_run_document_work,
-        detect=lambda request, raw, filename, theme, job_id: _detect_document_sync(
-            request, raw, filename, theme, job_id=job_id, render=False
+        start_analysis=lambda request, raw, filename, theme, job_id: _start_analysis(
+            request, raw, filename, theme, job_id, render=False
         ),
+        analysis_of=_analysis_of,
+        take_failed_analysis=_take_failed_analysis,
+        cancel_analysis=_cancel_analysis,
         pending_job=lambda job_id, request, pop: _get_pending_job_for(job_id, request, pop=pop),
         preview=_preview_image_sync,
         finalize=lambda request, job_id, excluded, zones, images, image_checked: _finalize_document_sync(

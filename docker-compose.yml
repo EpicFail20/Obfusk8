@@ -692,6 +692,21 @@ services:
       - "traefik.http.middlewares.preview-ratelimit.ratelimit.average=120"
       - "traefik.http.middlewares.preview-ratelimit.ratelimit.period=1m"
       - "traefik.http.middlewares.preview-ratelimit.ratelimit.burst=150"
+      # Dedicated router for /api/analysis/ (passe finale lot 2): the state of a
+      # document analysed in the background, asked by the waiting page every
+      # 2 s (30 per minute for one document). Same authentication and sign-in
+      # redirect as the document routes; limited per user (one analysis at a
+      # time is the usual case; 120 per minute leaves room for a few tabs).
+      - "traefik.http.routers.app-analysis.rule=Host(`${APP_DOMAIN}`) && PathPrefix(`/api/analysis/`)"
+      - "traefik.http.routers.app-analysis.entrypoints=websecure"
+      - "traefik.http.routers.app-analysis.tls=true"
+      - "traefik.http.routers.app-analysis.priority=100"
+      - "traefik.http.routers.app-analysis.middlewares=doc-auth-errors,strip-authorization,oidc-auth,analysis-ratelimit,gateway-secret@file"
+      - "traefik.http.routers.app-analysis.service=app"
+      - "traefik.http.middlewares.analysis-ratelimit.ratelimit.average=120"
+      - "traefik.http.middlewares.analysis-ratelimit.ratelimit.period=1m"
+      - "traefik.http.middlewares.analysis-ratelimit.ratelimit.burst=60"
+      - "traefik.http.middlewares.analysis-ratelimit.ratelimit.sourcecriterion.requestheadername=X-Auth-Request-User"
       # Dedicated router for the text API of the browser extension (/api/v1/,
       # app/text_api.py, docs/api-extension.en.md §7). Same authentication
       # chain as every other route. The routes only exist in the app when

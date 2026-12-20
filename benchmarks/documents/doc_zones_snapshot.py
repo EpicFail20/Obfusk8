@@ -71,7 +71,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from obfusk8_client import BASE_URL, HTTP_OK, cancel_job, login  # noqa: E402
+from obfusk8_client import BASE_URL, HTTP_OK, cancel_job, follow_analysis, login  # noqa: E402
 
 sys.path.insert(0, str(HERE.parent / "quality"))
 from build_quality_corpus import jsonl, records  # noqa: E402
@@ -220,8 +220,11 @@ def snapshot() -> dict[str, Any]:
     for theme in THEMES:
         for kind, (name, build, parse) in CASES.items():
             time.sleep(PACE)
-            response = session.post(
-                f"{BASE_URL}/api/detect", files={"file": (name, build(texts))}, data={"theme": theme}, timeout=180
+            response = follow_analysis(
+                session,
+                session.post(
+                    f"{BASE_URL}/api/detect", files={"file": (name, build(texts))}, data={"theme": theme}, timeout=180
+                ),
             )
             if response.status_code != HTTP_OK or 'name="job_id"' not in response.text:
                 raise RuntimeError(f"detect {kind} theme={theme or '-'}: HTTP {response.status_code}")

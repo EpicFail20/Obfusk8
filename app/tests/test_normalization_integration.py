@@ -36,6 +36,7 @@ from docx import Document as WordDocument
 from fastapi import FastAPI
 
 import main
+from tests.web_analysis import detect_review
 import text_api
 from tests.doc_headers import doc_headers
 from tests.test_main_units import _drive, _FakeRequest, _SyncUpload
@@ -123,7 +124,7 @@ def _finalize(job_id: str) -> dict:
 
 
 def _detect(filename: str, data: bytes) -> str:
-    response = _drive(main.detect_document(_FakeRequest(doc_headers()), file=_SyncUpload(filename, data), theme=""))
+    response = _drive(detect_review(_FakeRequest(doc_headers()), file=_SyncUpload(filename, data), theme=""))
     assert response.status_code == 200
     match = re.search(r'name="job_id" value="([0-9a-f]{32})"', bytes(response.body).decode("utf-8"))
     assert match

@@ -84,7 +84,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "app"))
 import e2e_extension_oidc as oidc
 
 import page_reading
-from obfusk8_client import BASE_URL, EXTENSION_ORIGIN, login, read_accounts
+from obfusk8_client import BASE_URL, EXTENSION_ORIGIN, follow_analysis, login, read_accounts
 from tests import synthetic_photos as photos
 
 DOCS = "/api/v1/documents"
@@ -257,6 +257,18 @@ def upload(
     response: requests.Response = client.post(
         f"{BASE_URL}{DOCS}", files={"file": (name, data)}, headers=headers, allow_redirects=False, timeout=600
     )
+    # Passe finale, lot 2: accepted at once (202, analysing), then the state asked as the extension does,
+    # down to the review (200) or the refusal (its status and message, as the upload answered them before).
+    deadline = time.monotonic() + 600
+    while response.status_code in (200, 202) and time.monotonic() < deadline:
+        try:
+            state = response.json()
+        except ValueError:
+            return response
+        if not (isinstance(state, dict) and state.get("state") == "analysing"):
+            return response
+        time.sleep(1)
+        response = client.get(f"{BASE_URL}{DOCS}/{state['job_id']}", headers=headers, allow_redirects=False, timeout=60)
     return response
 
 
@@ -266,7 +278,7 @@ def flow_pdf(token: str) -> None:
     response = upload(token, document, "essai-fictif.pdf")
     check(
         "PDF : dépôt avec le jeton",
-        response.status_code == 201,
+        response.status_code == 200,
         f"HTTP {response.status_code}, {time.monotonic() - started:.1f} s",
     )
     review = response.json()
@@ -315,7 +327,7 @@ def flow_docx(token: str) -> None:
     review = response.json()
     check(
         "DOCX : dépôt, image listée",
-        response.status_code == 201 and len(review.get("images", [])) == 1,
+        response.status_code == 200 and len(review.get("images", [])) == 1,
         f"HTTP {response.status_code}",
     )
     image = oidc.api("GET", f"{DOCS}/{review['job_id']}/images/0", token)
@@ -343,13 +355,13 @@ def flow_scanned(token: str) -> None:
         ("PDF « avec recherche », calque décalé", searchable_pdf(40.0), [0]),
     ):
         response = upload(token, document, "scan-fictif.pdf")
-        review = response.json() if response.status_code == 201 else {}
+        review = response.json() if response.status_code == 200 else {}
         check(
             f"{label} : pages lues par OCR et signalées",
-            response.status_code == 201 and review.get("scanned_pages") == expected and len(review["zones"]) > 0,
+            response.status_code == 200 and review.get("scanned_pages") == expected and len(review["zones"]) > 0,
             f"HTTP {response.status_code}, pages {review.get('scanned_pages')}, {len(review.get('zones', []))} zones",
         )
-        if response.status_code != 201:
+        if response.status_code != 200:
             continue
         oidc.api("POST", f"{DOCS}/{review['job_id']}/finalize", token, json={})
         result = oidc.api("GET", f"{DOCS}/{review['job_id']}/result", token)
@@ -370,8 +382,11 @@ def too_long(token: str, session: requests.Session) -> None:
         api.status_code == 400 and "trop long" in detail.lower(),
         f"HTTP {api.status_code}, {elapsed:.1f} s",
     )
-    web = session.post(
-        f"{BASE_URL}/api/detect", files={"file": ("l.pdf", document)}, headers={"Origin": BASE_URL}, timeout=600
+    web = follow_analysis(
+        session,
+        session.post(
+            f"{BASE_URL}/api/detect", files={"file": ("l.pdf", document)}, headers={"Origin": BASE_URL}, timeout=600
+        ),
     )
     check(
         "Trop long : même refus par l'interface web",
@@ -455,13 +470,13 @@ def flow_image_photos(token: str, session: requests.Session) -> None:
         started = time.monotonic()
         response = upload(token, _image_upload(shot, fmt), name)
         elapsed = time.monotonic() - started
-        review = response.json() if response.status_code == 201 else {}
+        review = response.json() if response.status_code == 200 else {}
         check(
             f"{label} : lue, zones proposées",
-            response.status_code == 201 and len(review.get("zones", [])) > 0,
+            response.status_code == 200 and len(review.get("zones", [])) > 0,
             f"HTTP {response.status_code}, {elapsed:.1f} s, {len(review.get('zones', []))} zones",
         )
-        if response.status_code != 201:
+        if response.status_code != 200:
             continue
         oidc.api("POST", f"{DOCS}/{review['job_id']}/finalize", token, json={})
         result = oidc.api("GET", f"{DOCS}/{review['job_id']}/result", token)
@@ -469,13 +484,13 @@ def flow_image_photos(token: str, session: requests.Session) -> None:
         check(f"{label} : image finale, aucune valeur relue (OCR orienté)", not left, left or "6 valeurs masquées")
     blurred = _image_upload(photos.Shot("illisible", blur=7.0, noise=0.3, quality=25, resolution=(900, 1200)), "JPEG")
     api = upload(token, blurred, "photo-floue-fictive.jpg")
-    review = api.json() if api.status_code == 201 else {}
+    review = api.json() if api.status_code == 200 else {}
     check(
         "Image floue : acceptée par l'API, confirmation demandée (D-073)",
-        api.status_code == 201 and review.get("unreadable_image") is True,
+        api.status_code == 200 and review.get("unreadable_image") is True,
         f"HTTP {api.status_code}",
     )
-    if api.status_code == 201:
+    if api.status_code == 200:
         refused = oidc.api("POST", f"{DOCS}/{review['job_id']}/finalize", token, json={})
         detail = refused.json().get("detail", "")
         check(
@@ -494,7 +509,9 @@ def flow_image_photos(token: str, session: requests.Session) -> None:
         )
         oidc.api("GET", f"{DOCS}/{review['job_id']}/result", token)
     origin = {"Origin": BASE_URL}
-    web = session.post(f"{BASE_URL}/api/detect", files={"file": ("p.jpg", blurred)}, headers=origin, timeout=600)
+    web = follow_analysis(
+        session, session.post(f"{BASE_URL}/api/detect", files={"file": ("p.jpg", blurred)}, headers=origin, timeout=600)
+    )
     web_job = re.search(r'name="job_id" value="([0-9a-f]{32})"', web.text)
     check(
         "Image floue : interface web, case de confirmation obligatoire",
@@ -512,8 +529,11 @@ def flow_image_photos(token: str, session: requests.Session) -> None:
         f"HTTP {without.status_code} puis {confirmed.status_code}",
     )
     sideways = _image_upload(photos.Shot("exif", exif_sideways=True, turn=1.5), "JPEG")
-    web = session.post(
-        f"{BASE_URL}/api/detect", files={"file": ("p.jpg", sideways)}, headers={"Origin": BASE_URL}, timeout=600
+    web = follow_analysis(
+        session,
+        session.post(
+            f"{BASE_URL}/api/detect", files={"file": ("p.jpg", sideways)}, headers={"Origin": BASE_URL}, timeout=600
+        ),
     )
     check("Image JPEG couchée : acceptée par l'interface web", web.status_code == 200, f"HTTP {web.status_code}")
 
@@ -533,13 +553,13 @@ def flow_photos(token: str, session: requests.Session) -> None:
         started = time.monotonic()
         response = upload(token, photos.photo_pdf(shot, sheet), "photo-fictive.pdf")
         elapsed = time.monotonic() - started
-        review = response.json() if response.status_code == 201 else {}
+        review = response.json() if response.status_code == 200 else {}
         check(
             f"{label} : lue par OCR, signalée",
-            response.status_code == 201 and review.get("scanned_pages") == [0] and len(review["zones"]) > 0,
+            response.status_code == 200 and review.get("scanned_pages") == [0] and len(review["zones"]) > 0,
             f"HTTP {response.status_code}, {elapsed:.1f} s, {len(review.get('zones', []))} zones",
         )
-        if response.status_code != 201:
+        if response.status_code != 200:
             continue
         oidc.api("POST", f"{DOCS}/{review['job_id']}/finalize", token, json={})
         result = oidc.api("GET", f"{DOCS}/{review['job_id']}/result", token)
@@ -555,8 +575,11 @@ def flow_photos(token: str, session: requests.Session) -> None:
         api.status_code == 400 and detail.startswith("Lecture insuffisante de la page 1"),
         f"HTTP {api.status_code}, {detail[:60]}",
     )
-    web = session.post(
-        f"{BASE_URL}/api/detect", files={"file": ("p.pdf", unreadable)}, headers={"Origin": BASE_URL}, timeout=600
+    web = follow_analysis(
+        session,
+        session.post(
+            f"{BASE_URL}/api/detect", files={"file": ("p.pdf", unreadable)}, headers={"Origin": BASE_URL}, timeout=600
+        ),
     )
     check(
         "Photo illisible : même refus par l'interface web",
@@ -572,7 +595,10 @@ def parity(token: str, session: requests.Session, other_session: requests.Sessio
         [f"Patient : {NAME}", "Rendez-vous le 12/03/2026 au 06 12 34 56 78", "camille.martin@exemple.invalid"]
     )
     origin = {"Origin": BASE_URL}
-    web = session.post(f"{BASE_URL}/api/detect", files={"file": ("p.pdf", document)}, headers=origin, timeout=600)
+    web = follow_analysis(
+        session,
+        session.post(f"{BASE_URL}/api/detect", files={"file": ("p.pdf", document)}, headers=origin, timeout=600),
+    )
     web_job = re.search(r'name="job_id" value="([0-9a-f]{32})"', web.text)
     finalized = session.post(
         f"{BASE_URL}/api/finalize", data={"job_id": web_job.group(1) if web_job else ""}, headers=origin, timeout=600
@@ -625,10 +651,10 @@ def long_document(token: str, pages: int, kind: str) -> None:
     elapsed = time.monotonic() - started
     check(
         f"{label} à travers la chaîne",
-        response.status_code in (201, 400),
-        f"HTTP {response.status_code}, {elapsed:.1f} s, {len(response.request.body or b'') // 1024} Kio envoyés",
+        response.status_code in (200, 400),
+        f"HTTP {response.status_code}, {elapsed:.1f} s, {len(data) // 1024} Kio envoyés",
     )
-    if response.status_code == 201:
+    if response.status_code == 200:
         review = response.json()
         print(f"    zones : {len(review['zones'])}")
         oidc.api("DELETE", f"{DOCS}/{review['job_id']}", token, headers={"Origin": EXTENSION_ORIGIN})

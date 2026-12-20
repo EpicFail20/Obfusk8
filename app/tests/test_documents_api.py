@@ -32,6 +32,8 @@ import json
 import logging
 import os
 import re
+import threading
+import time
 from collections.abc import Iterator, MutableMapping
 from pathlib import Path
 from typing import Any, cast
@@ -184,6 +186,19 @@ def _upload(app: FastAPI, payload: bytes, user: str = ALICE, **kwargs: Any) -> t
     status, headers, raw = _call(
         app, "POST", BASE, body, {**_headers(user, **headers_kw), "content-type": content_type}
     )
+    answer = json.loads(raw)
+    if status != 202:  # refused at admission (size, identity, quota, token, origin…)
+        return status, headers, answer
+    # Passe finale, lot 2: accepted at once, analysed in the background. The tests wait for the end of the
+    # analysis on the document thread, then ask for its state as the extension does.
+    return _analysed(app, answer["job_id"], user)
+
+
+def _analysed(app: FastAPI, job_id: str, user: str = ALICE) -> tuple[int, dict[str, str], Any]:
+    entry = main.ANALYSES.get(job_id)
+    if entry is not None and "future" in entry:
+        entry["future"].result(timeout=120)
+    status, headers, raw = _call(app, "GET", f"{BASE}/{job_id}", headers=_headers(user))
     return status, headers, json.loads(raw)
 
 
@@ -363,7 +378,7 @@ def test_firefox_origine_fixee_acceptee_autre_installation_refusee() -> None:
     # D-074: a pinned Firefox origin is listed like a Chrome one (the token is always required here).
     app = _app(allowed_origins=frozenset({EXT_ORIGIN, FIREFOX_ORIGIN}))
     status, _, review = _upload(app, _pdf([NAME]), origin=FIREFOX_ORIGIN)
-    assert status == 201, review
+    assert status == 200, review
     path = f"{BASE}/{review['job_id']}"
     other = "moz-extension://5a4f3e2d-1c0b-4a9f-8e7d-6c5b4a3f2e1d"
     assert _call(app, "GET", path, headers=_headers(origin=other))[0] == 403
@@ -380,7 +395,7 @@ def test_pdf_zones_en_unites_de_page_identiques_au_flux_web(app: FastAPI) -> Non
     clusters, divided by the preview zoom."""
     pdf = _pdf([f"Patient : {NAME}", "Sans nom"])
     status, headers, review = _upload(app, pdf)
-    assert status == 201
+    assert status == 200
     assert headers["cache-control"] == "no-store"
     assert review["kind"] == "pdf" and review["zoom"] == main.PREVIEW_ZOOM
     assert review["pages"] == [[595.0, 842.0]]
@@ -406,7 +421,7 @@ def test_rendu_html_inchange_et_absent_sans_render() -> None:
 
 def test_csv_positions_utf16(app: FastAPI) -> None:
     status, _, review = _upload(app, CSV, filename="f.csv")
-    assert status == 201 and review["kind"] == "csv"
+    assert status == 200 and review["kind"] == "csv"
     assert review["rows"][2] == [f"😀 {NAME}", "fin"]
     by_block = {zone["block"]: zone for zone in review["zones"]}
     assert (by_block["1:0"]["start"], by_block["1:0"]["start_utf16"]) == (0, 0)
@@ -418,7 +433,7 @@ def test_csv_positions_utf16(app: FastAPI) -> None:
 
 def test_docx_blocs_et_images(app: FastAPI) -> None:
     status, _, review = _upload(app, _docx(), filename="f.docx")
-    assert status == 201 and review["kind"] == "docx"
+    assert status == 200 and review["kind"] == "docx"
     assert [block["text"] for block in review["blocks"]] == [f"Patient : {NAME}", "Compte rendu fictif 😀 sans nom"]
     (zone,) = review["zones"]
     assert (zone["start"], zone["end"]) == (10, 10 + len(NAME))
@@ -449,7 +464,7 @@ def test_theme_inconnu_422_et_champ_en_trop_400(app: FastAPI) -> None:
 def test_theme_connu_transmis(app: FastAPI) -> None:
     theme = next(iter(main.THEMES))
     status, _, review = _upload(app, CSV, filename="f.csv", theme=theme)
-    assert (status, review["theme"]) == (201, theme)
+    assert (status, review["theme"]) == (200, theme)
 
 
 def test_taille_et_type_comme_le_web(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -496,11 +511,11 @@ def test_identifiant_mal_forme_404(app: FastAPI) -> None:
 def test_quota_commun_au_web_et_a_l_extension(app: FastAPI) -> None:
     for _ in range(2):
         main._detect_document_sync(_web_request(), CSV, "f.csv", "")
-    assert _upload(app, CSV, filename="f.csv")[0] == 201
+    assert _upload(app, CSV, filename="f.csv")[0] == 200
     status, headers, body = _upload(app, CSV, filename="f.csv")
     assert status == 429 and int(headers["retry-after"]) > 0
     assert body["detail"] == STRINGS["too_many_pending_jobs_user"].format(count=3)
-    assert _upload(app, CSV, filename="f.csv", user=BOB)[0] == 201
+    assert _upload(app, CSV, filename="f.csv", user=BOB)[0] == 200
 
 
 def test_annulation_libere_la_place(app: FastAPI) -> None:
@@ -508,7 +523,7 @@ def test_annulation_libere_la_place(app: FastAPI) -> None:
     assert _upload(app, CSV, filename="f.csv")[0] == 429
     status, _, raw = _call(app, "DELETE", f"{BASE}/{ids[0]}", headers=_headers())
     assert (status, json.loads(raw)) == (200, {"status": "cancelled"})
-    assert _upload(app, CSV, filename="f.csv")[0] == 201
+    assert _upload(app, CSV, filename="f.csv")[0] == 200
     assert _call(app, "DELETE", f"{BASE}/{ids[0]}", headers=_headers())[0] == 404
 
 
@@ -665,11 +680,84 @@ def test_erreur_inattendue_500_generique(app: FastAPI, caplog: pytest.LogCapture
     def broken(*args: Any) -> Any:
         raise RuntimeError(f"contenu {NAME}")
 
-    failing = _app(detect=broken)
+    failing = _app(start_analysis=broken)
     status, headers, body = _upload(failing, CSV, filename="f.csv")
     assert (status, body["detail"]) == (500, STRINGS["text_api_internal_error"])
     assert body["request_id"] == headers["x-request-id"]
     assert NAME not in caplog.text
+
+
+def test_erreur_inattendue_pendant_l_analyse(
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Passe finale, lot 2: an unexpected error of the background analysis is answered once, generic,
+    by the state request; nothing of the document in the logs."""
+
+    def broken(*args: Any) -> Any:
+        raise RuntimeError(f"contenu {NAME}")
+
+    monkeypatch.setattr(main, "_detect_reserved", broken)
+    status, _, body = _upload(app, CSV, filename="f.csv")
+    assert (status, body["detail"]) == (500, STRINGS["document_worker_failed"])
+    assert NAME not in caplog.text
+
+
+# --- passe finale, lot 2: analysis in the background ------------------------------------------
+
+
+def _blocked_analysis(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
+    """The analysis waits until the returned event is set (or 30 s), then fails: a slow document."""
+    release = threading.Event()
+
+    def slow(*args: Any, **kwargs: Any) -> Any:
+        cancel = args[8] if len(args) > 8 else kwargs.get("cancel")
+        for _ in range(300):
+            if release.is_set() or (cancel is not None and cancel.is_set()):
+                break
+            time.sleep(0.1)
+        if cancel is not None and cancel.is_set():
+            raise main.document_worker.WorkCancelled
+        raise HTTPException(status_code=400, detail="lent")
+
+    monkeypatch.setattr(main, "_detect_reserved", slow)
+    return release
+
+
+def test_depot_repond_tout_de_suite_puis_etat(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
+    release = _blocked_analysis(monkeypatch)
+    body, content_type = _multipart(CSV, filename="f.csv")
+    started = time.monotonic()
+    status, _, raw = _call(app, "POST", BASE, body, {**_headers(), "content-type": content_type})
+    answer = json.loads(raw)
+    assert time.monotonic() - started < 5, "the upload waited for the analysis"
+    assert status == 202 and answer["state"] == "analysing" and len(answer["job_id"]) == 32
+    job_id = answer["job_id"]
+    status, _, raw = _call(app, "GET", f"{BASE}/{job_id}", headers=_headers())
+    assert (status, json.loads(raw)) == (200, {"job_id": job_id, "state": "analysing"})
+    # Someone else never sees it, nor cancels it.
+    assert _call(app, "GET", f"{BASE}/{job_id}", headers=_headers(BOB))[0] == 404
+    assert _call(app, "DELETE", f"{BASE}/{job_id}", headers=_headers(BOB))[0] == 404
+    release.set()
+    main.ANALYSES[job_id]["future"].result(timeout=30)
+    # Its refusal is answered once, then the job is unknown.
+    status, _, raw = _call(app, "GET", f"{BASE}/{job_id}", headers=_headers())
+    assert (status, json.loads(raw)["detail"]) == (400, "lent")
+    assert _call(app, "GET", f"{BASE}/{job_id}", headers=_headers())[0] == 404
+
+
+def test_annulation_pendant_l_analyse_libere_la_place(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The extension's erasures (D-015) delete the job during the analysis: nothing left, place given back."""
+    _blocked_analysis(monkeypatch)
+    body, content_type = _multipart(CSV, filename="f.csv")
+    _, _, raw = _call(app, "POST", BASE, body, {**_headers(), "content-type": content_type})
+    job_id = json.loads(raw)["job_id"]
+    future = main.ANALYSES[job_id]["future"]
+    status, _, raw = _call(app, "DELETE", f"{BASE}/{job_id}", headers=_headers())
+    assert (status, json.loads(raw)) == (200, {"status": "cancelled"})
+    future.result(timeout=30)
+    assert job_id not in main.ANALYSES and job_id not in main.PENDING_JOBS
+    assert main._PENDING_RESERVATIONS.get(ALICE, 0) == 0
+    assert _call(app, "GET", f"{BASE}/{job_id}", headers=_headers())[0] == 404
 
 
 def test_reponse_sans_cache_ni_interpretation(app: FastAPI) -> None:

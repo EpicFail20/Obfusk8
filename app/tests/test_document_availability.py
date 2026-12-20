@@ -43,6 +43,7 @@ import uvloop
 from fastapi import HTTPException, Request, UploadFile
 
 import main
+from tests.web_analysis import detect_review
 from tests.doc_headers import TEST_ORIGIN, doc_headers
 from tests.test_main_units import _asgi_request, _FakeRequest, _multipart_file_body, _SyncUpload
 
@@ -79,7 +80,7 @@ def _req(headers: dict[str, str]) -> Request:
 
 
 def _detect(headers: dict[str, str], payload: bytes = b"nom,ville\nJean,Paris\n") -> Any:
-    return _run(main.detect_document(_req(headers), file=cast(UploadFile, _SyncUpload("f.csv", payload)), theme=""))
+    return _run(detect_review(_req(headers), file=cast(UploadFile, _SyncUpload("f.csv", payload)), theme=""))
 
 
 def _job_id(response: Any) -> str:

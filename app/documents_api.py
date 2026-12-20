@@ -141,8 +141,15 @@ class DocumentsApiDeps:
 
     # Runs a function on the single document thread (D-019).
     run_document_work: Callable[..., Awaitable[Any]]
-    # main._detect_document_sync with render=False: (request, raw, filename, theme, job_id).
-    detect: Callable[[Request, bytes, str | None, str, str], Any]
+    # main._start_analysis with render=False (passe finale lot 2): admits the document (size, identity,
+    # quota: refused at once) and starts its analysis in the background: (request, raw, filename, theme, job_id).
+    start_analysis: Callable[[Request, bytes, str | None, str, str], None]
+    # main._analysis_of: the caller's analysis still running or failed, else None: (job_id, user).
+    analysis_of: Callable[[str, str], Any]
+    # main._take_failed_analysis: a failed analysis, answered once as its refusal: (job_id, user).
+    take_failed_analysis: Callable[[str, str], HTTPException | None]
+    # main._cancel_analysis: cancels the caller's analysis (kills its child process): (job_id, user) -> found.
+    cancel_analysis: Callable[[str, str], bool]
     # main._get_pending_job_for: (job_id, request, pop) -> job, 404 if not the caller's.
     pending_job: Callable[[str, Request, bool], dict[str, Any]]
     # main._preview_image_sync: (job_id, page, request) -> PNG/JPEG response.
@@ -381,10 +388,12 @@ class _DocumentsApi:
             self._guard(request, changes_state=True)
             raw, filename, theme = await self._read_upload(request)
             job_id = uuid.uuid4().hex
-            await self.deps.run_document_work(self.deps.detect, request, raw, filename, theme, job_id)
-            job = self.deps.pending_job(job_id, request, False)
-            log.info("API documents %s : travail %s créé (%s, %d octet(s))", request_id, job_id, job["kind"], len(raw))
-            return JSONResponse(status_code=201, content=self._review(job_id, job))
+            # Passe finale, lot 2: admitted now, analysed in the background; the extension asks for its state.
+            self.deps.start_analysis(request, raw, filename, theme, job_id)
+            log.info(
+                "API documents %s : travail %s admis, analyse en cours (%d octet(s))", request_id, job_id, len(raw)
+            )
+            return JSONResponse(status_code=202, content={"job_id": job_id, "state": "analysing"})
 
         return await self._run(request, "upload", handle)
 
@@ -417,8 +426,13 @@ class _DocumentsApi:
 
     async def review(self, request: Request) -> Response:
         async def handle(request_id: str) -> Response:
-            self._guard(request, changes_state=False)
+            user = self._guard(request, changes_state=False)
             job_id = self._job_id(request.path_params["job_id"])
+            refusal = self.deps.take_failed_analysis(job_id, user)
+            if refusal is not None:
+                raise refusal
+            if self.deps.analysis_of(job_id, user) is not None:
+                return JSONResponse(content={"job_id": job_id, "state": "analysing"})
             job = self.deps.pending_job(job_id, request, False)
             return JSONResponse(content=self._review(job_id, job))
 
@@ -632,6 +646,13 @@ class _DocumentsApi:
                     event="deletion", job_id=job_id, format=result.kind, user=user, channel="extension"
                 )
                 return JSONResponse(content={"status": "deleted"})
+            if self.deps.cancel_analysis(job_id, user):
+                # Passe finale, lot 2: during the analysis (its child process is killed), erasures included.
+                self.deps.record_audit(
+                    event="cancellation", job_id=job_id, format="inconnu", user=user, theme="aucun", channel="extension"
+                )
+                log.info("API documents %s : analyse du travail %s annulée par son propriétaire", request_id, job_id)
+                return JSONResponse(content={"status": "cancelled"})
             job = self.deps.pending_job(job_id, request, True)
             self.deps.record_audit(
                 event="cancellation",

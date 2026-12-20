@@ -179,8 +179,14 @@ D-069, ou dont une page numérisée n'a pas pu être lue par l'OCR ou l'a été 
 
 **`POST /api/v1/documents`** — `multipart/form-data` : `file` (obligatoire) et `theme` (facultatif ; clé d'un thème de
 `GET /api/v1/version`, 422 sinon). Tout autre champ : 400. Taille `MAX_UPLOAD_MB`, antivirus, type déterminé par le contenu, quota
-**commun avec l'interface web** (`MAX_PENDING_JOBS_PER_USER`, `MAX_PENDING_JOBS`). **Synchrone** : la réponse arrive à la fin de la
-détection (au plus `MAX_DETECTION_SECONDS`, 90 s, plus l'attente du fil documents). Réponse 201 :
+**commun avec l'interface web** (`MAX_PENDING_JOBS_PER_USER`, `MAX_PENDING_JOBS`). **Analyse en arrière-plan** (passe finale, lot 2) :
+taille, identité et quota sont contrôlés tout de suite (refus dans la réponse au dépôt) ; sinon **202**
+`{"job_id": "<32 hex>", "state": "analysing"}`, et l'analyse (antivirus, type, détection) tourne dans un processus fils arrêté à
+l'échéance (`MAX_DETECTION_SECONDS`, 90 s, plus `DETECTION_KILL_MARGIN_SECONDS`, 10 s). Le client interroge
+`GET /api/v1/documents/{job_id}` (l'extension : chaque seconde) : `{"job_id", "state": "analysing"}` tant qu'elle tourne, puis la
+révision ci-dessous (200), ou le refus de l'analyse, **une fois**, avec son statut et son message (400 document illisible ou trop long,
+503 antivirus…), après quoi le travail est inconnu (404). `DELETE` pendant l'analyse l'annule (processus arrêté, place libérée,
+audit `cancellation`). Révision :
 
 ```json
 {"job_id": "<32 hex>", "kind": "pdf", "theme": null, "expires_in_seconds": 900, "unlocated": {},
@@ -204,7 +210,8 @@ détection (au plus `MAX_DETECTION_SECONDS`, 90 s, plus l'attente du fil documen
 - `group` : zones d'une même valeur répétée ; l'interface web décoche toutes les zones d'un groupe d'un seul clic.
 - Ces données contiennent le texte du document : à garder en mémoire de la page seulement, jamais dans un stockage.
 
-**`GET /api/v1/documents/{job_id}`** — la même révision tant que le travail est en attente (`JOB_REVIEW_TTL_SECONDS`, 15 min).
+**`GET /api/v1/documents/{job_id}`** — l'état de l'analyse (`{"job_id", "state": "analysing"}`), puis la même révision tant que le
+travail est en attente (`JOB_REVIEW_TTL_SECONDS`, 15 min).
 **`GET …/pages/{n}`** — aperçu PNG (PDF) ou image d'origine (image) de la page `n`. **`GET …/images/{i}`** — image `i` d'un DOCX
 (PNG, JPEG, GIF, BMP jusqu'à `MAX_DOCX_IMAGE_PREVIEW_BYTES` ; sinon 404 « aperçu indisponible »).
 

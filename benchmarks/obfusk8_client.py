@@ -130,6 +130,27 @@ def login(user: str | None = None, password: str | None = None) -> requests.Sess
 _JOB_ID = re.compile(r'name="job_id" value="([0-9a-f]{32})"')
 
 
+# Passe finale, lot 2: /api/detect answers a waiting page at once (202) and the
+# document is analysed in the background; the page reloads /api/analysis/<job>
+# until the review (or the refusal). The benchmarks follow it the same way.
+_STATE_URL = re.compile(r"url=/api/analysis/([0-9a-f]{32})")
+ANALYSIS_POLL_SECONDS = 1.0
+ANALYSIS_TIMEOUT_SECONDS = 300
+
+
+def follow_analysis(session: Any, response: Any) -> Any:
+    """The final answer of an upload to /api/detect: the review page, or the
+    refusal (status and message as /api/detect answered them before)."""
+    deadline = time.monotonic() + ANALYSIS_TIMEOUT_SECONDS
+    while response.status_code in (200, 202) and time.monotonic() < deadline:
+        found = _STATE_URL.search(response.text)
+        if found is None:
+            return response
+        time.sleep(ANALYSIS_POLL_SECONDS)
+        response = session.get(f"{BASE_URL}/api/analysis/{found.group(1)}", timeout=60)
+    return response
+
+
 def cancel_job(session: Any, review_page: str) -> None:
     """Cancels the document whose review page is given, so that a benchmark
     never holds more than one pending document: since D-048 a user may hold

@@ -31,6 +31,7 @@ from fastapi import HTTPException
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import main  # noqa: E402
+from tests.web_analysis import detect_review  # noqa: E402
 import pymupdf as fitz  # noqa: E402
 
 
@@ -1044,7 +1045,7 @@ def test_detect_theme_non_fiable_est_assaini_et_borne(monkeypatch):
     hostile_theme = "medical\u202e" + ("a" * 500)
     upload = _SyncUpload("t.csv", b"nom,ville\nJean Dupont,Paris\n")
 
-    detect_resp = _drive(main.detect_document(_FakeRequest(doc_headers()), file=upload, theme=hostile_theme))
+    detect_resp = _drive(detect_review(_FakeRequest(doc_headers()), file=upload, theme=hostile_theme))
     assert detect_resp.status_code == 200
 
     with main._PENDING_JOBS_LOCK:
@@ -1218,7 +1219,8 @@ def test_upload_sous_le_plafond_passe_normalement(monkeypatch):
         body_chunks=[body], content_length=len(body),
     )
     try:
-        assert status == 200, resp_body[:300]
+        # Passe finale, lot 2: accepted at once (202, waiting page), analysed in the background.
+        assert status == 202, resp_body[:300]
         assert consumed == 1
         for name, value in _EXPECTED_SECURITY_HEADERS.items():
             assert headers.get(name) == value, f"header {name} missing/incorrect"

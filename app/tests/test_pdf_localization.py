@@ -38,6 +38,7 @@ import pymupdf as fitz
 import pytest
 
 import main
+from tests.web_analysis import detect_review
 from tests.doc_headers import doc_headers
 from tests.test_main_units import _drive, _FakeRequest, _SyncUpload
 
@@ -216,7 +217,7 @@ def test_localisation_incomplete_comptee(monkeypatch):
 
 def _detect_page(monkeypatch: pytest.MonkeyPatch, text: str) -> tuple[str, str]:
     _person_entity(monkeypatch)
-    response = _drive(main.detect_document(_FakeRequest(doc_headers()), file=_SyncUpload("t.pdf", _pdf(text)), theme=""))
+    response = _drive(detect_review(_FakeRequest(doc_headers()), file=_SyncUpload("t.pdf", _pdf(text)), theme=""))
     assert response.status_code == 200
     with main._PENDING_JOBS_LOCK:
         job_id = next(iter(main.PENDING_JOBS))

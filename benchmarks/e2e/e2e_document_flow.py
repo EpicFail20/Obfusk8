@@ -41,7 +41,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from obfusk8_client import BASE_URL as BASE
-from obfusk8_client import login
+from obfusk8_client import follow_analysis, login
 
 TEXT = "Le patient Isabelle FONTAINE, née le 03/11/1980, joignable au 06 11 22 33 44, habite à Lyon."
 FIXTURES = Path(__file__).resolve().parents[2] / "app" / "tests" / "fixtures"
@@ -113,7 +113,9 @@ for theme in THEMES:
     for kind, (name, build) in CASES.items():
         time.sleep(PACE)
         t0 = time.monotonic()
-        r = s.post(f"{BASE}/api/detect", files={"file": (name, build())}, data={"theme": theme}, timeout=120)
+        r = follow_analysis(
+            s, s.post(f"{BASE}/api/detect", files={"file": (name, build())}, data={"theme": theme}, timeout=120)
+        )
         dt = time.monotonic() - t0
         m = re.search(r'name="job_id" value="([0-9a-f]{32})"', r.text)
         zones = len(set(re.findall(r'data-id="([0-9a-f]{12})"', r.text)))

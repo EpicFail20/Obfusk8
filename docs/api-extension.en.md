@@ -178,8 +178,13 @@ or was read too poorly, D-071, the message naming the page; 400 for an image rea
 
 **`POST /api/v1/documents`** — `multipart/form-data`: `file` (required) and `theme` (optional; a theme key from
 `GET /api/v1/version`, else 422). Any other field: 400. Size `MAX_UPLOAD_MB`, antivirus, type from the content, quota **shared with the
-web interface** (`MAX_PENDING_JOBS_PER_USER`, `MAX_PENDING_JOBS`). **Synchronous**: the answer comes at the end of the detection (at
-most `MAX_DETECTION_SECONDS`, 90 s, plus the wait for the document thread). Response 201:
+web interface** (`MAX_PENDING_JOBS_PER_USER`, `MAX_PENDING_JOBS`). **Background analysis** (passe finale, lot 2): size, identity and quota
+are checked at once (refusal in the upload's answer); otherwise **202** `{"job_id": "<32 hex>", "state": "analysing"}`, and the analysis
+(antivirus, type, detection) runs in a child process stopped at the deadline (`MAX_DETECTION_SECONDS`, 90 s, plus
+`DETECTION_KILL_MARGIN_SECONDS`, 10 s). The client asks `GET /api/v1/documents/{job_id}` (the extension: every second):
+`{"job_id", "state": "analysing"}` while it runs, then the review below (200), or the analysis's refusal, **once**, with its status
+and message (400 unreadable or too long document, 503 antivirus…), after which the job is unknown (404). `DELETE` during the analysis
+cancels it (process stopped, place freed, audit `cancellation`). Review:
 
 ```json
 {"job_id": "<32 hex>", "kind": "pdf", "theme": null, "expires_in_seconds": 900, "unlocated": {},
@@ -203,7 +208,8 @@ most `MAX_DETECTION_SECONDS`, 90 s, plus the wait for the document thread). Resp
 - `group`: zones of the same repeated value; the web interface unchecks every zone of a group in one click.
 - This data contains the document's text: keep it in the page's memory only, never in any storage.
 
-**`GET /api/v1/documents/{job_id}`** — the same review while the job is pending (`JOB_REVIEW_TTL_SECONDS`, 15 min).
+**`GET /api/v1/documents/{job_id}`** — the analysis's state (`{"job_id", "state": "analysing"}`), then the same review while the job
+is pending (`JOB_REVIEW_TTL_SECONDS`, 15 min).
 **`GET …/pages/{n}`** — PNG preview (PDF) or original image (image) of page `n`. **`GET …/images/{i}`** — image `i` of a DOCX (PNG,
 JPEG, GIF, BMP up to `MAX_DOCX_IMAGE_PREVIEW_BYTES`; otherwise 404 "no preview").
 

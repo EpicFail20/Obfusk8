@@ -37,7 +37,7 @@ import pymupdf as fitz
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from obfusk8_client import BASE_URL as BASE
-from obfusk8_client import login
+from obfusk8_client import follow_analysis, login
 
 MONO = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
 PACE = float(os.environ.get("E2E_PACE", "13"))
@@ -65,8 +65,11 @@ session = login()
 failures = 0
 for name, text in CASES.items():
     time.sleep(PACE)
-    response = session.post(
-        f"{BASE}/api/detect", files={"file": (f"{name}.pdf", make_pdf(text))}, data={"theme": ""}, timeout=120
+    response = follow_analysis(
+        session,
+        session.post(
+            f"{BASE}/api/detect", files={"file": (f"{name}.pdf", make_pdf(text))}, data={"theme": ""}, timeout=120
+        ),
     )
     job = re.search(r'name="job_id" value="([0-9a-f]{32})"', response.text)
     warned = "localization-warning" in response.text
