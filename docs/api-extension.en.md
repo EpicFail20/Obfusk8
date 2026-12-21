@@ -241,6 +241,32 @@ before downloading.
 `readTimeout` (60 s by default) bounds **reading the request**, body included. Measurements and the client's timeout: the phase report
 (`docs/phase-documents-report.md`).
 
+### 2.5 Security events: `POST /api/v1/events` (final pass, lot 4; D-045 point 36, D-081)
+
+Disabled by default (`ENABLE_SECURITY_EVENTS`, requires `ENABLE_EXTENSION_OIDC`): the route does not exist. Sent by the extension's
+service worker only: the extension's token **always required** (whatever `EXTENSION_REQUIRE_BEARER` says), its client checked
+(`EXTENSION_ALLOWED_AZP`, D-077), the extension's `Origin` **required**.
+
+Body (JSON, 512 bytes at most, exactly these three fields):
+
+| Field | Values |
+|---|---|
+| `type` | `warned_bypass` ("Continue anyway" in the warned mode), `host_access_removed`, `host_access_restored` (a site's, or the server's, permission withdrawn or given back), `policy_invalid` (the extension's policy is invalid) |
+| `site` | a host name only (`chatgpt.com`), or `null`; never a URL, a path or a query |
+| `mode` | `guided`, `warned`, `forced` |
+
+Answers: 201 `{"status":"recorded"}`; 401 `bearer_required`; 403 (identity, client, origin); 413 (body too large); 422
+`security_event_invalid` (unknown type, extra or missing field, a site that is not a host name). A refusal writes nothing.
+Client behaviour: 2xx sent; 401, 429, 5xx or server out of reach: keep it and retry later (bounded queue in `storage.session`, 50
+events, the oldest leaving first, erased with everything else); any other refusal: drop the event.
+
+**Dedicated journal** `AUDIT_DIR/security-events.log`, separate from the document audit, one JSON line per event: `timestamp` (server),
+`event`, `user` (`sub`), `site`, `mode`, `client`, `request_id`. Never a text, a length, a file name or a path. The server also writes
+`image_confirmation` there when an image confirmed without readable text (D-073) is finalized, with the job's id as `request_id` (the
+link with `audit.log`) and the channel; this type is never accepted from a client. Rotated every night; files older than
+`SECURITY_EVENTS_RETENTION_DAYS` deleted (**30 by default, to be set by the DPO**, with the access to the journal and the agents'
+information: `docs/note-agents-evenements.en.md`). Traefik router `app-events`: 30 requests a minute per user (burst 20), 1 KiB body.
+
 ## 3. Errors
 
 Same format as the application's existing errors (`detail` field), plus the correlation identifier:

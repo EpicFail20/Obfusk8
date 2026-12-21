@@ -244,6 +244,33 @@ fichier final (PDF, image) avant téléchargement.
 par défaut) ; `readTimeout` (60 s par défaut) borne la **lecture de la requête**, corps compris. Mesures et délai du client : compte rendu
 de la phase (`docs/phase-documents-report.md`).
 
+### 2.5 Événements de sécurité : `POST /api/v1/events` (passe finale, lot 4 ; D-045 point 36, D-081)
+
+Désactivée par défaut (`ENABLE_SECURITY_EVENTS`, exige `ENABLE_EXTENSION_OIDC`) : la route n'existe pas. Envoyée par le service
+d'arrière-plan de l'extension seulement : jeton de l'extension **toujours exigé** (quel que soit `EXTENSION_REQUIRE_BEARER`), client
+vérifié (`EXTENSION_ALLOWED_AZP`, D-077), `Origin` de l'extension **exigée**.
+
+Corps (JSON, 512 octets au plus, exactement ces trois champs) :
+
+| Champ | Valeurs |
+|---|---|
+| `type` | `warned_bypass` (« Continuer quand même » en mode averti), `host_access_removed`, `host_access_restored` (autorisation d'un site, ou du serveur, retirée ou rétablie), `policy_invalid` (stratégie de l'extension invalide) |
+| `site` | nom d'hôte seul (`chatgpt.com`), ou `null` ; jamais d'URL, de chemin ni de paramètre |
+| `mode` | `guided`, `warned`, `forced` |
+
+Réponses : 201 `{"status":"recorded"}` ; 401 `bearer_required` ; 403 (identité, client, origine) ; 413 (corps trop grand) ; 422
+`security_event_invalid` (type inconnu, champ en trop ou absent, site qui n'est pas un nom d'hôte). Un refus n'écrit rien.
+Conduite du client : 2xx envoyé ; 401, 429, 5xx ou serveur injoignable : garder et réessayer plus tard (file bornée en `storage.session`,
+50 événements, la plus ancienne partant en premier, effacée avec le reste) ; tout autre refus : abandonner l'événement.
+
+**Journal dédié** `AUDIT_DIR/security-events.log`, distinct de l'audit documentaire, une ligne JSON par événement : `timestamp`
+(serveur), `event`, `user` (`sub`), `site`, `mode`, `client`, `request_id`. Jamais de texte, de longueur, de nom de fichier ni de chemin.
+Le serveur y écrit aussi `image_confirmation` à la finalisation d'une image confirmée sans texte lisible (D-073), avec l'identifiant du
+travail en `request_id` (lien avec `audit.log`) et le canal ; ce type n'est jamais accepté d'un client. Rotation chaque nuit ;
+fichiers plus anciens que `SECURITY_EVENTS_RETENTION_DAYS` supprimés (**30 par défaut, à fixer par la DPO**, avec l'accès au journal et
+l'information des agents : `docs/note-agents-evenements.md`). Routeur Traefik `app-events` : 30 requêtes par minute et par
+utilisateur (rafale 20), corps de 1 Kio.
+
 ## 3. Erreurs
 
 Même format que les erreurs existantes de l'application (champ `detail`), plus l'identifiant de corrélation :

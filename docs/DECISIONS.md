@@ -634,6 +634,8 @@ Compilée depuis le dépôt (décisions, constats, comptes rendus) ; ordre propo
     (« Continuer quand même »), le retrait et le rétablissement d'une autorisation d'hôte (EXT-E-24), les confirmations (image sans texte
     lisible, D-073) et les désactivations de contrôle. **La DPO fixe les modalités** : durée de conservation, accès, information des
     agents. Jamais de contenu (ni texte, ni nom de fichier).
+    **Implémenté (passe finale, lot 4, D-081)** : `ENABLE_SECURITY_EVENTS`, `SECURITY_EVENTS_RETENTION_DAYS` (30 par défaut, à fixer par
+    la DPO), note d'information proposée `docs/note-agents-evenements.md`. **Pour le pilote** : durée, accès, diffusion de la note.
 
 ## D-046 — Keycloak réservé au laboratoire — décision humaine du 2026-10-07
 
@@ -1539,3 +1541,30 @@ Mise en œuvre de D-045 point 28 (backlog de détection, point 11). Choix réver
    images (un logo d'en-tête pèse peu ; une capture d'une demi-page, la moitié d'une page numérisée).
 
 **Limite consignée** : EXT-81 (partie cachée d'une image recadrée).
+
+## D-081 — Passe finale, lot 4 : journal des événements de sécurité de l'extension — choix proposés (2026-12-21, à valider)
+
+**Contexte** : décision de principe du 2026-12-20 (D-045 point 36, extension D-027) ; modalités fixées par la DPO. Prompt de la
+passe finale, lot 4.
+
+**Choix réversibles, appliqués et proposés** :
+1. **Route** `POST /api/v1/events` (`app/events_api.py`, drapeau `ENABLE_SECURITY_EVENTS`, exige `ENABLE_EXTENSION_OIDC`) : jeton
+   **toujours** exigé, client (`azp`/`appid`) vérifié, `Origin` exigée ; corps strict de trois champs, 512 octets au plus. Routeur
+   `app-events` (30 par minute et par utilisateur, rafale 20 ; corps 1 Kio).
+2. **Événements** (liste fermée) : `warned_bypass`, `host_access_removed`, `host_access_restored`, `policy_invalid` (envoyés par
+   l'extension) ; `image_confirmation` (écrit par le serveur à la finalisation, lié à `audit.log` par l'identifiant du travail : le
+   champ `image_check_confirmed` de l'audit est gardé). Autres contournements recherchés à l'étape A : aucun autre dans l'extension (le
+   mode guidé n'a pas de contrôle à contourner ; « Nouveau prompt » et l'effacement ne désactivent rien).
+3. **Retrait d'autorisation** : comparaison avec la dernière liste connue des hôtes non autorisés (`storage.session`, clé
+   `access_snapshot`) ; au premier regard d'une session du navigateur, un hôte déjà sans autorisation compte comme retiré (dit une fois
+   par session). Retrait de l'autorisation du **serveur** : l'événement attend dans la file, puisque le serveur n'est plus joignable.
+4. **Stratégie invalide** : un événement par session du navigateur ; le mode indiqué est celui de la construction.
+5. **File** de l'extension : `storage.session` (clé `security_events`), 50 événements, la plus ancienne part en premier ; vidée dans
+   l'ordre, un événement à la fois ; 401, 429, 5xx ou serveur injoignable : gardé ; autre refus : abandonné. Effacée par l'effacement
+   complet (jamais par « Nouveau prompt » ni par l'échéance du travail). Construction `oidc` seulement.
+6. **Conservation** : rotation chaque nuit, `SECURITY_EVENTS_RETENTION_DAYS` fichiers gardés (30 par défaut, **à fixer par la
+   DPO**). **Accès** : celui du dossier d'audit (fichier 600, lecture par l'administrateur de l'hôte) ; tout accès plus fin est à
+   définir avec la DPO. Note d'information des agents proposée : `docs/note-agents-evenements.md` (FR/EN).
+
+**Écartés** : journaliser dans `audit-extension.log` (mélange avec l'audit, rotation commune) ; envoyer depuis le script de contenu
+(il n'a pas le jeton, et ne doit pas l'avoir) ; inclure l'URL de la page (contenu possible dans le chemin).
