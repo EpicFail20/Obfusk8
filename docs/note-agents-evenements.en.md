@@ -8,7 +8,8 @@ server records an event:
 - you chose "Continue anyway" on an AI site (warned mode);
 - the extension's permission on an AI site, or on the obfusk8 server, was withdrawn, then given back;
 - the extension's configuration on your workstation is invalid;
-- you confirmed that an image contained no text to mask.
+- you confirmed that an image contained no text to mask;
+- you chose to keep a chart or a SmartArt of a Word document (type of object, with or without detected data).
 
 **What an event contains**: the date and time, your technical account identifier, the type of event, the name of the site (for
 example `chatgpt.com`, without a page address) and the protection mode in force.

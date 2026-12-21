@@ -210,6 +210,10 @@ cancels it (process stopped, place freed, audit `cancellation`). Review:
 
 **`GET /api/v1/documents/{job_id}`** — the analysis's state (`{"job_id", "state": "analysing"}`), then the same review while the job
 is pending (`JOB_REVIEW_TTL_SECONDS`, 15 min).
+- **DOCX, objects** (D-084): `objects`, charts, SmartArt and other graphic objects: `index`, `kind` (`chart`, `smartart`, `other`),
+  `location` (block label), `page` (**estimated**, `null` outside the body), `text`, `zones` (detections in that text: `start`, `end`,
+  `start_utf16`, `end_utf16`, `entity_types`). Absent from an earlier server. **An object is removed unless the client keeps it.**
+
 **`GET …/pages/{n}`** — PNG preview (PDF) or original image (image) of page `n`. **`GET …/images/{i}`** — image `i` of a DOCX (PNG,
 JPEG, GIF, BMP up to `MAX_DOCX_IMAGE_PREVIEW_BYTES`; otherwise 404 "no preview").
 
@@ -221,7 +225,9 @@ JPEG, GIF, BMP up to `MAX_DOCX_IMAGE_PREVIEW_BYTES`; otherwise 404 "no preview")
 
 Detected zones are **masked by default**; `excluded` lists those the agent unchecked. `manual_zones` (PDF and image only, else 400):
 rectangles in page units, `x0 < x1`, `y0 < y1`, finite, existing page. `redacted_images` (DOCX only): indexes of the images to replace by
-a black square. `image_checked` (strict boolean, optional, D-073): the agent's confirmation, required when the review carries
+a black square. `kept_objects` and `confirmed_objects` (DOCX, optional, D-084): indexes of the objects to keep, and
+of those whose keeping the agent confirmed; 400 when a kept object holds a detection without being confirmed, or for an unknown index
+(the job is kept). The answer carries `removed_objects` (`kind`, `location`, `page`). `image_checked` (strict boolean, optional, D-073): the agent's confirmation, required when the review carries
 `unreadable_image` (400 otherwise, the job is kept), ignored otherwise; a client sends it only when asked. Caps: `MAX_EXCLUDED_IDS`, `MAX_MANUAL_ZONES`, `MAX_DOCX_IMAGES` (400, same messages as the web interface). Response:
 `job_id`, `kind`, `filename` (`caviarde_<theme>_<8 chars>.<ext>`, the web interface's convention), `entities_found`,
 `total_redactions` (counted **per zone**, D-073), `manually_excluded`, `manually_added`, `expires_in_seconds` (`FILE_TTL_SECONDS`).
@@ -262,7 +268,7 @@ events, the oldest leaving first, erased with everything else); any other refusa
 
 **Dedicated journal** `AUDIT_DIR/security-events.log`, separate from the document audit, one JSON line per event: `timestamp` (server),
 `event`, `user` (`sub`), `site`, `mode`, `client`, `request_id`. Never a text, a length, a file name or a path. The server also writes
-`image_confirmation` there when an image confirmed without readable text (D-073) is finalized, with the job's id as `request_id` (the
+`object_kept` (an object of a DOCX kept, D-084: `object`, its type, and `detections`, boolean) and `image_confirmation` there when an image confirmed without readable text (D-073) is finalized, with the job's id as `request_id` (the
 link with `audit.log`) and the channel; this type is never accepted from a client. Rotated every night; files older than
 `SECURITY_EVENTS_RETENTION_DAYS` deleted (**30 by default, to be set by the DPO**, with the access to the journal and the agents'
 information: `docs/note-agents-evenements.en.md`). Traefik router `app-events`: 30 requests a minute per user (burst 20), 1 KiB body.

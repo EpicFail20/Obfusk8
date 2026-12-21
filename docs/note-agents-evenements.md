@@ -8,7 +8,8 @@ obfusk8 de l'établissement enregistre un événement :
 - vous avez choisi « Continuer quand même » sur un site d'IA (mode averti) ;
 - l'autorisation de l'extension sur un site d'IA, ou sur le serveur obfusk8, a été retirée, puis rétablie ;
 - la configuration de l'extension sur votre poste est invalide ;
-- vous avez confirmé qu'une image ne contenait aucun texte à masquer.
+- vous avez confirmé qu'une image ne contenait aucun texte à masquer ;
+- vous avez choisi de conserver un graphique ou un SmartArt d'un document Word (type d'objet, avec ou sans donnée détectée).
 
 **Ce que contient un événement** : la date et l'heure, votre identifiant technique de compte, le type d'événement, le nom du site
 concerné (par exemple `chatgpt.com`, sans adresse de page) et le mode de protection en vigueur.

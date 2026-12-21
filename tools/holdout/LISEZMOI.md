@@ -3,6 +3,8 @@
 Le jeu indépendant sert **uniquement à la mesure finale** de la détection, une fois les règles fixées. Il reste **hors du dépôt**
 (`~/obfusk8-holdout.jsonl`, mode 600) et personne d'autre que vous ne l'ouvre.
 
+Phrases admises : cas **reconstitués** uniquement, inventés à partir du type de manque signalé ; jamais un cas réel, même anonymisé (D-084 point 6).
+
 1. Écrire un fichier texte, une phrase par ligne, chaque valeur à masquer entre crochets, son type après une barre s'il ne s'agit pas
    d'un nom de personne :
 

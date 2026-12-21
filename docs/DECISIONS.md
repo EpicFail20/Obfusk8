@@ -1569,12 +1569,12 @@ passe finale, lot 4.
 **Écartés** : journaliser dans `audit-extension.log` (mélange avec l'audit, rotation commune) ; envoyer depuis le script de contenu
 (il n'a pas le jeton, et ne doit pas l'avoir) ; inclure l'URL de la page (contenu possible dans le chemin).
 
-## D-082 — Contenu caché des fichiers finaux (EXT-81 à EXT-84) — choix proposés (2026-12-21, à valider)
+## D-082 — Contenu caché des fichiers finaux (EXT-81 à EXT-84) — validé par l'humain le 2026-12-21, changements visibles compris
 
 **Contexte** : demande humaine du 2026-12-21 (EXT-81 et audit du contenu caché des fichiers finaux). Mesure : un mot témoin dans chaque
 emplacement où un PDF ou un DOCX peut cacher du contenu, cherché dans tous les objets du fichier final. Presque tous y restaient.
 
-**Choix réversibles, appliqués et proposés** (`app/hidden_content.py`) :
+**Choix validés** (`app/hidden_content.py`) :
 1. **Listes blanches** : du catalogue et des pages d'un PDF, des relations d'un DOCX, on garde ce qu'exige l'affichage ; tout le reste
    part (pièces jointes, scripts, signets, liens, notes, propriétés, données personnalisées, objets et classeurs incorporés, glossaire).
 2. **PDF, champs et annotations** fondus dans la page avant le caviardage (EXT-84) : le document final n'est plus un formulaire.
@@ -1585,6 +1585,9 @@ emplacement où un PDF ou un DOCX peut cacher du contenu, cherché dans tous les
    d'extraction ; les règles de détection ne changent pas (décision du 2026-12-21 sur la détection).
 6. **Conséquences visibles** : liens, signets et champs d'un PDF ou d'un DOCX deviennent du texte simple (numéros de page et sommaire
    gardés) ; les contrôles de contenu d'un DOCX aussi.
+
+   **Audit complété le même jour** (un mot témoin par cas) : quatre fuites de plus, corrigées : texte masqué (`w:vanish`, direct ou par un
+   style), ligne de tableau supprimée en suivi, polices incorporées. Le texte masqué n'est plus montré à la révision : il est retiré.
 
 ## D-083 — Priorités, lot 5 retiré, lot 6 obligatoire — décisions humaines du 2026-12-21
 
@@ -1599,5 +1602,21 @@ emplacement où un PDF ou un DOCX peut cacher du contenu, cherché dans tous les
 4. **Navigateurs** : Edge et Chrome d'abord ; test manuel d'Edge obligatoire avant le pilote ; Firefox secondaire, test manuel
    obligatoire avant un pilote qui l'inclurait.
 
-**À préciser** : le jeu indépendant doit être alimenté par des cas « réels anonymisés ou reconstitués ». `CLAUDE.md` (§0.3) n'admet que
-du synthétique ; un cas réel anonymisé peut rester réidentifiable. Proposition : cas **reconstitués** seulement.
+**Jeu indépendant** : cas **reconstitués** uniquement, inventés à partir du type de manque signalé ; jamais un cas réel, même anonymisé (D-084 point 6).
+
+## D-084 — Graphiques et SmartArt des DOCX retirés sauf choix de l'agent (EXT-83) ; jeu indépendant ; lot 6 — décisions humaines du 2026-12-21
+
+1. **Retirés par défaut** ; l'agent décoche un objet pour le conserver, sur le web et dans l'extension (`app/docx_objects.py`). Son texte
+   (titres, étiquettes, séries, valeurs en cache, texte du SmartArt) est affiché avec sa page et passé à la détection.
+2. **Détection dans un objet** : le conserver exige une confirmation explicite, revérifiée par le serveur avant la génération (400, le
+   travail est gardé).
+3. **Graphique conservé** : ni classeur incorporé, ni lien externe, ni formule (noms de feuilles), ni série masquée.
+4. **Traces** : audit (`objects_removed`, `objects_kept`) et journal des événements de sécurité (`object_kept` : type d'objet, avec ou
+   sans détection) ; jamais de contenu. Objets retirés rappelés avec leur page sur l'écran du résultat.
+5. **Choix de mise en œuvre, proposés** : tout autre objet graphique que ce moteur ne sait pas lire est traité de même (« objet
+   graphique ») ; les images d'un objet s'ajoutent à la liste des images à masquer ; la **page est estimée** (un DOCX ne contient pas
+   ses pages, seulement les sauts de son dernier affichage), et le dit ; en-têtes et notes : l'emplacement remplace la page.
+6. **Jeu de test indépendant** : cas reconstitués uniquement (inventés à partir du type de manque signalé), jamais de cas réels, même
+   anonymisés.
+7. **Lot 6** : correctifs de sécurité seulement. Ni montée majeure ni mise à jour sans motif de sécurité (PyMuPDF 2.3, Presidio 2.2.366) :
+   backlog d'après le pilote ; si une vulnérabilité l'impose, arrêt. Keycloak 26.8.4 (laboratoire) : oui.

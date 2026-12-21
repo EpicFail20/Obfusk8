@@ -212,6 +212,10 @@ audit `cancellation`). Révision :
 
 **`GET /api/v1/documents/{job_id}`** — l'état de l'analyse (`{"job_id", "state": "analysing"}`), puis la même révision tant que le
 travail est en attente (`JOB_REVIEW_TTL_SECONDS`, 15 min).
+- **DOCX, objets** (D-084) : `objects`, graphiques, SmartArt et autres objets graphiques : `index`, `kind` (`chart`, `smartart`, `other`),
+  `location` (étiquette de bloc), `page` (**estimée**, `null` hors du corps), `text`, `zones` (détections de ce texte : `start`, `end`,
+  `start_utf16`, `end_utf16`, `entity_types`). Absent d'un serveur antérieur. **Un objet est retiré sauf si le client le conserve.**
+
 **`GET …/pages/{n}`** — aperçu PNG (PDF) ou image d'origine (image) de la page `n`. **`GET …/images/{i}`** — image `i` d'un DOCX
 (PNG, JPEG, GIF, BMP jusqu'à `MAX_DOCX_IMAGE_PREVIEW_BYTES` ; sinon 404 « aperçu indisponible »).
 
@@ -223,7 +227,9 @@ travail est en attente (`JOB_REVIEW_TTL_SECONDS`, 15 min).
 
 Les zones détectées sont **masquées par défaut** ; `excluded` liste celles que l'agent a décochées. `manual_zones` (PDF et image
 seulement, sinon 400) : rectangles en unités de page, `x0 < x1`, `y0 < y1`, finis, page existante. `redacted_images` (DOCX seulement) :
-index des images à remplacer par un carré noir. `image_checked` (booléen strict, facultatif, D-073) : confirmation de l'agent, exigée
+index des images à remplacer par un carré noir. `kept_objects` et `confirmed_objects` (DOCX, facultatifs, D-084) : index des
+objets à conserver, et de ceux dont l'agent a confirmé la conservation ; 400 si un objet conservé porte une détection sans être
+confirmé, ou si l'index est inconnu (le travail est gardé). La réponse porte `removed_objects` (`kind`, `location`, `page`). `image_checked` (booléen strict, facultatif, D-073) : confirmation de l'agent, exigée
 quand la révision porte `unreadable_image` (400 sinon, le travail est conservé), ignorée autrement ; un client ne l'envoie que si elle
 est demandée. Plafonds : `MAX_EXCLUDED_IDS`, `MAX_MANUAL_ZONES`, `MAX_DOCX_IMAGES` (400, mêmes messages
 que l'interface web). Réponse : `job_id`, `kind`, `filename` (`caviarde_<thème>_<8 car.>.<ext>`, convention de l'interface web),
@@ -265,7 +271,7 @@ Conduite du client : 2xx envoyé ; 401, 429, 5xx ou serveur injoignable : garder
 
 **Journal dédié** `AUDIT_DIR/security-events.log`, distinct de l'audit documentaire, une ligne JSON par événement : `timestamp`
 (serveur), `event`, `user` (`sub`), `site`, `mode`, `client`, `request_id`. Jamais de texte, de longueur, de nom de fichier ni de chemin.
-Le serveur y écrit aussi `image_confirmation` à la finalisation d'une image confirmée sans texte lisible (D-073), avec l'identifiant du
+Le serveur y écrit aussi `object_kept` (objet d'un DOCX conservé, D-084 : `object`, son type, et `detections`, booléen) et `image_confirmation` à la finalisation d'une image confirmée sans texte lisible (D-073), avec l'identifiant du
 travail en `request_id` (lien avec `audit.log`) et le canal ; ce type n'est jamais accepté d'un client. Rotation chaque nuit ;
 fichiers plus anciens que `SECURITY_EVENTS_RETENTION_DAYS` supprimés (**30 par défaut, à fixer par la DPO**, avec l'accès au journal et
 l'information des agents : `docs/note-agents-evenements.md`). Routeur Traefik `app-events` : 30 requêtes par minute et par
