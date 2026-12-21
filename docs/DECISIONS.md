@@ -1521,3 +1521,21 @@ Mise en œuvre de D-045 point 29 et de D-068 point 3 (EXT-75). Choix réversible
 
 **Alternatives écartées** : `spawn` (application réimportée à chaque document) ; `fork` depuis l'application (verrous d'autres fils) ;
 tâche `asyncio` (liée à la boucle de la requête) ; interrogation par script dans la page web (inutile : rechargement HTML).
+
+## D-080 — Passe finale, lot 3 : images insérées dans les pages texte — choix proposés (2026-12-21, à valider)
+
+Mise en œuvre de D-045 point 28 (backlog de détection, point 11). Choix réversibles, appliqués et **proposés** :
+1. **Lecture dans la région affichée** : pour une page texte qui porte des images, la page est rendue à 300 dpi en ne gardant que les
+   régions où elle affiche ses images (placement, recadrage et rotation appliqués : ce que le lecteur voit), le reste en blanc ; lecture
+   par `page_reading` comme une page numérisée (orientation comprise). Le texte de la page n'est donc pas lu deux fois.
+2. **Valeur trouvée** : zone à la révision ; au fichier final, la page est **reconstruite en image** comme une page numérisée (zones
+   gravées dans les pixels, `pdf_pages.rasterize_page`). Les pages dont les images ne contiennent aucune valeur gardent leur texte.
+3. **Lecture insuffisante avec du texte** (3 mots reconnus ou plus) : refus du document en nommant la page
+   (`pdf_inserted_image_unreadable`) ; **sans texte lisible** (moins de 3 mots reconnus : photo, signature, logo, texte flou au point de
+   n'être pas lu) : **confirmation de l'agent** (D-073), comme pour une image déposée ; image blanche : rien. Mesures : 0 mot reconnu
+   pour une image sans texte et une signature, 10 pour une étiquette floue (σ = 5 px, refusée), 1 pour σ = 7 px (confirmation).
+4. **Très petites images** (moins de 20 pt, 7 mm, dans un sens) : non lues, toujours signalées (« Très petites images non analysées »).
+5. **Coût d'analyse** (EXT-75) : une page texte compte aussi `PDF_OCR_PAGE_COST_CHARS` multiplié par la part de la page couverte par ses
+   images (un logo d'en-tête pèse peu ; une capture d'une demi-page, la moitié d'une page numérisée).
+
+**Limite consignée** : EXT-81 (partie cachée d'une image recadrée).

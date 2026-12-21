@@ -29,6 +29,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
 
+import pdf_pages
 import pymupdf
 import pytesseract
 import pytest
@@ -36,7 +37,6 @@ from fastapi import HTTPException, Request
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 import main
-import pdf_pages
 from tests.doc_headers import doc_headers
 from tests.test_main_units import _FakeRequest
 
@@ -341,7 +341,9 @@ def test_pdf_avec_recherche_le_chemin_texte_noircit_aussi_les_pixels_alignes() -
 def test_pdf_mixte_images_signalees_texte_caviarde_zone_manuelle_sur_l_image() -> None:
     job_id, job = _detect(_mixed_pdf())
     assert job["image_pages"] == []
-    assert job["review"]["unanalyzed_image_pages"] == [0]
+    # Passe finale, lot 3 (D-080): the label is now READ (it was only signalled): nothing left unanalyzed;
+    # its values become zones and the page is rebuilt as an image at finalization.
+    assert job["review"]["unanalyzed_image_pages"] == []
     assert job["review"]["scanned_pages"] == []
     zoom = main.PREVIEW_ZOOM
     stamp = {"page": 0, "rect": [value * zoom for value in STAMP_RECT]}
@@ -463,7 +465,10 @@ def test_page_de_revision_web_porte_les_avertissements() -> None:
     html_scan = main._detect_document_sync(_req(), raw, "f.pdf", "")
     body = bytes(html_scan.body).decode("utf-8")
     assert main.STRINGS["pdf_scanned_pages_warning"].format(pages="2") in body.replace("&#x27;", "'")
-    html_mixed = main._detect_document_sync(_req(), _mixed_pdf(), "f.pdf", "")
+    # Since lot 3 (D-080) only a placement too small to be read is still "not analyzed": an icon of 10 pt.
+    doc: Any = pymupdf.open(stream=_mixed_pdf(), filetype="pdf")
+    doc[0].insert_image(pymupdf.Rect(500, 40, 510, 50), stream=_stamp())
+    html_mixed = main._detect_document_sync(_req(), doc.tobytes(), "f.pdf", "")
     body = bytes(html_mixed.body).decode("utf-8")
     assert main.STRINGS["pdf_unanalyzed_images_warning"].format(pages="1") in body.replace("&#x27;", "'")
 

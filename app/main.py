@@ -1864,6 +1864,85 @@ def _image_page_pass1(
             candidates[stripped] = entity_type
 
 
+# Lot 3: an image read with fewer words recognized (OCR_WORD_CONFIDENCE or more)
+# holds no readable text (confirmed by the agent, D-073); with more, a reading
+# under page_reading's thresholds is text read too poorly: refused. Measured on
+# 2026-12-21: a picture without text, a signature: 0; a label blurred by a
+# Gaussian of 5 px: 10 (refused); of 7 px: 1 (confirmation).
+INSERTED_IMAGE_MIN_TEXT_WORDS = 3
+
+
+def _inserted_images_pass1(
+    page: fitz.Page,
+    page_index: int,
+    theme: dict | None,
+    *,
+    inserted: dict,
+    already_covered: set,
+    detections: list[dict],
+    candidates: dict[str, str],
+) -> None:
+    """Passe finale, lot 3 (D-045 point 28): the images a TEXT page displays
+    (a stamp, a patient label, a pasted screenshot), read by the OCR in the
+    region where the page shows them (crop and rotation included), through
+    page_reading as a scanned page. `inserted` collects, per page: "read"
+    (a value found: the page is rebuilt as an image at finalization, its zones
+    burnt into the pixels), "small" (placements too small to be read,
+    signalled to the reviewer), and "without_text" (images without readable
+    text, the agent confirms, D-073). Text read too poorly refuses the
+    document, naming the page, as for a scanned page (D-071)."""
+    regions, small = pdf_pages.image_regions(page)
+    if small:
+        inserted["small"].add(page_index)
+    if not regions:
+        return
+    _check_page_images_sane(page)
+    zoom = pdf_pages.ocr_zoom(page, MAX_IMAGE_PIXELS)
+    canvas, crops = pdf_pages.render_regions(page, zoom, regions)
+    try:
+        reading = page_reading.read_page(canvas, lambda im: _run_ocr(im, max_upscale=1.0), _osd_rotation)
+    except HTTPException as exc:
+        log.warning("Échec de l'OCR des images de la page %d d'un PDF (lot 3)", page_index + 1)
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=STRINGS["pdf_page_ocr_failed"].format(page=page_index + 1, reason=exc.detail),
+        ) from exc
+    recognized = sum(1 for word in reading.words if float(word["conf"]) >= page_reading.OCR_WORD_CONFIDENCE)
+    if not reading.sufficient and recognized < INSERTED_IMAGE_MIN_TEXT_WORDS:
+        # No readable text: a photo, a signature, a logo (measured: 0 word recognized), a text blurred beyond
+        # reading, or blank. Blank: nothing to say; otherwise the agent confirms that it holds nothing
+        # personal (D-073), as for an uploaded image without readable text.
+        if not all(page_reading.is_blank(crop) for crop in crops):
+            inserted["without_text"].add(page_index)
+        return
+    if not reading.sufficient:
+        log.warning(
+            "Lecture insuffisante des images de la page %d d'un PDF (lot 3) : %d mot(s), confiance moyenne %.1f, "
+            "part de mots reconnus %.2f",
+            page_index + 1, len(reading.words), reading.mean_confidence, reading.recognized_share,
+        )
+        raise HTTPException(status_code=400, detail=STRINGS["pdf_inserted_image_unreadable"].format(page=page_index + 1))
+    ocr_text, spans = _build_ocr_text(reading.words)
+    found = 0
+    for entity in _analyze_normalized(ocr_text, theme=theme) if ocr_text.strip() else []:
+        stripped = ocr_text[entity["start"] : entity["end"]].strip()
+        entity_type = entity.get("entity_type", "UNKNOWN")
+        is_propagatable = entity_type in PROPAGATED_ENTITY_TYPES and (
+            " " in stripped or (entity_type == "LOCATION" and len(stripped) >= MIN_PROPAGATED_LOCATION_CHARS)
+        )
+        for detection in _image_page_detections(
+            [entity], spans, page_index, zoom, stripped if is_propagatable else None
+        ):
+            already_covered.add((page_index, tuple(detection["page_rect"])))
+            detections.append(detection)
+            found += 1
+        if is_propagatable:
+            candidates[stripped] = entity_type
+    log.info("Images de la page %d d'un PDF lues (lot 3) : %d zone(s)", page_index + 1, found)
+    if found:
+        inserted["read"].add(page_index)
+
+
 def _image_page_detections(
     entities: list[dict],
     spans: list[tuple[int, int, dict]],
@@ -1891,6 +1970,8 @@ def _detect_pdf(
     doc: fitz.Document,
     theme: dict | None = None,
     image_pages: frozenset[int] = frozenset(),
+    pages_with_images: frozenset[int] = frozenset(),
+    inserted: dict | None = None,
 ) -> tuple[list[dict], dict[str, dict[str, int]]]:
     """
     Detects sensitive entities without redacting them. For each
@@ -2003,6 +2084,14 @@ def _detect_pdf(
             # original entity type kept for audit/summary purposes.
             if is_propagatable:
                 propagate_candidates[stripped] = entity_type
+
+        # Passe finale, lot 3: the images this text page displays are read too.
+        if page_index in pages_with_images and inserted is not None:
+            _inserted_images_pass1(
+                page, page_index, theme,
+                inserted=inserted, already_covered=already_covered, detections=detections,
+                candidates=propagate_candidates,
+            )
 
     # --- Pass 2: propagation of confirmed names/cities to the other pages ---
     for name, propagated_entity_type in propagate_candidates.items():
@@ -4098,10 +4187,19 @@ def _handle_detect_pdf(raw, theme, selected_theme, job_id, filename_hash, user_s
 
     try:
         image_pages, image_on_text_pages = _scan_pdf_pages(doc)
+        inserted: dict = {"read": set(), "small": set(), "without_text": set()}
         with metrics.DETECTION_DURATION_SECONDS.labels(format="pdf").time():
             detections, localization_issues = _detect_pdf(
-                doc, theme=selected_theme, image_pages=frozenset(image_pages)
+                doc,
+                theme=selected_theme,
+                image_pages=frozenset(image_pages),
+                pages_with_images=frozenset(image_on_text_pages),
+                inserted=inserted,
             )
+        # Lot 3: only the placements too small to be read are still "not analyzed".
+        image_on_text_pages = sorted(inserted["small"])
+        image_text_pages = sorted(inserted["read"])
+        unreadable_image = bool(inserted["without_text"])
         clusters = _cluster_detections(detections)
 
         page_sizes = []
@@ -4140,10 +4238,14 @@ def _handle_detect_pdf(raw, theme, selected_theme, job_id, filename_hash, user_s
                 **_pixel_review_data(page_points, PREVIEW_ZOOM, clusters),
                 "scanned_pages": image_pages,
                 "unanalyzed_image_pages": image_on_text_pages,
+                **({"unreadable_image": True} if unreadable_image else {}),
             },
             # EXT-74: decided once, applied as is at finalization.
             "image_pages": image_pages,
             "image_on_text_pages": image_on_text_pages,
+            # Lot 3: text pages whose images held a value: rebuilt as images, their zones burnt into the pixels.
+            "image_text_pages": image_text_pages,
+            **({"unreadable_image": True} if unreadable_image else {}),
             "theme": theme,
             "filename_hash": filename_hash,
             "user_sub": user_sub,
@@ -4185,7 +4287,9 @@ def _handle_detect_pdf(raw, theme, selected_theme, job_id, filename_hash, user_s
     warning_html += _page_notices_html(image_pages, image_on_text_pages)
 
     pages_html = _build_page_containers_html(job_id, page_sizes, clusters)
-    return _build_pixel_review_page(job_id, len(clusters), pages_html, warning_html=warning_html)
+    return _build_pixel_review_page(
+        job_id, len(clusters), pages_html, warning_html=warning_html, image_check=unreadable_image
+    )
 
 
 def _page_notices_html(image_pages: list[int], image_on_text_pages: list[int]) -> str:
@@ -5001,7 +5105,8 @@ def _wipe_pdf_metadata(doc: fitz.Document) -> None:
 def _finalize_pdf_job(job: dict, job_id: str, excluded_set: set, manual_zones_data: list) -> tuple[dict, Path, int]:
     """PDF finalization logic."""
     doc = fitz.open(stream=job["raw_pdf"], filetype="pdf")
-    image_pages = set(job.get("image_pages", ()))
+    # Lot 3: a text page whose images held a value is rebuilt as an image too (zones burnt into the pixels).
+    image_pages = set(job.get("image_pages", ())) | set(job.get("image_text_pages", ()))
     try:
         summary = _apply_selected_redactions(
             doc, [d for d in job["detections"] if d["page"] not in image_pages], excluded_set

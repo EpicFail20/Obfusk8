@@ -79,11 +79,12 @@
   "pdf_too_long": "Document trop long pour être analysé dans le délai imparti : coût estimé {cost} caractères, plafond {max_cost} (une page numérisée compte pour {ocr_page_cost} caractères, soit {max_scanned_pages} pages numérisées au plus). Découpez-le en plusieurs documents plus courts et traitez-les l'un après l'autre.",
   "pdf_page_ocr_failed": "La reconnaissance optique a échoué sur la page {page} : {reason} Le document n'a pas été traité : aucune page n'est rendue sans son analyse.",
   "pdf_page_unreadable": "Lecture insuffisante de la page {page} : reprenez la photo bien à plat, nette et éclairée, ou utilisez un scanner.",
+  "pdf_inserted_image_unreadable": "Lecture insuffisante d'une image insérée en page {page} (tampon, étiquette, capture) : remplacez-la par une version nette, ou masquez-la à la main dans le document d'origine.",
   "image_check_label": "Aucun texte lisible détecté. obfusk8 ne détecte ni les visages ni les éléments visuels. Je confirme avoir vérifié cette image.",
   "image_check_required": "Aucun texte lisible n'a été détecté dans cette image : cochez la case de confirmation après l'avoir vérifiée, puis générez le fichier.",
   "pdf_detection_timeout": "Document trop long pour être analysé dans le délai imparti (max {max_seconds}s). Découpez-le en plusieurs documents plus courts et traitez-les l'un après l'autre.",
   "pdf_scanned_pages_warning": "Document numérisé (pages {pages}) : texte lu par reconnaissance optique, moins fiable ; l'écriture manuscrite n'est pas lue. Relisez attentivement l'aperçu et ajoutez des zones si nécessaire.",
-  "pdf_unanalyzed_images_warning": "Images insérées non analysées (pages {pages}) : tampons, étiquettes ou photos ne sont pas lus. Vérifiez-les dans l'aperçu et couvrez-les d'une zone si nécessaire.",
+  "pdf_unanalyzed_images_warning": "Très petites images non analysées (pages {pages}) : les images de moins de 7 mm (icônes, puces) ne sont pas lues. Vérifiez-les dans l'aperçu et couvrez-les d'une zone si nécessaire.",
 
   "image_corrupt_truncated": "Image corrompue ou tronquée, impossible de la décoder entièrement.",
   "image_invalid_structure": "Cette image contient une structure invalide qui empêche son traitement.",

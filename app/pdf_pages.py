@@ -87,6 +87,49 @@ class PageScan:
     text_chars: int  # characters of its extracted text (cost, EXT-75)
     image_page: bool  # read as an image (EXT-74)
     images: int  # image placements on the page (signalled on a text page)
+    image_share: float = 0.0  # share of the page covered by images, at most 1 (cost of their reading, lot 3)
+
+
+# Passe finale, lot 3 (D-045 point 28): an image placed in a text page whose
+# displayed region is smaller than this in either direction (page units: 20 pt,
+# 7 mm) is a bullet, an icon or a rule: not read, still signalled to the
+# reviewer. A patient label or a stamp is far larger.
+MIN_READ_IMAGE_PT = 20.0
+
+
+def image_regions(page: Any) -> tuple[list[Any], int]:
+    """The regions where a text page DISPLAYS its images (placement, crop and
+    rotation applied: what the reader sees), clipped to the page, and the
+    number of placements too small to be read (MIN_READ_IMAGE_PT)."""
+    regions = []
+    small = 0
+    for info in page.get_image_info():
+        box = pymupdf.Rect(info["bbox"]) & page.rect  # type: ignore[no-untyped-call]
+        if box.is_empty:
+            continue
+        if box.width < MIN_READ_IMAGE_PT or box.height < MIN_READ_IMAGE_PT:
+            small += 1
+            continue
+        regions.append(box)
+    return regions, small
+
+
+def render_regions(page: Any, zoom: float, regions: list[Any]) -> tuple[Image.Image, list[Image.Image]]:
+    """The page rendered in grayscale at `zoom` with ONLY `regions` visible
+    (the rest white): the OCR reads the images, never the text layer, and its
+    word boxes stay in the page's pixels. Also returns each region's crop
+    (to tell a blank image from an unreadable one)."""
+    full = render_page(page, zoom, gray=True)
+    canvas = Image.new("L", full.size, 255)
+    crops = []
+    for region in regions:
+        box = pixel_box([region.x0, region.y0, region.x1, region.y1], zoom, full.width, full.height)
+        if box is None:
+            continue
+        crop = full.crop(box)
+        canvas.paste(crop, box[:2])
+        crops.append(crop)
+    return canvas, crops
 
 
 def _exploitable_chars(text: str) -> int:
@@ -111,13 +154,18 @@ def scan_page(page: Any) -> PageScan:
     image_page = _exploitable_chars(text) < PDF_MIN_TEXT_CHARS or (
         area > 0 and covered / area >= PDF_IMAGE_PAGE_COVERAGE
     )
-    return PageScan(text_chars=len(text), image_page=image_page, images=len(infos))
+    share = min(1.0, covered / area) if area > 0 else 0.0
+    return PageScan(text_chars=len(text), image_page=image_page, images=len(infos), image_share=share)
 
 
 def analysis_cost(scans: list[PageScan], ocr_page_cost: int) -> int:
     """Estimated cost of a PDF's analysis, in characters (EXT-75): the text of
-    its text pages, plus `ocr_page_cost` per image page."""
-    return sum(ocr_page_cost if scan.image_page else scan.text_chars for scan in scans)
+    its text pages, plus `ocr_page_cost` per image page; since lot 3 the images
+    of a text page are read too: their share of the page's OCR cost."""
+    return sum(
+        ocr_page_cost if scan.image_page else scan.text_chars + round(ocr_page_cost * scan.image_share)
+        for scan in scans
+    )
 
 
 def ocr_zoom(page: Any, max_pixels: int) -> float:
@@ -170,9 +218,7 @@ def rasterize_page(page: Any, rect_groups: list[list[list[float]]], zoom: float)
                 continue
             # PIL's rectangle includes its right and bottom edges (clipped by PIL to the image).
             margin = _BURN_MARGIN_PX
-            draw.rectangle(
-                (box[0] - margin, box[1] - margin, box[2] - 1 + margin, box[3] - 1 + margin), fill=(0, 0, 0)
-            )
+            draw.rectangle((box[0] - margin, box[1] - margin, box[2] - 1 + margin, box[3] - 1 + margin), fill=(0, 0, 0))
             count += 1
         burnt.append(count)
     buffer = io.BytesIO()
