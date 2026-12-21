@@ -47,6 +47,7 @@ def _load(relative: str) -> ModuleType:
 
 lock_from_report = _load("tools/dependencies/lock_from_report.py")
 outdated = _load("tools/dependencies/outdated.py")
+advisories = _load("tools/dependencies/advisories.py")
 check_lock = _load("presidio/analyzer-build/check_lock.py")
 
 
@@ -310,3 +311,23 @@ def test_point_d_entree_avec_extra(
         runpy.run_path(str(check_lock.__file__), run_name="__main__")
     assert exit_info.value.code == 1
     assert "requirement: beta-pkg[server] requires alpha<1.0, installed 1.0" in capsys.readouterr().err
+
+
+# --- advisories.py ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("current", "ranges", "patched", "expected"),
+    [
+        ("6.1.0", ">= 6.0.0, < 6.2.0", "6.2.0", True),
+        ("6.2.0", ">= 6.0.0, < 6.2.0", "6.2.0", False),
+        # lxml GHSA-23p9-v872-36p9 (observed 2026-12-21): the project wrote
+        # ">= 6.0.0" with no upper bound but declared 6.2.0 as the fix.
+        ("6.2.1", ">= 6.0.0", "6.2.0", False),
+        ("6.1.9", ">= 6.0.0", "6.2.0", True),
+        ("4.15.1", ">= 4.0.0", "", True),
+        ("1.0", "", "", False),
+    ],
+)
+def test_avis_tient_compte_de_la_version_corrigee(current: str, ranges: str, patched: str, expected: bool) -> None:
+    assert advisories.affected(current, ranges, patched) is expected

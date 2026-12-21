@@ -503,3 +503,8 @@ trivy 0.77.0, base du jour, `govulncheck` 1.11.0, avis des projets (`tools/depen
 **anyio** (GHSA-g36m-r6gw-cj73, HIGH, sans correctif) : ne concerne que `run_process` et `open_process`, que l'application n'appelle pas.
 **Condition de levée** pour toutes : correctif publié par l'amont, à reprendre à la veille mensuelle.
 
+**Sous HIGH, signalées par les avis des projets** (passage complet du 2026-12-21) : Pillow 13.0.0, GHSA-rr9w-vmjp-9cg9 (LOW,
+corrigée en 13.1.0, `ImageMath` jamais appelé : backlog, montée à la veille mensuelle). lxml GHSA-23p9-v872-36p9 et starlette
+GHSA-v5gw-mw7f-84px : faux positifs de l'outil (plage déclarée sans borne haute, version corrigée antérieure à la nôtre), corrigé
+dans `advisories.py`. Limite : sans jeton, l'API de GitHub accepte 60 requêtes par heure, un passage complet par heure au plus.
+

@@ -175,3 +175,27 @@ D-082) ; EXT-81, EXT-82 et EXT-84 résolus ; graphiques et SmartArt retirés sau
 `tokens` 60/60 ; événements : 0 échec, journal conforme ; erreurs d'authentification 0 ; corpus 0,983 ; secrets 21/21 ; 16 combinaisons
 de zones, aucune perdue ; 8 cas web ; API documents 51/51 ; `e2e-lab` 5 (+1 lent) ; `e2e-lab-firefox` 3/3 par version ; journaux sans
 contenu.
+
+## Lot 6 — Mises à jour de sécurité (`final/6-securite`, serveur et extension)
+
+**Fait** : correctifs de sécurité seulement (D-085) : starlette 1.11.2, urllib3 2.8.1, lxml 6.2.1, python-multipart 0.0.37,
+PyYAML 6.0.5, pydantic 2.14.4, websockets 17.4 ; base Python reconstruite (même 3.14.11) ; docker-socket-proxy 3.4 ; Keycloak
+26.8.4 (laboratoire, volume sauvegardé avant) ; EXT-71 (`aliasheadersstrategy=delete`, vérifié derrière Traefik) ; EXT-64
+(reformatage global, arbres syntaxiques identiques) ; `/api/audit` ne déclare plus de paramètre d'URL (EXT-87, atténuation).
+Extension : Firefox stable 162.0.2 pour les tests (archive vérifiée par signature).
+**EXT-86** (angle mort de la veille) : trivy et OSV ne voyaient pas des avis HIGH publiés par les projets ; `tools/dependencies/advisories.py`
+les lit. Son passage complet (observé, 2026-12-21) : anyio (sans correctif, non atteint), FastAPI (EXT-87), Pillow LOW (backlog), et
+deux faux positifs (plage déclarée sans borne haute) corrigés dans l'outil, test écrit avant.
+**État daté** : `DEPENDENCIES.md`, « État des vulnérabilités au 2026-12-21 » ; trivy sur toutes les images : 0 corrigeable dans les
+nôtres ; Traefik (EXT-73) et oauth2-proxy (EXT-72) gardent des HIGH sans image amont corrigée ; Keycloak à part (laboratoire).
+
+**Reste à décider** : FastAPI 0.163.2 impose `opentelemetry-api`, nouvelle dépendance de production (§6, §9) : non montée (EXT-87).
+PyMuPDF 2.3 et Presidio 2.2.366 : backlog d'après le pilote (aucune vulnérabilité ne les impose).
+
+**Contrôles** (observé) : appels système audités sous `app-audit.json` pendant l'API documents et le flux web : aucun ; retour arrière
+`docker-compose.rollback-final6.yml` essayé (images `avant-final6`, `Seccomp: 2`, événements 0 échec), puis images du lot remises.
+
+**Résultats de clôture avec le groupe lent** (observé, 2026-12-21) : serveur 1 133 ; `check` 216 ; `browser` 101 ; Firefox 29 par
+version ; `tokens` 60/60 ; événements : 0 échec, journal conforme (20 lignes) ; 0 identifiant direct ; erreurs d'authentification 0 ;
+corpus 0,983 ; secrets 21/21 ; 16 combinaisons de zones, aucune perdue ; 8 cas web ; API documents 51/51 ; `e2e-lab` 6 ; `e2e-lab-firefox`
+3/3 par version ; journaux sans contenu. Bancs identiques à la clôture précédente.

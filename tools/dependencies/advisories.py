@@ -76,8 +76,10 @@ def fetch(path: str) -> list[dict]:
         return json.load(response)
 
 
-def affected(current: str, ranges: str) -> bool:
-    """`ranges` as GitHub writes them: ">= 1.0, < 1.2"."""
+def affected(current: str, ranges: str, patched: str = "") -> bool:
+    """`ranges` as GitHub writes them: ">= 1.0, < 1.2". A version at or past
+    `patched` is never affected: some projects write a range with no upper
+    bound (lxml GHSA-23p9-v872-36p9, ">= 6.0.0", fixed in 6.2.0)."""
     checks = {
         "<": lambda a, b: a < b,
         "<=": lambda a, b: a <= b,
@@ -87,13 +89,17 @@ def affected(current: str, ranges: str) -> bool:
     }
     bounds = re.findall(r"(<=|>=|<|>|=)\s*([\w.]+)", ranges)
     mine = version(current) + (0,) * 4
+    if patched and mine[:4] >= (version(patched) + (0,) * 4)[:4]:
+        return False
     return bool(bounds) and all(checks[op](mine[:4], (version(b) + (0,) * 4)[:4]) for op, b in bounds)
 
 
 def main() -> int:
     in_service: dict[str, set[str]] = {}
     for lock in sys.argv[1:] or LOCKS:
-        for name, number in re.findall(r"^([\w.-]+)==([^\s\\;]+)", Path(lock).read_text(encoding="utf-8"), re.MULTILINE):
+        for name, number in re.findall(
+            r"^([\w.-]+)==([^\s\\;]+)", Path(lock).read_text(encoding="utf-8"), re.MULTILINE
+        ):
             in_service.setdefault(name.lower().replace("_", "-"), set()).add(number)
     found = failed = 0
     for name, repository in REPOSITORIES.items():
@@ -107,7 +113,9 @@ def main() -> int:
                 continue
             for item in advisories:
                 for entry in item["vulnerabilities"]:
-                    if affected(current, entry.get("vulnerable_version_range") or ""):
+                    if affected(
+                        current, entry.get("vulnerable_version_range") or "", entry.get("patched_versions") or ""
+                    ):
                         found += 1
                         print(
                             f"{name} {current}: {item['severity']} {item['ghsa_id']} {item['cve_id'] or ''} "
