@@ -451,3 +451,55 @@ Aucune version corrective : v7.15.6 (2026-11-05) reste la dernière publiée (ve
 d'oauth2-proxy ne corrige. Atteignabilité mesurée par `govulncheck` v1.11.0 (`golang.org/x/vuln`, dernière version, 2026-12-10, aucun
 avis OSV ; image `golang:1.27.5-trixie@sha256:0927a69e…`, conteneur jetable, cache sur disque, `-mode=binary` sur `/bin/oauth2-proxy`) :
 3 exposées (déni de service), 2 non atteignables, 1 peu probable ; détail et condition de levée : **EXT-72** de `FINDINGS.md`.
+
+## Passe finale, lot 6 — correctifs de sécurité (2026-12-21, D-085)
+
+Branche `final/6-securite`. Versions et condensats vérifiés à la source le 2026-12-21. Retour arrière :
+`docker-compose.rollback-final6.yml`. Licences inchangées (lxml BSD-3-Clause, starlette BSD-3-Clause, les autres MIT ou Apache-2.0).
+
+| Composant | Avant | Après | Motif |
+|---|---|---|---|
+| starlette (`app`) | 1.7.0 | **1.11.2** | CVE-2026-155725 (HIGH), trois avis MEDIUM ou LOW |
+| urllib3 (`app`, analyseur) | 2.8.0 | **2.8.1** | CVE-2026-141412, -141413, -141414 (HIGH) |
+| lxml (`app`) | 6.1.3 | **6.2.1** | GHSA-23p9-v872-36p9, -59qx-3jjv-x996, -27mw-m39x-fm32 ; correctifs de libxml2 embarqués |
+| python-multipart (`app`) | 0.0.32 | **0.0.37** | GHSA-qj86-fwff-p8c8 (MEDIUM), GHSA-2mhv-3mch-9wvq |
+| pydantic, pydantic_core (`app`, analyseur) | 2.13.5, 2.46.5 | **2.14.4, 2.50.5** | Cinq avis MEDIUM (contournements de validation) |
+| PyYAML (`app`, analyseur) | 6.0.3 | **6.0.5** | CVE-2026-142207 |
+| websockets (`app`) | 17.2 | **17.4** | GHSA-6m5v-9gmr-5665 (MEDIUM) |
+| typing-inspection | 0.4.4 | 0.4.5 | Exigée par pydantic 2.14 |
+| `python:3.14.11-slim` | `03d49e06…` | **`f184ac05…`** | Paquets Debian à jour (CVE-2026-150246) ; même Python |
+| `docker-socket-proxy:3.4` | `0467aabf…` | **`c515059c…`** | busybox (EXT-73) |
+| Keycloak (**laboratoire**) | 26.8.3 | **26.8.4** | Nombreux avis de sécurité |
+| certifi, Firefox stable (**outils de test**) | 2026.7.22 ; 162.0.1 | **2026.11.20 ; 162.0.2** | CVE-2026-144304 (CRITICAL, certifi) |
+
+Non montés : FastAPI (EXT-87), PyMuPDF 2.3, Presidio 2.2.366, Traefik (même contenu), Playwright 1.63.0 (outil de test, sans réseau
+ou contre le seul laboratoire).
+
+### État des vulnérabilités au 2026-12-21 (HIGH et CRITICAL)
+
+trivy 0.77.0, base du jour, `govulncheck` 1.11.0, avis des projets (`tools/dependencies/advisories.py`).
+
+| Image | Livrée | Corrigeables | Sans correctif de l'amont |
+|---|---|---|---|
+| `app` | Oui | 0 selon trivy ; FastAPI (EXT-87, atténuée) | 85 (39 identifiants, paquets Debian) |
+| Analyseur | Oui | 0 | 51 (Debian) |
+| Traefik v3.7.23 | Oui | 3 selon trivy, aucune image publiée ne les corrige (EXT-73) | 0 |
+| oauth2-proxy v7.15.6 | Oui | 5 selon trivy, aucune version publiée ne les corrige (EXT-72) | 0 |
+| docker-socket-proxy, busybox | Oui | 0 | 0 |
+| Keycloak 26.8.4 | **Non, laboratoire** | 0 | 3 |
+
+**Justification des vulnérabilités sans correctif Debian** (`app` et analyseur ; état « affected » ou « fix_deferred ») :
+
+| Paquets | Pourquoi elles ne sont pas atteignables |
+|---|---|
+| libxml2 (dont la seule CRITICAL, CVE-2026-6653) | Bibliothèque du système, chargée par `libarchive` (dépendance de Tesseract) ; les DOCX sont lus par la copie de lxml, à jour |
+| tesseract | Fichiers de modèle (`.traineddata`) piégés : les nôtres viennent de Debian, en lecture seule ; l'utilisateur n'en fournit jamais |
+| libtiff6 | Fonction d'un outil en ligne de commande (`process_command_opts`) ; TIFF refusé au dépôt |
+| libcurl, krb5 | Clients réseau jamais appelés ; conteneurs sans accès à Internet |
+| libexpat, libx11, libxrender | Dépendances graphiques de l'OCR et des polices ; ni XML de l'utilisateur, ni serveur X |
+| sqlite | Recherche plein texte et commande `.recover` : aucune base SQLite utilisée |
+| util-linux, mount, systemd, dpkg, acl, ncurses, perl | Outils jamais lancés ; élévation locale sans objet : utilisateur non privilégié, `no-new-privileges`, aucune capacité, système de fichiers en lecture seule, seccomp |
+
+**anyio** (GHSA-g36m-r6gw-cj73, HIGH, sans correctif) : ne concerne que `run_process` et `open_process`, que l'application n'appelle pas.
+**Condition de levée** pour toutes : correctif publié par l'amont, à reprendre à la veille mensuelle.
+

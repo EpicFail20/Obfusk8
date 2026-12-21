@@ -59,6 +59,10 @@ répertoire de travail sur disque, **hors** du tmpfs `/tmp` (EXT-25) et hors du 
      aquasec/trivy@<condensat> image --quiet --scanners vuln --severity HIGH,CRITICAL <image>
    ```
 
+   **trivy et OSV ne suffisent pas** (EXT-86) : le 2026-12-21, ils n'annonçaient rien quand starlette, urllib3 et FastAPI avaient publié des
+   avis HIGH. Lire aussi les avis des projets : `python3 -I tools/dependencies/advisories.py` (60 requêtes par heure sans compte GitHub :
+   une ligne « NOT CHECKED » se rejoue une heure plus tard). Une roue peut embarquer une bibliothèque C (libxml2 dans lxml, MuPDF dans
+   PyMuPDF) qu'aucun outil ne voit : lire ses notes de version.
 7. Consigner la liste dans un document de travail (modèle : `docs/phase-2-ter-dependances.md`).
 
 ## 3. Classer en lots, et dans quel ordre

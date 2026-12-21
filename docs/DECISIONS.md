@@ -1620,3 +1620,23 @@ emplacement où un PDF ou un DOCX peut cacher du contenu, cherché dans tous les
    anonymisés.
 7. **Lot 6** : correctifs de sécurité seulement. Ni montée majeure ni mise à jour sans motif de sécurité (PyMuPDF 2.3, Presidio 2.2.366) :
    backlog d'après le pilote ; si une vulnérabilité l'impose, arrêt. Keycloak 26.8.4 (laboratoire) : oui.
+
+## D-085 — Passe finale, lot 6 : correctifs de sécurité — choix appliqués (2026-12-21, à valider)
+
+**Contexte** : D-083 point 2, D-084 point 7. trivy, l'API de PyPI et OSV n'annonçaient **rien** sur les paquets Python livrés. Les avis
+publiés par les projets eux-mêmes, si : des failles HIGH corrigeables dans `starlette`, `urllib3`, `fastapi`, et des correctifs de sécurité
+de libxml2 embarqués dans `lxml` 6.2 (EXT-86).
+
+1. **Appliqués** (versions mineures ou correctives, motif de sécurité) : starlette 1.11.2, urllib3 2.8.1, lxml 6.2.1, python-multipart
+   0.0.37, PyYAML 6.0.5, pydantic 2.14.4, websockets 17.4 ; docker-socket-proxy `3.4` et base Python 3.14.11 reconstruits par l'amont ;
+   Keycloak 26.8.4 (laboratoire) ; certifi et Firefox 162.0.2 (outils de test).
+2. **FastAPI non montée** (CVE-2026-155328, HIGH, EXT-87) : le correctif n'existe qu'à partir de 0.163.2, qui impose
+   `opentelemetry-api`, nouvelle dépendance de production (accord humain requis, `CLAUDE.md` §6 et §9 ; D-043 prévoyait ce cas). En
+   attendant, la seule route exposée (`/api/audit`) ne déclare plus de paramètre d'URL, et un test interdit d'en déclarer un.
+3. **PyMuPDF non montée** : deux failles LOW de MuPDF (CVE-2026-92413, CVE-2026-112036), corrigées dans la version majeure 2.x : backlog.
+   **Presidio 2.2.366** : ses correctifs portent sur `presidio-image-redactor`, `transformers` et les images de l'amont, que nous
+   n'utilisons pas : backlog.
+4. **Traefik non ré-épinglé** : l'image `v3.7.23` reconstruite contient toujours busybox 1.38.0-r9 (EXT-73).
+5. **EXT-71** (accord D2) : `--global.aliasheadersstrategy=delete`, vérifié avec un serveur témoin.
+6. **EXT-64** : reformatage global, sauf `presidio/analyzer-build/` (copies de l'amont vérifiées par empreinte).
+7. **Veille** : `tools/dependencies/advisories.py` ajouté à la procédure mensuelle (`docs/maintenance-dependances.md` §2).

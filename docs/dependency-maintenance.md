@@ -58,6 +58,10 @@ on disk, **outside** the `/tmp` tmpfs (EXT-25) and outside the repository.
      aquasec/trivy@<digest> image --quiet --scanners vuln --severity HIGH,CRITICAL <image>
    ```
 
+   **trivy and OSV are not enough** (EXT-86): on 2026-12-21 they reported nothing while starlette, urllib3 and FastAPI had published HIGH
+   advisories. Read the projects' own advisories too: `python3 -I tools/dependencies/advisories.py` (60 requests an hour without a GitHub
+   account: run a "NOT CHECKED" line again an hour later). A wheel may bundle a C library (libxml2 in lxml, MuPDF in PyMuPDF) that no
+   tool sees: read its release notes.
 7. Record the list in a working document (template: `docs/phase-2-ter-dependances.md`).
 
 ## 3. Grouping into batches, and in which order
