@@ -29,7 +29,7 @@ import sys
 from pathlib import Path
 
 FIELDS = {"timestamp", "event", "user", "site", "mode", "client", "request_id"}
-SERVER_FIELDS = {  # noqa: E501
+SERVER_FIELDS = {
     "image_confirmation": FIELDS | {"channel"},
     "object_kept": FIELDS | {"channel", "object", "detections"},
 }
