@@ -535,6 +535,14 @@ services:
       # otherwise): the access token is required on these routes everywhere,
       # lab included, whatever EXTENSION_REQUIRE_BEARER says.
       - ENABLE_DOCUMENTS_API=${ENABLE_DOCUMENTS_API:-false}
+      # Security events of the extension (POST /api/v1/events, app/events_api.py,
+      # D-045 point 36, passe finale lot 4). false (default) = the route does
+      # not exist. true requires ENABLE_EXTENSION_OIDC. Dedicated journal
+      # AUDIT_DIR/security-events.log, rotated every night; the files older
+      # than SECURITY_EVENTS_RETENTION_DAYS are deleted (default 30: TO BE SET
+      # BY THE DPO, with the access to the journal and the agents' information).
+      - ENABLE_SECURITY_EVENTS=${ENABLE_SECURITY_EVENTS:-false}
+      - SECURITY_EVENTS_RETENTION_DAYS=${SECURITY_EVENTS_RETENTION_DAYS:-30}
       # MAX_TEXT_CHARS: measured on this VM (analyzer alone): 0.71 s at
       # 20000 characters, 2.7 s at 50000 — the analyzer has ONE worker shared
       # with the document flow. If changed, recompute the text-bodylimit
@@ -770,6 +778,21 @@ services:
       - "traefik.http.routers.app-docs.priority=110"
       - "traefik.http.routers.app-docs.middlewares=oidc-auth,docs-ratelimit,docs-bodylimit,gateway-secret@file"
       - "traefik.http.routers.app-docs.service=app"
+      # Dedicated router for the extension's security events (passe finale lot
+      # 4): a few events an hour at most; 30 a minute and per user, a body of
+      # 1 KiB (the application refuses more than 512 bytes).
+      - "traefik.http.routers.app-events.rule=Host(`${APP_DOMAIN}`) && Path(`/api/v1/events`)"
+      - "traefik.http.routers.app-events.entrypoints=websecure"
+      - "traefik.http.routers.app-events.tls=true"
+      - "traefik.http.routers.app-events.priority=110"
+      - "traefik.http.routers.app-events.middlewares=oidc-auth,events-ratelimit,events-bodylimit,gateway-secret@file"
+      - "traefik.http.routers.app-events.service=app"
+      - "traefik.http.middlewares.events-ratelimit.ratelimit.average=30"
+      - "traefik.http.middlewares.events-ratelimit.ratelimit.period=1m"
+      - "traefik.http.middlewares.events-ratelimit.ratelimit.burst=20"
+      - "traefik.http.middlewares.events-ratelimit.ratelimit.sourcecriterion.requestheadername=X-Auth-Request-User"
+      - "traefik.http.middlewares.events-bodylimit.buffering.maxRequestBodyBytes=1024"
+      - "traefik.http.middlewares.events-bodylimit.buffering.memRequestBodyBytes=1024"
       - "traefik.http.middlewares.docs-ratelimit.ratelimit.average=120"
       - "traefik.http.middlewares.docs-ratelimit.ratelimit.period=1m"
       - "traefik.http.middlewares.docs-ratelimit.ratelimit.burst=150"

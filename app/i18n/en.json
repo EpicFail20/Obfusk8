@@ -151,6 +151,7 @@
   "text_api_identity_missing": "User identity missing: access denied. Sign in again; if the problem persists, give the request identifier to the administrator.",
   "text_api_origin_refused": "Request refused: this extension is not allowed on this server. Give the request identifier to the administrator.",
   "text_api_client_refused": "Request refused: the access token was issued to an application that is not allowed on this server. Give the request identifier to the administrator.",
+  "security_event_invalid": "Event refused: invalid form. Give the request identifier to the administrator.",
   "text_api_bearer_required": "Sign-in required: sign in from the extension (access token missing or not accepted). If the problem persists, give the request identifier to the administrator.",
   "documents_api_invalid_request": "Invalid request: it could not be read. Update the extension; if the problem persists, give the request identifier to the administrator.",
   "documents_api_invalid_theme": "Theme unknown to this server: choose a theme from the list.",

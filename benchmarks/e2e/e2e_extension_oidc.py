@@ -37,6 +37,12 @@ Modes (one per run; exit code 1 on any failed check):
   require-bearer  stack with EXTENSION_REQUIRE_BEARER=true: the session
                   cookie is refused on /api/v1/ (401 bearer_required), the
                   token is served, the web interface still works by cookie.
+  events          stack with ENABLE_SECURITY_EVENTS=true (passe finale lot 4,
+                  D-081): POST /api/v1/events accepted with the extension's
+                  token, refused without a token, without Origin, for
+                  another client (multiple audiences), and for a malformed
+                  body; the journal is then read on the host
+                  (check_security_events_journal.py).
   ratelimit       cookie and token of compte-1 share one rate-limit bucket
                   (same sub, D-057 point 9): 429 after the burst; compte-2
                   is not limited.
@@ -580,6 +586,41 @@ def mode_require_bearer(config: dict[str, Any], user: str, password: str) -> Non
     check("Interface web par cookie inchangée : 200", web.status_code == HTTP_OK, web.status_code)
 
 
+def mode_events(config: dict[str, Any], user: str, password: str) -> None:
+    _, body = sign_in(config, user, password)
+    access = body["access_token"]
+    event = {"type": "warned_bypass", "site": "chatgpt.com", "mode": "warned"}
+    path = "/api/v1/events"
+    response = api("POST", path, access, json=event)
+    check(
+        "Événement de sécurité accepté avec le jeton de l'extension", response.status_code == 201, response.status_code
+    )
+    response = api("POST", path, access, json={"type": "policy_invalid", "site": None, "mode": "forced"})
+    check("Événement sans site accepté", response.status_code == 201, response.status_code)
+    response = api("POST", path, access, origin=None, json=event)
+    check("Événement sans Origin : 403", response.status_code == HTTP_FORBIDDEN, response.status_code)
+    session = login(user, password)
+    response = api("POST", path, None, session=session, json=event)
+    check("Événement par cookie, sans jeton : 401", response.status_code == 401, response.status_code)
+    _, other = sign_in(config, user, password, "obfusk8-test-audiences-multiples", REDIRECT_URI + "audiences-multiples")
+    USED_TOKENS.append(other["access_token"])
+    response = api("POST", path, other["access_token"], json=event)
+    check(
+        "Événement d'un autre client (audiences multiples) : 403",
+        response.status_code == HTTP_FORBIDDEN,
+        response.status_code,
+    )
+    for label, bad in (
+        ("type réservé au serveur", {**event, "type": "image_confirmation"}),
+        ("URL au lieu d'un hôte", {**event, "site": "https://chatgpt.com/c/1"}),
+        ("champ en trop", {**event, "texte": "Zébulon Canari-Témoin"}),
+    ):
+        response = api("POST", path, access, json=bad)
+        check(f"Événement refusé ({label}) : 422", response.status_code == 422, response.status_code)
+    response = api("POST", path, access, data=b"{" + b" " * 2000 + b"}", headers={"Content-Type": "application/json"})
+    check("Événement trop grand : 413", response.status_code == 413, response.status_code)
+
+
 def mode_ratelimit(config: dict[str, Any], first: tuple[str, str], second: tuple[str, str]) -> None:
     _, body = sign_in(config, *first)
     access = body["access_token"]
@@ -604,7 +645,7 @@ def mode_ratelimit(config: dict[str, Any], first: tuple[str, str], second: tuple
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["tokens", "expired", "require-bearer", "ratelimit"])
+    parser.add_argument("mode", choices=["tokens", "expired", "require-bearer", "ratelimit", "events"])
     parser.add_argument("--fragments", type=Path, help="file (mode 600) receiving the segments of every token used")
     args = parser.parse_args()
     accounts = read_accounts()
@@ -616,6 +657,8 @@ def main() -> int:
             mode_tokens(config, *first)
         elif args.mode == "expired":
             mode_expired(config, *first)
+        elif args.mode == "events":
+            mode_events(config, *first)
         elif args.mode == "require-bearer":
             mode_require_bearer(config, *first)
         else:

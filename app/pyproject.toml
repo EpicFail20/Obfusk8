@@ -57,6 +57,6 @@ warn_return_any = false
 module = [
     "tests.test_document_availability", "tests.test_documents_api", "tests.test_download_owner", "tests.test_pdf_pages",
     "tests.test_pdf_photos", "tests.synthetic_photos", "tests.test_document_child_process",
-    "tests.test_pdf_inserted_images",
+    "tests.test_pdf_inserted_images", "tests.test_events_api",
 ]
 disallow_untyped_calls = false

@@ -77,6 +77,7 @@ import text_api
 import documents_api
 import page_reading
 import document_worker
+import events_api
 import pdf_pages
 from antivirus import AntivirusUnavailableError, get_scanner, is_av_enforced
 from docx import Document as WordDocument
@@ -5579,6 +5580,19 @@ def _finalize_document_sync(
         **({"image_check_confirmed": True} if job.get("unreadable_image") else {}),
         **({"channel": channel} if channel else {}),
     )
+    if job.get("unreadable_image") and _SECURITY_EVENTS_JOURNAL is not None:
+        # Lot 4 (D-045 point 36): the confirmation is also a security event, written by the server itself
+        # (the document audit keeps its own field); the job's id links the two journals.
+        events_api.write_event(
+            _SECURITY_EVENTS_JOURNAL,
+            event="image_confirmation",
+            user=job["user_sub"],
+            site=None,
+            mode=None,
+            client=None,
+            request_id=job_id,
+            channel=channel or "web",
+        )
 
     if channel is not None:
         return {
@@ -5919,3 +5933,26 @@ def _documents_api_deps() -> documents_api.DocumentsApiDeps:
 
 if DOCUMENTS_API_SETTINGS.enabled:
     app.include_router(documents_api.create_router(_documents_api_deps()))
+
+
+# ---------------------------------------------------------------------------
+# Security events of the browser extension (/api/v1/events, D-045 point 36,
+# passe finale lot 4): disabled by default; a dedicated journal, rotated every
+# night, SECURITY_EVENTS_RETENTION_DAYS files kept (default to be set by the DPO).
+# ---------------------------------------------------------------------------
+EVENTS_SETTINGS = events_api.EventsSettings.from_env()
+_SECURITY_EVENTS_JOURNAL = (
+    events_api.make_journal(AUDIT_DIR, EVENTS_SETTINGS.retention_days) if EVENTS_SETTINGS.enabled else None
+)
+if _SECURITY_EVENTS_JOURNAL is not None:
+    app.include_router(
+        events_api.create_router(
+            events_api.EventsDeps(
+                journal=_SECURITY_EVENTS_JOURNAL,
+                allowed_origins=TEXT_API_SETTINGS.allowed_origins,
+                allowed_azp=TEXT_API_SETTINGS.allowed_azp,
+                request_user=_request_user,
+                strings=STRINGS,
+            )
+        )
+    )

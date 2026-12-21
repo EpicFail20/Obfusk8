@@ -23,9 +23,10 @@ content). Synthetic images only.
 
 import io
 import json
+import logging
 import uuid
 from collections.abc import Iterator
-from typing import cast
+from typing import Any, cast
 
 import pytest
 from fastapi import FastAPI, HTTPException, Request
@@ -173,3 +174,35 @@ def test_api_champ_absent_pour_une_image_lisible_et_booleen_strict(app: FastAPI)
     assert status == 200 and "unreadable_image" not in review
     assert _finalize(app, review["job_id"], {"image_checked": "true"})[0] == 400, "strict boolean"
     assert _finalize(app, review["job_id"], {"image_checked": True})[0] == 200, "ignored when not asked"
+
+
+def test_confirmation_ecrite_aussi_au_journal_des_evenements_de_securite(
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """Passe finale, lot 4 (D-045 point 36): with the security events journal on, the confirmation of an
+    image without readable text is also written there, by the server itself; the job's id links it to the
+    document audit; nothing of the image."""
+
+    journal = logging.getLogger("test.security_events.image_check")
+    journal.handlers.clear()
+    journal.propagate = False
+    path = tmp_path / "security-events.log"
+    handler = logging.FileHandler(path, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    journal.addHandler(handler)
+    journal.setLevel(logging.INFO)
+    monkeypatch.setattr(main, "_SECURITY_EVENTS_JOURNAL", journal)
+    try:
+        _, _, review = _upload(app, _object_photo(), filename="photo.jpg")
+        job = review["job_id"]
+        assert _finalize(app, job, {"image_checked": True})[0] == 200
+        (line,) = [json.loads(text) for text in path.read_text(encoding="utf-8").splitlines()]
+        assert {k: line[k] for k in ("event", "user", "request_id", "channel")} == {
+            "event": "image_confirmation",
+            "user": API_USER,
+            "request_id": job,
+            "channel": "extension",
+        }
+    finally:
+        journal.removeHandler(handler)
+        handler.close()
