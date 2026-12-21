@@ -43,7 +43,7 @@ Outil d'anonymisation de documents (PDF, DOCX, CSV et images PNG/JPEG) auto-héb
 
 ## Démarrage rapide
 
-Pour un lab ou pour tester vous pouvez aussi suivre le document plus complet: [`deploiement-lab.md`](./deploiement-lab.md)
+Pour un lab ou pour tester vous pouvez aussi suivre le document plus complet: [`deploiement-lab.md`](./deploiement-lab.md). Pour préparer un pilote : [`docs/preparation-pilote.md`](./docs/preparation-pilote.md) et [`docs/deploiement-pilote.md`](./docs/deploiement-pilote.md).
 
 ```bash
 git clone https://github.com/EpicFail20/obfusk8.git

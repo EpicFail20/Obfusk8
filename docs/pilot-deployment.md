@@ -1,0 +1,117 @@
+# Pilot deployment guide
+
+> Version française : [`deploiement-pilote.md`](./deploiement-pilote.md). Decisions to take first (in French):
+> [`preparation-pilote.md`](./preparation-pilote.md).
+
+A **new** installation, separate from the lab ([`deployment-lab.md`](../deployment-lab.md)). **Not yet proven**: Entra ID, the outbound
+network and Edge remain to be validated with the IT department.
+
+## 1. Machine
+
+Linux, 4 vCPU, at least 8 GB of memory, up-to-date Docker and Compose. One stack per machine. Ports 80 and 443 open to the agents'
+workstations, nothing else; SSH for administration only.
+
+## 2. Images and secrets
+
+```sh
+git clone <repository> obfusk8 && cd obfusk8 && git checkout <delivered revision>
+docker compose -f docker-compose.yml -f docker-compose.build.yml build   # needs the Internet: build machine
+./generate-secrets.sh                                                    # NEW secrets, never the lab's
+cp env.en.example .env
+```
+
+## 3. Entra ID
+
+A single app registration (details: [`extension-oidc.en.md`](./extension-oidc.en.md) §6):
+
+| Setting | Value |
+|---|---|
+| Redirect URI, Web platform | `https://<APP_DOMAIN>/oauth2/callback` |
+| Redirect URI, Single-page application platform | `https://<extension id>.chromiumapp.org/`, one per browser; exact, **no wildcard** |
+| Exposed API | scope `access_as_user`; `requestedAccessTokenVersion: 2` |
+| Claims | `email`; security groups (GUID) |
+| Client secret | in `secrets/oauth2_client_secret.txt` only |
+
+In `oauth2-proxy/oauth2-proxy.cfg`: `provider = "entra-id"`, `oidc_issuer_url = "https://login.microsoftonline.com/<tenant>/v2.0"`,
+`allowed_groups` with the group's GUID, no `provider_ca_files`. Keep `code_challenge_method = "S256"`.
+
+oauth2-proxy must reach `login.microsoftonline.com`, **and nothing else**: a filtered outbound network, to be designed with the IT
+department. Attach neither `app` nor `app-internal` to an open network.
+
+## 4. Configuration (`.env`)
+
+```sh
+APP_DOMAIN=<service name>
+BIND_ADDRESS=<the machine's address on the agents' network>
+OAUTH2_PROXY_CLIENT_ID=<client id>
+ENABLE_EXTENSION_API=true
+ENABLE_EXTENSION_OIDC=true
+EXTENSION_OIDC_ISSUER=https://login.microsoftonline.com/<tenant>/v2.0
+EXTENSION_OIDC_AUDIENCE=<client id>
+EXTENSION_ALLOWED_AZP=<client id>
+EXTENSION_REQUIRE_BEARER=true
+EXTENSION_ALLOWED_ORIGINS=chrome-extension://<Chrome id>,chrome-extension://<Edge id>
+ENABLE_DOCUMENTS_API=<true or false, as decided>
+ENABLE_SECURITY_EVENTS=true
+SECURITY_EVENTS_RETENTION_DAYS=<retention set by the DPO>
+```
+
+Do **not** set `COMPOSE_PROFILES`: `lab` would start Keycloak. **Certificates**: the organization's, in `traefik/certs/`, declared in
+`traefik/dynamic/` in place of `lab-tls.yml`.
+
+## 5. Extension
+
+Build: `tools/run.sh build-prod config/<organization>.json` (extension repository; model `config/production.entra.example.json`). It
+refuses the `session` mode and an issuer without HTTPS.
+
+| Browser | Installation | Settings by policy |
+|---|---|---|
+| **Edge** | `ExtensionInstallForcelist`, Edge Add-ons store or internal hosting | `ExtensionSettings`, then `3rdparty` |
+| **Chrome** | `ExtensionInstallForcelist`, Chrome Web Store or internal hosting | Same |
+| **Firefox ESR** (if chosen) | `policies.json`: `ExtensionSettings`, fixed UUID, `xpinstall.signatures.required` set to `false` when the package is not signed | `3rdparty` |
+
+Settings: `enforcementMode` (`guided`, `warned`, `forced`), `enforcementSites`, `idleMinutes` (shorter on a shared workstation). A policy
+can only make things stricter. For Firefox, add `moz-extension://<fixed UUID>` to `EXTENSION_ALLOWED_ORIGINS` and the computed redirect URI
+([`extension-oidc.en.md`](./extension-oidc.en.md) §5). A manual test is mandatory before opening: Edge, and Firefox if chosen.
+
+## 6. Checks before opening
+
+```sh
+docker compose up -d
+docker compose ps --format '{{.Service}} {{.Image}}'       # neither keycloak nor an "avant-*" image
+grep -c '^COMPOSE_PROFILES' .env                           # 0
+grep -rn 'lab.local' .env oauth2-proxy traefik/dynamic     # no line
+ss -tlnp | grep -E ':(80|443|8080) '                       # 80 and 443, on BIND_ADDRESS only
+docker compose exec app grep Seccomp: /proc/1/status       # 2 (enforcing profile)
+openssl s_client -connect <APP_DOMAIN>:443 -servername <APP_DOMAIN> </dev/null 2>/dev/null | openssl x509 -noout -issuer -enddate
+```
+
+- [ ] An agent of the group signs in; an account outside the group is refused.
+- [ ] A fictitious document is analyzed, reviewed, downloaded; no word of it in `docker compose logs`.
+- [ ] The extension signs in and analyzes a prompt; a raw paste is blocked in the forced mode.
+- [ ] `/metrics` and `/api/v1/version` refused without signing in, from a workstation.
+- [ ] No test account in the allowed group; no lab secret.
+- [ ] Backup of the audit log, `.env` and `secrets/` scheduled, and a restoration tried.
+
+## 7. Keeping the system secure
+
+**Watch**: monthly (first week), and immediate for a HIGH or CRITICAL advisory on an exposed component (Traefik, oauth2-proxy, `app`,
+identity provider): analysis within 24 working hours, fix within 72 hours when exposed. trivy and OSV are not enough: read the projects'
+own advisories too (`tools/dependencies/advisories.py`).
+
+**Update, step by step** (commands: [`dependency-maintenance.md`](./dependency-maintenance.md)): check the advisory, the fixed version and
+the digest at the source; tag the images in service and back up; change the versions, rebuild, scan with trivy; replay the test suites and
+benchmarks **on a test machine**; put into production, check sign-in and a fictitious document; roll back at the slightest difference;
+record it in `DEPENDENCIES.md`.
+
+```sh
+for s in app presidio-analyzer traefik oauth2-proxy docker-socket-proxy; do
+  docker tag "$(docker inspect --format '{{.Image}}' obfusk8-$s-1)" obfusk8-local:avant-<date>-$s; done
+# rollback: an override modelled on docker-compose.rollback-final6.yml
+docker compose -f docker-compose.yml -f docker-compose.rollback-<date>.yml up -d
+```
+
+**Roles** (proposal): the maintainer watches, prepares and tests updates; the IT department deploys them, backs up, and maintains the host,
+the certificates and the firewall; the CISO decides on any remaining vulnerability and leads incidents.
+
+**State of the vulnerabilities on delivery day**: [`DEPENDENCIES.md`](./DEPENDENCIES.md) (in French), last check on **2026-12-21**.

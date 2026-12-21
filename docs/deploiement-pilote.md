@@ -1,0 +1,109 @@
+# Guide de déploiement du pilote
+
+> English version: [`pilot-deployment.md`](./pilot-deployment.md). Décisions préalables : [`preparation-pilote.md`](./preparation-pilote.md).
+
+Installation **neuve**, distincte du laboratoire ([`deploiement-lab.md`](../deploiement-lab.md)). **Non encore éprouvé** : Entra ID, le réseau
+sortant et Edge restent à valider avec la DSI.
+
+## 1. Machine
+
+Linux, 4 vCPU, 8 Go de mémoire au minimum, Docker et Compose à jour. Une seule pile par machine. Ports 80 et 443 ouverts aux postes des
+agents, rien d'autre ; SSH réservé à l'administration.
+
+## 2. Images et secrets
+
+```sh
+git clone <dépôt> obfusk8 && cd obfusk8 && git checkout <révision livrée>
+docker compose -f docker-compose.yml -f docker-compose.build.yml build   # nécessite Internet : machine de construction
+./generate-secrets.sh                                                    # secrets NEUFS, jamais ceux du laboratoire
+cp env.fr.example .env
+```
+
+## 3. Entra ID
+
+Une seule inscription d'application (détail : [`extension-oidc.md`](./extension-oidc.md) §6) :
+
+| Réglage | Valeur |
+|---|---|
+| URI de redirection, plateforme Web | `https://<APP_DOMAIN>/oauth2/callback` |
+| URI de redirection, plateforme « Single-page application » | `https://<identifiant de l'extension>.chromiumapp.org/`, une par navigateur ; exacte, **sans joker** |
+| API exposée | portée `access_as_user` ; `requestedAccessTokenVersion: 2` |
+| Réclamations | `email` ; groupes de sécurité (GUID) |
+| Secret du client | dans `secrets/oauth2_client_secret.txt` seulement |
+
+Dans `oauth2-proxy/oauth2-proxy.cfg` : `provider = "entra-id"`, `oidc_issuer_url = "https://login.microsoftonline.com/<tenant>/v2.0"`,
+`allowed_groups` avec le GUID du groupe, sans `provider_ca_files`. Garder `code_challenge_method = "S256"`.
+
+oauth2-proxy doit joindre `login.microsoftonline.com`, **et lui seul** : réseau sortant filtré, à concevoir avec la DSI. Ne rattacher ni
+`app`, ni `app-internal` à un réseau ouvert.
+
+## 4. Configuration (`.env`)
+
+```sh
+APP_DOMAIN=<nom du service>
+BIND_ADDRESS=<adresse de la machine sur le réseau des agents>
+OAUTH2_PROXY_CLIENT_ID=<identifiant client>
+ENABLE_EXTENSION_API=true
+ENABLE_EXTENSION_OIDC=true
+EXTENSION_OIDC_ISSUER=https://login.microsoftonline.com/<tenant>/v2.0
+EXTENSION_OIDC_AUDIENCE=<identifiant client>
+EXTENSION_ALLOWED_AZP=<identifiant client>
+EXTENSION_REQUIRE_BEARER=true
+EXTENSION_ALLOWED_ORIGINS=chrome-extension://<identifiant Chrome>,chrome-extension://<identifiant Edge>
+ENABLE_DOCUMENTS_API=<true ou false, selon la décision>
+ENABLE_SECURITY_EVENTS=true
+SECURITY_EVENTS_RETENTION_DAYS=<durée fixée par la DPO>
+```
+
+Ne **pas** définir `COMPOSE_PROFILES` : `lab` démarrerait Keycloak. **Certificats** : ceux de l'établissement, dans `traefik/certs/`, déclarés
+dans `traefik/dynamic/` à la place de `lab-tls.yml`.
+
+## 5. Extension
+
+Construction : `tools/run.sh build-prod config/<établissement>.json` (dépôt de l'extension ; modèle
+`config/production.entra.example.json`). Elle refuse le mode `session` et un émetteur sans HTTPS.
+
+| Navigateur | Installation | Réglages par stratégie |
+|---|---|---|
+| **Edge** | `ExtensionInstallForcelist`, boutique Edge Add-ons ou hébergement interne | `ExtensionSettings`, puis `3rdparty` |
+| **Chrome** | `ExtensionInstallForcelist`, Chrome Web Store ou hébergement interne | Idem |
+| **Firefox ESR** (si retenu) | `policies.json` : `ExtensionSettings`, UUID fixé, `xpinstall.signatures.required` à `false` si le paquet n'est pas signé | `3rdparty` |
+
+Réglages : `enforcementMode` (`guided`, `warned`, `forced`), `enforcementSites`, `idleMinutes` (à raccourcir sur un poste partagé). Une
+stratégie ne peut que durcir. Pour Firefox, ajouter `moz-extension://<UUID fixé>` à `EXTENSION_ALLOWED_ORIGINS` et l'URI de retour calculée
+([`extension-oidc.md`](./extension-oidc.md) §5). Test manuel obligatoire avant ouverture : Edge, et Firefox s'il est retenu.
+
+## 6. Contrôles avant ouverture
+
+```sh
+docker compose up -d
+docker compose ps --format '{{.Service}} {{.Image}}'       # ni keycloak, ni image « avant-* »
+grep -c '^COMPOSE_PROFILES' .env                           # 0
+grep -rn 'lab.local' .env oauth2-proxy traefik/dynamic     # aucune ligne
+ss -tlnp | grep -E ':(80|443|8080) '                       # 80 et 443, sur BIND_ADDRESS seulement
+docker compose exec app grep Seccomp: /proc/1/status       # 2 (profil bloquant)
+openssl s_client -connect <APP_DOMAIN>:443 -servername <APP_DOMAIN> </dev/null 2>/dev/null | openssl x509 -noout -issuer -enddate
+```
+
+- [ ] Un agent du groupe se connecte ; un compte hors du groupe est refusé.
+- [ ] Un document fictif est analysé, relu, téléchargé ; aucun mot du document dans `docker compose logs`.
+- [ ] L'extension se connecte, analyse un prompt ; un collage brut est bloqué en mode forcé.
+- [ ] `/metrics` et `/api/v1/version` refusés sans connexion depuis un poste.
+- [ ] Aucun compte de test dans le groupe autorisé ; aucun secret du laboratoire.
+- [ ] Sauvegarde du journal d'audit, de `.env` et de `secrets/` programmée, et une restauration essayée.
+
+## 7. Maintien en condition de sécurité
+
+Veille mensuelle, et immédiate pour un avis HIGH ou CRITICAL sur un composant exposé. Rôles, délais et procédure :
+[`preparation-pilote.md`](./preparation-pilote.md) §8. Commandes : [`maintenance-dependances.md`](./maintenance-dependances.md).
+
+Étiqueter **avant** chaque mise à jour, pour pouvoir revenir en arrière :
+
+```sh
+for s in app presidio-analyzer traefik oauth2-proxy docker-socket-proxy; do
+  docker tag "$(docker inspect --format '{{.Image}}' obfusk8-$s-1)" obfusk8-local:avant-<date>-$s; done
+# retour arrière : surcharge sur le modèle de docker-compose.rollback-final6.yml
+docker compose -f docker-compose.yml -f docker-compose.rollback-<date>.yml up -d
+```
+
+État des vulnérabilités au jour de la livraison : [`DEPENDENCIES.md`](./DEPENDENCIES.md), dernier contrôle le **2026-12-21**.
