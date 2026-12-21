@@ -6003,12 +6003,18 @@ def download(job_id: str, request: Request):
 
 
 @app.get("/api/audit")
-def read_audit_log(n: int = 50):
+def read_audit_log(request: Request):
     """
     Audit log consultation (the last n entries, 50 by default).
     Never contains document content or a cleartext file name —
     only who, when, which theme, how many elements redacted.
     """
+    # Read here, not declared as a parameter: FastAPI < 0.163.2 handles declared query parameters in quadratic
+    # time (CVE-2026-155328, D-085). Measured: 1 s of the single worker for a 60 KB URL.
+    try:
+        n = int(request.query_params.get("n", "50"))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=STRINGS["documents_api_invalid_request"]) from exc
     n = max(1, min(n, 500))  # avoids negative values (inconsistent slice) and excessive requests
 
     log_path = AUDIT_DIR / "audit.log"

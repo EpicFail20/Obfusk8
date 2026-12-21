@@ -83,7 +83,7 @@ services:
     # proxy with the variables below: same answers as v0.5.0 for every Docker path, 403 kept for every write; the
     # 6 GET /libpod/ variants of our allowed categories now reach the Docker engine, which answers 404 (no such
     # API on Docker): no right added on this host. Re-pin the digest at each monthly review.
-    image: tecnativa/docker-socket-proxy:3.4@sha256:0467aabfeed03217eda01a041ac7b207d764370658c6f3e1d48a08cbe2d8204d
+    image: tecnativa/docker-socket-proxy:3.4@sha256:c515059ceacd2c91caae8c89476d2bdd16d5380cd87fd408dabc11a1ba106c78
     restart: unless-stopped
     logging:
       driver: json-file
@@ -142,6 +142,10 @@ services:
       - "--entrypoints.web.http.redirections.entrypoint.scheme=https"
       - "--log.level=INFO"
       - "--accesslog=true"
+      # EXT-71 (agreement D2, D-078): a header whose name aliases one Traefik
+      # manages (X_Auth_Request_User, X.Auth.Request.User) is deleted on every
+      # entry point; by default it was forwarded as is.
+      - "--global.aliasheadersstrategy=delete"
       - "--global.checknewversion=false"
       - "--global.sendanonymoususage=false"
     # Published on BIND_ADDRESS only, never on 0.0.0.0 / [::] (EXT-56):
@@ -189,7 +193,7 @@ services:
     # unauthenticated account takeover, fixed in 26.7.2 (D-040). The dev-file
     # H2 database is not migrated across versions (see the volume below):
     # upgrade by realm export (old version) and --import-realm (new version).
-    image: quay.io/keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
+    image: quay.io/keycloak/keycloak:26.8.4@sha256:787cf57bff6f1b363a17e15bb87e08b9807159c67c22dc643cf794b740157504
     restart: unless-stopped
     logging:
       driver: json-file

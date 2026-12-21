@@ -1,0 +1,32 @@
+# ---------------------------------------------------------------------------
+# Rollback of the security updates of the final pass (lot 6, D-083, D-085).
+# Runs the stack on the images in service before the lot, kept under local
+# tags (never pushed, never pulled):
+#   docker compose -f docker-compose.yml -f docker-compose.rollback-final6.yml up -d
+# Back to the current images: docker compose up -d
+#
+# Keycloak (lab): 26.8.4 migrates the keycloak-data-v26-8 volume. To go back
+# to 26.8.3: stop keycloak, restore ~/obfusk8-backups/
+# keycloak-data-v26-8-avant-final6-20261221.tgz into the volume, then start
+# this override. Without Keycloak: add
+#   --no-deps app presidio-analyzer traefik oauth2-proxy docker-socket-proxy
+# ---------------------------------------------------------------------------
+services:
+  app:
+    image: obfusk8-local:avant-final6-app
+    pull_policy: never
+  presidio-analyzer:
+    image: obfusk8-local:avant-final6-presidio-analyzer
+    pull_policy: never
+  traefik:
+    image: obfusk8-local:avant-final6-traefik
+    pull_policy: never
+  keycloak:
+    image: obfusk8-local:avant-final6-keycloak
+    pull_policy: never
+  oauth2-proxy:
+    image: obfusk8-local:avant-final6-oauth2-proxy
+    pull_policy: never
+  docker-socket-proxy:
+    image: obfusk8-local:avant-final6-docker-socket-proxy
+    pull_policy: never

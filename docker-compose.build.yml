@@ -24,7 +24,7 @@
 # app/analyzer_versions.json (docs/maintenance-dependances.md); the analyzer
 # build and app/tests/test_python_base.py fail otherwise. The publishing
 # workflow (.github/workflows/docker-publish.yml) reads this line.
-x-python-base: &python-base "python:3.14.11-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e"
+x-python-base: &python-base "python:3.14.11-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76"
 
 services:
   app:
