@@ -162,7 +162,9 @@ class SyslogAlertSink(AlertSink):
         return (
             f"<{pri}>1 {timestamp} {self._hostname} {self._APP_NAME} {os.getpid()} "
             f"{_rfc5424_token(alert.source, 32)} - {payload}"
-        ).encode("utf-8", errors="replace")  # a lone surrogate (external data, e.g. an ICAP threat name) must not drop the alert
+        ).encode(
+            "utf-8", errors="replace"
+        )  # a lone surrogate (external data, e.g. an ICAP threat name) must not drop the alert
 
     def send(self, alert: Alert) -> None:
         """Never blocks. Raises only if the queue is full (collector down
@@ -184,21 +186,25 @@ class SyslogAlertSink(AlertSink):
                     if time.monotonic() - queued_at > self.max_retry_seconds:
                         log.error(
                             "Alerte syslog abandonnée après %.0f s d'échecs (source=%s, sévérité=%s): %s",
-                            self.max_retry_seconds, source, severity, exc,
+                            self.max_retry_seconds,
+                            source,
+                            severity,
+                            exc,
                         )
                         break
                     log.warning(
                         "Envoi syslog échoué (source=%s, sévérité=%s), nouvel essai dans %.0f s: %s",
-                        source, severity, backoff, exc,
+                        source,
+                        severity,
+                        backoff,
+                        exc,
                     )
                     time.sleep(backoff)
                     backoff = min(backoff * 2, self.max_backoff_seconds)
 
     def _deliver(self, frame: bytes) -> None:
         if not self.use_tcp:
-            family, socktype, proto, _, addr = socket.getaddrinfo(
-                self.host, self.port, type=socket.SOCK_DGRAM
-            )[0]
+            family, socktype, proto, _, addr = socket.getaddrinfo(self.host, self.port, type=socket.SOCK_DGRAM)[0]
             with socket.socket(family, socktype, proto) as sock:
                 sock.sendto(frame, addr)
             return

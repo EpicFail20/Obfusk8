@@ -119,9 +119,7 @@ def _ascii(s: str) -> str:
 
 
 def _title(s: str) -> str:
-    return "-".join(
-        " ".join(w.capitalize() for w in part.split(" ")) for part in s.split("-")
-    )
+    return "-".join(" ".join(w.capitalize() for w in part.split(" ")) for part in s.split("-"))
 
 
 # form: (name builder, usable with given-name-only templates)
@@ -133,12 +131,8 @@ def _forms(rng: random.Random) -> dict[str, Any]:
         "nom_prenom_minuscules": lambda: f"{la()} {f()}",
         "sans_accents": lambda: _ascii(f"{f()} {la()}"),
         "majuscules": lambda: f"{f()} {la()}".upper(),
-        "compose": lambda: (
-            f"{rng.choice(FIRST_COMPOUND)} {rng.choice([*LAST, *LAST_COMPOUND])}"
-        ),
-        "casse_mixte": lambda: rng.choice(
-            [f"{_title(f())} {la()}", f"{f()} {_title(la())}"]
-        ),
+        "compose": lambda: f"{rng.choice(FIRST_COMPOUND)} {rng.choice([*LAST, *LAST_COMPOUND])}",
+        "casse_mixte": lambda: rng.choice([f"{_title(f())} {la()}", f"{f()} {_title(la())}"]),
         "prenom_seul": lambda: rng.choice([*FIRST, *FIRST_COMPOUND]),
         "prenom_seul_majuscules": lambda: rng.choice(FIRST).upper(),
     }
@@ -333,9 +327,7 @@ def build() -> list[dict[str, Any]]:
     forms = _forms(rng)
     docs: list[dict[str, Any]] = []
 
-    def add(
-        kind: str, variant: str, template: str, text: str, entities: list, traps: list
-    ) -> None:
+    def add(kind: str, variant: str, template: str, text: str, entities: list, traps: list) -> None:
         docs.append(
             {
                 "id": f"e46-{len(docs) + 1:04d}",
@@ -359,10 +351,7 @@ def build() -> list[dict[str, Any]]:
                     form_name,
                     tpl_name,
                     text,
-                    [
-                        {"start": s["start"], "end": s["end"], "type": "PERSON"}
-                        for s in spans
-                    ],
+                    [{"start": s["start"], "end": s["end"], "type": "PERSON"} for s in spans],
                     [],
                 )
     for text, words in TRAPS:
@@ -387,7 +376,5 @@ if __name__ == "__main__":
 
     corpus = build()
     print(len(corpus), "prompts:", dict(Counter(d["variant"] for d in corpus)))
-    print(
-        "noms annotés :", sum(len(d["entities"]) for d in corpus if d["kind"] == "nom")
-    )
+    print("noms annotés :", sum(len(d["entities"]) for d in corpus if d["kind"] == "nom"))
     print("mots pièges :", sum(len(d["traps"]) for d in corpus))

@@ -25,26 +25,23 @@ oxml_parser = etree.XMLParser(remove_blank_text=True, resolve_entities=False)
 print("lxml version:", etree.LXML_VERSION, etree.LIBXML_VERSION)
 
 payloads = {
-    "file_read_local": f'''<?xml version="1.0"?>
+    "file_read_local": f"""<?xml version="1.0"?>
 <!DOCTYPE r [ <!ENTITY xxe SYSTEM "file://{canary_path}"> ]>
-<r><w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:r><w:t>&xxe;</w:t></w:r></w:p></r>''',
-
-    "file_read_etc_passwd": '''<?xml version="1.0"?>
+<r><w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:r><w:t>&xxe;</w:t></w:r></w:p></r>""",
+    "file_read_etc_passwd": """<?xml version="1.0"?>
 <!DOCTYPE r [ <!ENTITY xxe SYSTEM "file:///etc/passwd"> ]>
-<r><w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:r><w:t>&xxe;</w:t></w:r></w:p></r>''',
-
-    "billion_laughs": '''<?xml version="1.0"?>
+<r><w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:r><w:t>&xxe;</w:t></w:r></w:p></r>""",
+    "billion_laughs": """<?xml version="1.0"?>
 <!DOCTYPE lolz [
  <!ENTITY lol "lol">
  <!ENTITY lol2 "&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;">
  <!ENTITY lol3 "&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;">
  <!ENTITY lol4 "&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;">
 ]>
-<r><w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:r><w:t>&lol4;</w:t></w:r></w:p></r>''',
-
-    "external_dtd_ssrf": '''<?xml version="1.0"?>
+<r><w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:r><w:t>&lol4;</w:t></w:r></w:p></r>""",
+    "external_dtd_ssrf": """<?xml version="1.0"?>
 <!DOCTYPE r SYSTEM "http://169.254.169.254/latest/meta-data/">
-<r><w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:r><w:t>x</w:t></w:r></w:p></r>''',
+<r><w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:r><w:t>x</w:t></w:r></w:p></r>""",
 }
 
 for name, payload in payloads.items():

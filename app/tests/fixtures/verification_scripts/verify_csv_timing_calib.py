@@ -43,4 +43,7 @@ n_cols = 15
 n_total_blocks_estimate = n_total_cells  # one cell = one block for _detect_text_blocks
 n_chunks_estimate = n_total_blocks_estimate / n_blocks
 print(f"\nTemps moyen par lot de {n_blocks} blocs: {avg:.3f}s", flush=True)
-print(f"Pour {n_total_cells} cellules (limite MAX_CSV_CELLS) -> ~{n_chunks_estimate:.0f} lots -> ~{avg*n_chunks_estimate:.1f}s estimees", flush=True)
+print(
+    f"Pour {n_total_cells} cellules (limite MAX_CSV_CELLS) -> ~{n_chunks_estimate:.0f} lots -> ~{avg * n_chunks_estimate:.1f}s estimees",
+    flush=True,
+)

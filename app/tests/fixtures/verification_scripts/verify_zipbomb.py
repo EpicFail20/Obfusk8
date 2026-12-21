@@ -19,7 +19,7 @@ m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 
 raw = open("/data/tmp/zipbomb_entries.docx", "rb").read()
-print(f"Taille du fichier: {len(raw)/1024/1024:.2f} Mo (limite MAX_UPLOAD_MB={m.MAX_UPLOAD_MB} Mo)")
+print(f"Taille du fichier: {len(raw) / 1024 / 1024:.2f} Mo (limite MAX_UPLOAD_MB={m.MAX_UPLOAD_MB} Mo)")
 
 mem_before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 
@@ -47,7 +47,9 @@ print("\n=== Pipeline complet _handle_detect_docx (vrai point d'entrée HTTP) ==
 job_id = str(uuid.uuid4())
 t0 = time.time()
 try:
-    m._handle_detect_docx(raw, "medical", m.THEMES.get("medical"), job_id, "hashzip", "test@example.com", len(raw)/1e6)
+    m._handle_detect_docx(
+        raw, "medical", m.THEMES.get("medical"), job_id, "hashzip", "test@example.com", len(raw) / 1e6
+    )
     elapsed = time.time() - t0
     print(f"OK en {elapsed:.3f}s")
 except Exception as exc:
@@ -55,4 +57,6 @@ except Exception as exc:
     print(f"Exception après {elapsed:.3f}s: {type(exc).__name__}: {exc}")
 
 mem_after = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-print(f"\nRSS max avant: {mem_before/1024:.1f} Mo, après: {mem_after/1024:.1f} Mo, delta: {(mem_after-mem_before)/1024:.1f} Mo")
+print(
+    f"\nRSS max avant: {mem_before / 1024:.1f} Mo, après: {mem_after / 1024:.1f} Mo, delta: {(mem_after - mem_before) / 1024:.1f} Mo"
+)

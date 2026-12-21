@@ -16,10 +16,10 @@ import zipfile, io, sys, time
 TARGET_MB = float(sys.argv[1]) if len(sys.argv) > 1 else 24.0
 OUT = sys.argv[2] if len(sys.argv) > 2 else "/data/tmp/zipbomb_entries.docx"
 
-VALID_DOCUMENT_XML = b'''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+VALID_DOCUMENT_XML = b"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
 <w:body><w:p><w:r><w:t>Document de test (zip-bomb par nombre d'entrees).</w:t></w:r></w:p><w:sectPr/></w:body>
-</w:document>'''
+</w:document>"""
 
 buf = io.BytesIO()
 t0 = time.time()
@@ -42,6 +42,6 @@ with open(OUT, "wb") as f:
     f.write(data)
 
 print(f"Construit: {OUT}")
-print(f"Taille finale: {len(data)/1024/1024:.2f} Mo")
+print(f"Taille finale: {len(data) / 1024 / 1024:.2f} Mo")
 print(f"Nombre d'entrees: {n}")
 print(f"Temps de construction: {build_time:.2f}s")

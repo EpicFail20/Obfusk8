@@ -27,7 +27,9 @@ for i in range(2500):
     w.writerow([f"Dupont{i:04d} Test"])
 raw = buf.getvalue().encode("utf-8")
 
-resp = m._handle_detect_csv(raw, "medical", m.THEMES.get("medical"), "test-trunc", "hashtrunc", "test@example.com", len(raw)/1e6)
+resp = m._handle_detect_csv(
+    raw, "medical", m.THEMES.get("medical"), "test-trunc", "hashtrunc", "test@example.com", len(raw) / 1e6
+)
 job = m.PENDING_JOBS["test-trunc"]
 print(f"{len(job['detections'])} detections au total (sur 2500 lignes)")
 

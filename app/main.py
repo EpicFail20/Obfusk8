@@ -285,7 +285,9 @@ def _send_alert(alert: Alert) -> None:
     except Exception:
         log.warning(
             "Échec d'envoi d'une alerte (source=%s, sévérité=%s) — poursuite sans bloquer le flux principal",
-            alert.source, alert.severity.value, exc_info=True,
+            alert.source,
+            alert.severity.value,
+            exc_info=True,
         )
 
 
@@ -301,6 +303,7 @@ def _check_detection_deadline(start_time: float, message_key: str = "detection_t
             400,
             STRINGS[message_key].format(max_seconds=MAX_DETECTION_SECONDS),
         )
+
 
 # Replacement marker for text redaction (DOCX/CSV): a fixed value
 # rather than blocks proportional to the original length, so as not to
@@ -455,7 +458,8 @@ def _load_strings() -> dict[str, str]:
     if not lang_path.exists():
         log.warning(
             "UI_LANG=%s : fichier de traduction introuvable (%s), repli intégral sur le français.",
-            UI_LANG, lang_path.name,
+            UI_LANG,
+            lang_path.name,
         )
         return fr_strings
 
@@ -481,9 +485,7 @@ def _load_theme_labels() -> dict[str, str]:
     labels = {}
     for theme_key, per_lang in data.items():
         if UI_LANG not in per_lang:
-            log.warning(
-                "UI_LANG=%s : libellé de thème manquant pour '%s', repli sur le français.", UI_LANG, theme_key
-            )
+            log.warning("UI_LANG=%s : libellé de thème manquant pour '%s', repli sur le français.", UI_LANG, theme_key)
         labels[theme_key] = per_lang.get(UI_LANG) or per_lang.get("fr") or theme_key
     return labels
 
@@ -516,7 +518,7 @@ def _peek_zip_entry_count(raw: bytes) -> int | None:
     the standard EOCD) — a zip with an extreme entry count necessarily
     needs this, so ignoring it would let through exactly the case meant to be blocked.
     """
-    window = raw[-(22 + 65535):]
+    window = raw[-(22 + 65535) :]
     idx = window.rfind(b"PK\x05\x06")
     if idx == -1 or len(window) - idx < 22:
         return None
@@ -674,7 +676,8 @@ def _run_antivirus_scan(raw: bytes, filename: str, filename_hash: str) -> None:
             ) from exc
         log.warning(
             "AV_ENFORCE=false : scan antivirus indisponible pour fichier %s, fichier traité quand même (%s)",
-            filename_hash, exc,
+            filename_hash,
+            exc,
         )
         return
 
@@ -704,7 +707,8 @@ def _run_antivirus_scan(raw: bytes, filename: str, filename_hash: str) -> None:
             )
         log.warning(
             "AV_ENFORCE=false : menace détectée (%s) pour fichier %s, fichier traité quand même",
-            threat, filename_hash,
+            threat,
+            filename_hash,
         )
         return
 
@@ -763,7 +767,8 @@ def _parse_csv_rows(text: str, delimiter: str) -> list[list[str]]:
         rows.append(row)
         if len(rows) > MAX_CSV_ROWS:
             _reject(
-                "trop_volumineux", 400,
+                "trop_volumineux",
+                400,
                 STRINGS["csv_too_many_rows"].format(count=len(rows), max_rows=MAX_CSV_ROWS),
             )
     return rows
@@ -820,11 +825,7 @@ def _sweep_stale_jobs():
     """Deletes review jobs never finalized beyond JOB_REVIEW_TTL_SECONDS."""
     now = time.time()
     with _PENDING_JOBS_LOCK:
-        stale = [
-            job_id
-            for job_id, job in PENDING_JOBS.items()
-            if now - job["created_at"] > JOB_REVIEW_TTL_SECONDS
-        ]
+        stale = [job_id for job_id, job in PENDING_JOBS.items() if now - job["created_at"] > JOB_REVIEW_TTL_SECONDS]
         for job_id in stale:
             del PENDING_JOBS[job_id]
         metrics.PENDING_JOBS.set(len(PENDING_JOBS))
@@ -926,7 +927,9 @@ def _check_presidio_health(service: str, base_url: str) -> None:
     metrics.PRESIDIO_UP.labels(service=service).set(1 if up else 0)
     _alert_on_state_change(
         f"presidio:{service}",
-        None if up else Alert(
+        None
+        if up
+        else Alert(
             severity=AlertSeverity.WARNING,
             source="presidio",
             message=f"Service presidio-{service} injoignable",
@@ -1448,7 +1451,9 @@ def _analyze_text(text: str, theme: dict | None = None, timeout: float = 30) -> 
         if theme.get("allow_list_match"):
             payload["allow_list_match"] = theme["allow_list_match"]
 
-    score_threshold = theme.get("score_threshold") if theme and theme.get("score_threshold") is not None else DEFAULT_SCORE_THRESHOLD
+    score_threshold = (
+        theme.get("score_threshold") if theme and theme.get("score_threshold") is not None else DEFAULT_SCORE_THRESHOLD
+    )
     payload["score_threshold"] = score_threshold
 
     try:
@@ -1785,7 +1790,10 @@ def _read_image_page(page: fitz.Page, page_index: int) -> tuple[str, list[tuple[
         log.warning(
             "Lecture insuffisante de la page %d d'un PDF (D-071) : %d mot(s), confiance moyenne %.1f, "
             "part de mots reconnus %.2f, étapes %s",
-            page_index + 1, len(reading.words), reading.mean_confidence, reading.recognized_share,
+            page_index + 1,
+            len(reading.words),
+            reading.mean_confidence,
+            reading.recognized_share,
             list(reading.steps),
         )
         raise HTTPException(status_code=400, detail=STRINGS["pdf_page_unreadable"].format(page=page_index + 1))
@@ -1923,9 +1931,14 @@ def _inserted_images_pass1(
         log.warning(
             "Lecture insuffisante des images de la page %d d'un PDF (lot 3) : %d mot(s), confiance moyenne %.1f, "
             "part de mots reconnus %.2f",
-            page_index + 1, len(reading.words), reading.mean_confidence, reading.recognized_share,
+            page_index + 1,
+            len(reading.words),
+            reading.mean_confidence,
+            reading.recognized_share,
         )
-        raise HTTPException(status_code=400, detail=STRINGS["pdf_inserted_image_unreadable"].format(page=page_index + 1))
+        raise HTTPException(
+            status_code=400, detail=STRINGS["pdf_inserted_image_unreadable"].format(page=page_index + 1)
+        )
     ocr_text, spans = _build_ocr_text(reading.words)
     found = 0
     for entity in _analyze_normalized(ocr_text, theme=theme) if ocr_text.strip() else []:
@@ -2030,9 +2043,15 @@ def _detect_pdf(
         _check_detection_deadline(detection_start, "pdf_detection_timeout")
         if page_index in image_pages:
             _image_page_pass1(
-                page, page_index, theme,
-                page_texts=page_texts, ocr_spans=ocr_spans, handled_spans=handled_spans,
-                already_covered=already_covered, detections=detections, candidates=propagate_candidates,
+                page,
+                page_index,
+                theme,
+                page_texts=page_texts,
+                ocr_spans=ocr_spans,
+                handled_spans=handled_spans,
+                already_covered=already_covered,
+                detections=detections,
+                candidates=propagate_candidates,
             )
             continue
         page_text = page.get_text()
@@ -2077,8 +2096,10 @@ def _detect_pdf(
                         "group_key": stripped if is_propagatable else None,
                         "page_rect": [rect.x0, rect.y0, rect.x1, rect.y1],
                         "display_rect": [
-                            display_rect.x0, display_rect.y0,
-                            display_rect.x1, display_rect.y1,
+                            display_rect.x0,
+                            display_rect.y0,
+                            display_rect.x1,
+                            display_rect.y1,
                         ],
                     }
                 )
@@ -2092,8 +2113,12 @@ def _detect_pdf(
         # Passe finale, lot 3: the images this text page displays are read too.
         if page_index in pages_with_images and inserted is not None:
             _inserted_images_pass1(
-                page, page_index, theme,
-                inserted=inserted, already_covered=already_covered, detections=detections,
+                page,
+                page_index,
+                theme,
+                inserted=inserted,
+                already_covered=already_covered,
+                detections=detections,
                 candidates=propagate_candidates,
             )
 
@@ -2138,8 +2163,10 @@ def _detect_pdf(
                             "group_key": name,
                             "page_rect": [rect.x0, rect.y0, rect.x1, rect.y1],
                             "display_rect": [
-                                display_rect.x0, display_rect.y0,
-                                display_rect.x1, display_rect.y1,
+                                display_rect.x0,
+                                display_rect.y0,
+                                display_rect.x1,
+                                display_rect.y1,
                             ],
                         }
                     )
@@ -2449,19 +2476,21 @@ def _run_ocr(img: "Image.Image", max_upscale: float = OCR_MAX_UPSCALE) -> list[d
         top = math.floor(data["top"][i] / scale)
         right = math.ceil((data["left"][i] + data["width"][i]) / scale)
         bottom = math.ceil((data["top"][i] + data["height"][i]) / scale)
-        words.append({
-            "text": text,
-            "left": left,
-            "top": top,
-            "width": right - left,
-            "height": bottom - top,
-            "block_num": data["block_num"][i],
-            "par_num": data["par_num"][i],
-            "line_num": data["line_num"][i],
-            # Tesseract's confidence (0-100): the quality gate of a PDF page
-            # read as an image (page_reading, D-071).
-            "conf": float(data["conf"][i]),
-        })
+        words.append(
+            {
+                "text": text,
+                "left": left,
+                "top": top,
+                "width": right - left,
+                "height": bottom - top,
+                "block_num": data["block_num"][i],
+                "par_num": data["par_num"][i],
+                "line_num": data["line_num"][i],
+                # Tesseract's confidence (0-100): the quality gate of a PDF page
+                # read as an image (page_reading, D-071).
+                "conf": float(data["conf"][i]),
+            }
+        )
     return words
 
 
@@ -2509,8 +2538,10 @@ def _map_entities_to_word_boxes(entities: list[dict], spans: list[tuple[int, int
             if w_end <= e_start or w_start >= e_end:
                 continue
             rect = [
-                float(word["left"]), float(word["top"]),
-                float(word["left"] + word["width"]), float(word["top"] + word["height"]),
+                float(word["left"]),
+                float(word["top"]),
+                float(word["left"] + word["width"]),
+                float(word["top"] + word["height"]),
             ]
             detections.append(
                 {
@@ -2570,7 +2601,10 @@ def _read_and_detect_image(img: Image.Image, theme: dict | None = None) -> tuple
         log.warning(
             "Aucun texte lisible dans une image (D-073), confirmation de l'agent exigée : %d mot(s), "
             "confiance moyenne %.1f, part de mots reconnus %.2f, étapes %s",
-            len(reading.words), reading.mean_confidence, reading.recognized_share, list(reading.steps),
+            len(reading.words),
+            reading.mean_confidence,
+            reading.recognized_share,
+            list(reading.steps),
         )
     if not reading.words:
         return [], unreadable
@@ -2875,7 +2909,7 @@ def _apply_docx_image_redactions(document: WordDocument, redacted_partnames: set
 
 
 def _docx_object_name(item: dict) -> str:
-    """"Chart, page 2 (estimated)", "SmartArt, header"."""
+    """ "Chart, page 2 (estimated)", "SmartArt, header"."""
     if item["page"] is not None:
         place = STRINGS["docx_object_page"].format(page=item["page"])
     else:
@@ -2963,10 +2997,12 @@ def _build_docx_images_review_section(document: WordDocument) -> str:
         else:
             preview = (
                 '<div style="width:180px; height:100px; display:flex; align-items:center; '
-                'justify-content:center; border:1px dashed #999; color:#666; font-size:0.8em; '
+                "justify-content:center; border:1px dashed #999; color:#666; font-size:0.8em; "
                 f'text-align:center;">{STRINGS["docx_image_preview_unavailable"].format(size_kb=f"{size_kb:.0f}")}</div>'
             )
-        size_suffix = STRINGS["docx_image_size_suffix"].format(content_type=html.escape(content_type), size_kb=f"{size_kb:.0f}")
+        size_suffix = STRINGS["docx_image_size_suffix"].format(
+            content_type=html.escape(content_type), size_kb=f"{size_kb:.0f}"
+        )
         cards.append(f"""
         <label style="display:inline-block; margin:8px 12px 8px 0; text-align:center; cursor:pointer; vertical-align:top;">
           {preview}
@@ -3220,9 +3256,9 @@ def _resolve_column_keywords(theme: dict | None) -> dict[str, str]:
 
 
 MAX_LABEL_CHARS = 40  # a real field label ("Name", "Date of birth") is short;
-                       # a long description paragraph is never one, even if it
-                       # happens to contain a keyword substring (e.g. "nom" in
-                       # "dénomination" or "installation").
+# a long description paragraph is never one, even if it
+# happens to contain a keyword substring (e.g. "nom" in
+# "dénomination" or "installation").
 
 
 def _match_column_keyword(text: str, column_keywords: dict[str, str]) -> str | None:
@@ -3250,7 +3286,9 @@ def _match_column_keyword(text: str, column_keywords: dict[str, str]) -> str | N
     return None
 
 
-def _docx_table_structural_entities(blocks: list, block_texts: list[str], column_keywords: dict[str, str]) -> list[dict]:
+def _docx_table_structural_entities(
+    blocks: list, block_texts: list[str], column_keywords: dict[str, str]
+) -> list[dict]:
     """
     Per-table structural detection, independent of NER, with two
     recognized patterns (a table falls under only one of the two):
@@ -3445,9 +3483,7 @@ def _detect_text_blocks(
     analyze_kwargs = {} if timeout is None else {"timeout": timeout}
     detections: list[dict] = list(extra_detections or [])
     already_covered: set[tuple] = {(d["block_id"], d["start"], d["end"]) for d in detections}
-    propagate_candidates: dict[str, str] = {
-        d["group_key"]: d["entity_type"] for d in detections if d.get("group_key")
-    }
+    propagate_candidates: dict[str, str] = {d["group_key"]: d["entity_type"] for d in detections if d.get("group_key")}
 
     def _process_chunk(items: list[tuple]) -> None:
         if not items:
@@ -3641,7 +3677,7 @@ def _js_string(value: str) -> str:
 
 
 def _cancel_job_controls(job_id: str) -> str:
-    """"Cancel this document" button of the review pages (EXT-51, D-048),
+    """ "Cancel this document" button of the review pages (EXT-51, D-048),
     empty when cancellation is disabled. The fetch carries the
     X-Obfusk8-Action header and the browser adds the page's Origin, which
     /api/cancel both require; credentials are the same-origin session cookie."""
@@ -4251,7 +4287,11 @@ def _docx_review_data(
             break
         shown.append({"id": block_id, "label": label, "text": block_texts[block_id]})
     images = [
-        {"id": str(part.partname), "content_type": part.content_type or "application/octet-stream", "bytes": len(part.blob)}
+        {
+            "id": str(part.partname),
+            "content_type": part.content_type or "application/octet-stream",
+            "bytes": len(part.blob),
+        }
         for part in _collect_docx_image_parts(document)[:MAX_DOCX_IMAGES]
     ]
     return {
@@ -4371,8 +4411,13 @@ def _handle_detect_pdf(raw, theme, selected_theme, job_id, filename_hash, user_s
     log.info(
         "Job %s en révision: fichier#%s, %d détection(s) (%d zone(s) après regroupement), thème=%s, "
         "%d page(s) lue(s) par OCR, %d page(s) avec images non analysées",
-        job_id, filename_hash, len(detections), len(clusters), theme or "aucun",
-        len(image_pages), len(image_on_text_pages),
+        job_id,
+        filename_hash,
+        len(detections),
+        len(clusters),
+        theme or "aucun",
+        len(image_pages),
+        len(image_on_text_pages),
     )
 
     # EXT-35 / D-026: the reviewer is warned only about what is still not
@@ -4386,7 +4431,8 @@ def _handle_detect_pdf(raw, theme, selected_theme, job_id, filename_hash, user_s
         log.log(
             logging.WARNING if issue_counts else logging.INFO,
             "Job %s: localisation PDF (EXT-35, D-026) : %s",
-            job_id, json.dumps(localization_issues, sort_keys=True),
+            job_id,
+            json.dumps(localization_issues, sort_keys=True),
         )
     if not render:
         return None
@@ -4413,9 +4459,7 @@ def _page_notices_html(image_pages: list[int], image_on_text_pages: list[int]) -
     if image_pages:
         notices.append(STRINGS["pdf_scanned_pages_warning"].format(pages=pdf_pages.page_list(image_pages)))
     if image_on_text_pages:
-        notices.append(
-            STRINGS["pdf_unanalyzed_images_warning"].format(pages=pdf_pages.page_list(image_on_text_pages))
-        )
+        notices.append(STRINGS["pdf_unanalyzed_images_warning"].format(pages=pdf_pages.page_list(image_on_text_pages)))
     return "".join(
         '<p class="scan-warning" role="alert" style="color:#664d03; background:#fff3cd; '
         f'padding:8px 12px; border-radius:4px;">{html.escape(notice)}</p>'
@@ -4432,7 +4476,10 @@ def _scan_pdf_pages(doc: fitz.Document) -> tuple[list[int], list[int]]:
     if cost > MAX_PDF_ANALYSIS_CHARS:
         log.info(
             "PDF refusé avant analyse (EXT-75) : coût %d > %d, %d page(s) dont %d lue(s) par OCR",
-            cost, MAX_PDF_ANALYSIS_CHARS, len(scans), sum(scan.image_page for scan in scans),
+            cost,
+            MAX_PDF_ANALYSIS_CHARS,
+            len(scans),
+            sum(scan.image_page for scan in scans),
         )
         _reject(
             "trop_volumineux",
@@ -4462,10 +4509,11 @@ def _build_page_containers_html(job_id: str, page_sizes: list[tuple[int, int]], 
             f'data-group="{hashlib.md5(c["group_key"].encode()).hexdigest()[:12] if c.get("group_key") else ""}" '
             f'title="{", ".join(c["entity_types"])}" '
             f'style="left:{c["display_rect"][0]:.0f}px; top:{c["display_rect"][1]:.0f}px; '
-            f'width:{c["display_rect"][2] - c["display_rect"][0]:.0f}px; '
+            f"width:{c['display_rect'][2] - c['display_rect'][0]:.0f}px; "
             f'height:{c["display_rect"][3] - c["display_rect"][1]:.0f}px;" '
             f'onclick="toggleDetection(this)"></div>'
-            for c in clusters if c["page"] == page_index
+            for c in clusters
+            if c["page"] == page_index
         )
         pages_html.append(f"""
         <div class="page-container" data-page="{page_index}" style="position:relative; width:{width}px; height:{height}px; margin-bottom:16px;">
@@ -4745,7 +4793,11 @@ def _handle_detect_image(raw, theme, selected_theme, job_id, filename_hash, user
 
     log.info(
         "Job %s en révision (image): fichier#%s, %d détection(s) (%d zone(s) après regroupement), thème=%s",
-        job_id, filename_hash, len(detections), len(clusters), theme or "aucun",
+        job_id,
+        filename_hash,
+        len(detections),
+        len(clusters),
+        theme or "aucun",
     )
 
     if not render:
@@ -4766,7 +4818,9 @@ def _handle_detect_docx(raw, theme, selected_theme, job_id, filename_hash, user_
         if len(blocks) > MAX_DOCX_PARAGRAPHS:
             raise HTTPException(
                 status_code=400,
-                detail=STRINGS["docx_too_many_paragraphs"].format(count=len(blocks), max_paragraphs=MAX_DOCX_PARAGRAPHS),
+                detail=STRINGS["docx_too_many_paragraphs"].format(
+                    count=len(blocks), max_paragraphs=MAX_DOCX_PARAGRAPHS
+                ),
             )
         block_texts = ["".join(run.text for run in p.runs) for _, p, _ in blocks]
         # EXT-83 (D-084): the text of each chart or SmartArt is analyzed with the document, names propagated both
@@ -4819,7 +4873,11 @@ def _handle_detect_docx(raw, theme, selected_theme, job_id, filename_hash, user_
 
     log.info(
         "Job %s en révision (DOCX): fichier#%s, %d détection(s) (%d zone(s) après regroupement), thème=%s",
-        job_id, filename_hash, len(detections), len(clusters), theme or "aucun",
+        job_id,
+        filename_hash,
+        len(detections),
+        len(clusters),
+        theme or "aucun",
     )
 
     if not render:
@@ -4910,7 +4968,12 @@ def _handle_detect_csv(raw, theme, selected_theme, job_id, filename_hash, user_s
 
     log.info(
         "Job %s en révision (CSV): fichier#%s, %d détection(s) (%d zone(s) après regroupement), thème=%s, délimiteur=%r",
-        job_id, filename_hash, len(detections), len(clusters), theme or "aucun", delimiter,
+        job_id,
+        filename_hash,
+        len(detections),
+        len(clusters),
+        theme or "aucun",
+        delimiter,
     )
 
     if not render:
@@ -4928,14 +4991,17 @@ def _handle_detect_csv(raw, theme, selected_theme, job_id, filename_hash, user_s
             cells_html.append(f'<td style="border:1px solid #ddd; padding:4px 8px;">{rendered}</td>')
         table_rows_html.append(f"<tr>{''.join(cells_html)}</tr>")
 
-    table_html = f'<table style="border-collapse:collapse; width:100%; font-size:0.9em;">{"".join(table_rows_html)}</table>'
+    table_html = (
+        f'<table style="border-collapse:collapse; width:100%; font-size:0.9em;">{"".join(table_rows_html)}</table>'
+    )
 
     truncation_note = (
         (
             '<p style="color:#a15c00; font-size:0.85em; background:#fff8e6; padding:8px 12px; '
             f'border-radius:4px;">{STRINGS["csv_truncated_note"].format(max_rows=MAX_REVIEW_ROWS, total_rows=len(rows))}</p>'
         )
-        if truncated else ""
+        if truncated
+        else ""
     )
 
     return _build_text_review_page(
@@ -4950,9 +5016,7 @@ def _request_user(request: Request) -> str:
     """Caller identity (OIDC `sub`, D-057 point 9) for the text API's audit
     (`/api/v1/`, which refuses a request without identity beforehand, D-035).
     The document flow uses _document_user, which has no fallback (EXT-47)."""
-    return _strip_unicode_control_and_format_chars(
-        request.headers.get("x-auth-request-user", "inconnu")
-    )
+    return _strip_unicode_control_and_format_chars(request.headers.get("x-auth-request-user", "inconnu"))
 
 
 def _document_user(request: Request) -> str:
@@ -5163,8 +5227,10 @@ def _apply_manual_redactions(doc: fitz.Document, manual_zones: list[dict]) -> in
         page_bounds = page.rect
         for x0, y0, x1, y1 in rects:
             pdf_rect = fitz.Rect(
-                x0 / PREVIEW_ZOOM, y0 / PREVIEW_ZOOM,
-                x1 / PREVIEW_ZOOM, y1 / PREVIEW_ZOOM,
+                x0 / PREVIEW_ZOOM,
+                y0 / PREVIEW_ZOOM,
+                x1 / PREVIEW_ZOOM,
+                y1 / PREVIEW_ZOOM,
             )
             pdf_rect.intersect(page_bounds)
             if pdf_rect.is_empty:
@@ -5214,9 +5280,7 @@ def _rasterize_image_pages(
         ]
         page = doc[page_index]
         _check_page_images_sane(page)
-        _, burnt_manual = pdf_pages.rasterize_page(
-            page, [rects, manual], pdf_pages.ocr_zoom(page, MAX_IMAGE_PIXELS)
-        )
+        _, burnt_manual = pdf_pages.rasterize_page(page, [rects, manual], pdf_pages.ocr_zoom(page, MAX_IMAGE_PIXELS))
         manual_count += burnt_manual
     return summary, manual_count
 
@@ -5250,12 +5314,14 @@ def _finalize_pdf_job(job: dict, job_id: str, excluded_set: set, manual_zones_da
             doc, [d for d in job["detections"] if d["page"] not in image_pages], excluded_set
         )
         text_zones = [
-            zone for zone in manual_zones_data[:200]
-            if not (isinstance(zone, dict) and zone.get("page") in image_pages)
+            zone for zone in manual_zones_data[:200] if not (isinstance(zone, dict) and zone.get("page") in image_pages)
         ]
         manual_count = _apply_manual_redactions(doc, text_zones)
         image_summary, image_manual = _rasterize_image_pages(
-            doc, image_pages, _shown_zone_rects(job["detections"], job.get("clusters", {})), excluded_set,
+            doc,
+            image_pages,
+            _shown_zone_rects(job["detections"], job.get("clusters", {})),
+            excluded_set,
             manual_zones_data[:200],
         )
         manual_count += image_manual
@@ -5354,8 +5420,10 @@ def _shown_zone_rects(detections: list[dict], clusters: dict[str, list[str]]) ->
         rects = [by_id[m]["page_rect"] for m in members if m in by_id]
         if rects:
             union = [
-                min(r[0] for r in rects), min(r[1] for r in rects),
-                max(r[2] for r in rects), max(r[3] for r in rects),
+                min(r[0] for r in rects),
+                min(r[1] for r in rects),
+                max(r[2] for r in rects),
+                max(r[3] for r in rects),
             ]
             for member in members:
                 box_of[member] = union
@@ -5583,9 +5651,17 @@ async def finalize_document(
     """
     _require_same_origin(request)
     return await _run_document_work(
-        _finalize_document_sync, request, job_id, excluded_ids, manual_zones, redacted_image_ids, response_format,
-        None, image_checked == "1",  # channel (web: none), D-073 confirmation
-        kept_object_ids, confirmed_object_ids,
+        _finalize_document_sync,
+        request,
+        job_id,
+        excluded_ids,
+        manual_zones,
+        redacted_image_ids,
+        response_format,
+        None,
+        image_checked == "1",  # channel (web: none), D-073 confirmation
+        kept_object_ids,
+        confirmed_object_ids,
     )
 
 
@@ -5653,7 +5729,7 @@ def _finalize_document_sync(
         manual_zones_data = json.loads(manual_zones)
         if not isinstance(manual_zones_data, list):
             manual_zones_data = []
-    except (json.JSONDecodeError, TypeError, ValueError, RecursionError):
+    except json.JSONDecodeError, TypeError, ValueError, RecursionError:
         # RecursionError: a deeply nested JSON array ("[[[[...")
         # of barely ~200 KB (so UNDER Starlette's multipart part size
         # limit, 1 MB) exceeds the `json` decoder's recursion
@@ -5680,7 +5756,9 @@ def _finalize_document_sync(
     if len(redacted_image_id_set) > MAX_DOCX_IMAGES:
         raise HTTPException(
             status_code=400,
-            detail=STRINGS["too_many_selected_images"].format(count=len(redacted_image_id_set), max_images=MAX_DOCX_IMAGES),
+            detail=STRINGS["too_many_selected_images"].format(
+                count=len(redacted_image_id_set), max_images=MAX_DOCX_IMAGES
+            ),
         )
 
     kind = job.get("kind", "pdf")
@@ -5714,7 +5792,11 @@ def _finalize_document_sync(
 
     log.info(
         "Job %s finalisé (%s): %d entité(s) caviardée(s), %d zone(s) exclue(s), %d zone(s) manuelle(s)",
-        job_id, kind, total, excluded_count, manual_count,
+        job_id,
+        kind,
+        total,
+        excluded_count,
+        manual_count,
     )
 
     extra_audit = _pdf_audit_fields(job)
@@ -5792,15 +5874,19 @@ def _finalize_document_sync(
     download_url = f"/api/download/{job_id}"
 
     if response_format == "html":
-        rows = "".join(
-            f"<tr><td>{entity_type}</td><td style='text-align:right'>{count}</td></tr>"
-            for entity_type, count in sorted(summary.items())
-        ) or f"<tr><td colspan='2'>{STRINGS['no_entity_redacted']}</td></tr>"
+        rows = (
+            "".join(
+                f"<tr><td>{entity_type}</td><td style='text-align:right'>{count}</td></tr>"
+                for entity_type, count in sorted(summary.items())
+            )
+            or f"<tr><td colspan='2'>{STRINGS['no_entity_redacted']}</td></tr>"
+        )
 
         ttl_minutes = FILE_TTL_SECONDS // 60
         excluded_note = (
             f"<p style='color:#555;'>{STRINGS['excluded_zones_note'].format(count=excluded_count)}</p>"
-            if excluded_count else ""
+            if excluded_count
+            else ""
         )
         if removed_objects:
             names = "; ".join(_docx_object_name(item) for item in removed_objects)
@@ -5814,12 +5900,12 @@ def _finalize_document_sync(
         # download is offered for these two formats.
         if kind == "pdf":
             preview_html = (
-                f'<h2>{STRINGS["preview_visual_check_heading"]}</h2>'
+                f"<h2>{STRINGS['preview_visual_check_heading']}</h2>"
                 f'<iframe src="{download_url}" style="width:100%; height:900px; border:1px solid #ccc;"></iframe>'
             )
         elif kind == "image":
             preview_html = (
-                f'<h2>{STRINGS["preview_visual_check_heading"]}</h2>'
+                f"<h2>{STRINGS['preview_visual_check_heading']}</h2>"
                 f'<img src="{download_url}" style="max-width:100%; border:1px solid #ccc;">'
             )
         else:
@@ -6028,7 +6114,6 @@ def read_audit_log(request: Request):
         log.error("Lecture du journal d'audit impossible : %s", exc)
         raise HTTPException(status_code=500, detail=STRINGS["audit_log_unavailable"]) from exc
 
-
     entries = []
     for line in lines:
         try:
@@ -6103,8 +6188,16 @@ def _documents_api_deps() -> documents_api.DocumentsApiDeps:
         preview=_preview_image_sync,
         finalize=lambda request, job_id, excluded, zones, images, image_checked, kept, confirmed: (
             _finalize_document_sync(
-                request, job_id, excluded, zones, images, "json", channel="extension", image_checked=image_checked,
-                kept_object_ids=kept, confirmed_object_ids=confirmed,
+                request,
+                job_id,
+                excluded,
+                zones,
+                images,
+                "json",
+                channel="extension",
+                image_checked=image_checked,
+                kept_object_ids=kept,
+                confirmed_object_ids=confirmed,
             )
         ),
         docx_image_parts=lambda raw: _collect_docx_image_parts(WordDocument(io.BytesIO(raw)))[:MAX_DOCX_IMAGES],

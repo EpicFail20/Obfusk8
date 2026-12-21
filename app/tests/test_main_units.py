@@ -17,6 +17,7 @@ Keycloak). Fast, to be run on every change to main.py or a theme file.
 
 Execution: from /app in the container, `pytest` or `pytest tests/ -v`.
 """
+
 import json
 import io
 import re
@@ -39,6 +40,7 @@ import pymupdf as fitz  # noqa: E402
 # _normalize_allcaps
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.parametrize(
     "text,expected",
     [
@@ -56,6 +58,7 @@ def test_normalize_allcaps(text, expected):
 # Theme regexes — examples that MUST match / must NOT match
 # ---------------------------------------------------------------------------
 
+
 def _get_pattern_regex(theme_key: str, pattern_name: str) -> str:
     """Looks up the regex of a specific pattern in an actually loaded theme
     (single source of truth: the same JSON sent to Presidio)."""
@@ -70,13 +73,13 @@ def _get_pattern_regex(theme_key: str, pattern_name: str) -> str:
 IEP_PATTERN_NAME = "IEP (zéro(s) en tête + 8 chiffres min)"
 
 IEP_SHOULD_MATCH = [
-    "IEP: 00123456",     # exactly 8 digits, 1 leading zero — edge case
-    "IEP 000456789",     # 9 digits, 3 leading zeros
-    "iep:0012345678",    # lowercase, no space
+    "IEP: 00123456",  # exactly 8 digits, 1 leading zero — edge case
+    "IEP 000456789",  # 9 digits, 3 leading zeros
+    "iep:0012345678",  # lowercase, no space
 ]
 IEP_SHOULD_NOT_MATCH = [
-    "IEP: 12345678",     # no leading zero
-    "IEP: 0012345",      # only 7 digits (8 expected minimum)
+    "IEP: 12345678",  # no leading zero
+    "IEP: 0012345",  # only 7 digits (8 expected minimum)
 ]
 
 
@@ -102,15 +105,15 @@ SHELL_PROMPT_SHOULD_MATCH = [
     # Kali/oh-my-zsh "(user㉿host)-[path]": Tesseract reads the separator
     # glyph as "@" (confirmed on a real screenshot), the host is followed by ")"
     ("(epicfail@EpicFail)-[-/anonymiseur-clean]$ git push", "epicfail@EpicFail"),
-    ("┌─[analyst@parrot]─[~/pcap]", "analyst@parrot"),   # Parrot OS
+    ("┌─[analyst@parrot]─[~/pcap]", "analyst@parrot"),  # Parrot OS
 ]
 SHELL_PROMPT_SHOULD_NOT_MATCH = [
-    "écrivez à contact@exemple.fr dans la journée",   # ordinary email: EMAIL_ADDRESS's job
+    "écrivez à contact@exemple.fr dans la journée",  # ordinary email: EMAIL_ADDRESS's job
     "Contact : jean.dupont@hopital-paris.fr, tél.",
-    "Mail: admin@exemple.com: merci",                 # prompt char after the TLD, not the host
-    "ssh root@10.0.0.5 -i id_rsa",                    # no prompt char after the host
-    "(contact : jean.dupont@exemple.fr)",             # email in parentheses: "." before ")"
-    "[support@exemple.com] a répondu",                # email in brackets
+    "Mail: admin@exemple.com: merci",  # prompt char after the TLD, not the host
+    "ssh root@10.0.0.5 -i id_rsa",  # no prompt char after the host
+    "(contact : jean.dupont@exemple.fr)",  # email in parentheses: "." before ")"
+    "[support@exemple.com] a répondu",  # email in brackets
 ]
 
 
@@ -130,15 +133,21 @@ def test_shell_prompt_pattern_rejects_emails_and_non_prompts(text):
 @pytest.mark.parametrize(
     "pathological",
     [
-        "a@" * 100_000,                                     # many "@", never a prompt char
+        "a@" * 100_000,  # many "@", never a prompt char
         "_-@" * 66_666,
-        ("x" * 31 + "@" + "y" * 63 + ".") * 2_000,          # max bounded lengths, then a miss
-        "a" * 100_000 + "@" + "b" * 100_000 + ".",          # both sides beyond their bounds
-        "(a@b.)" * 33_333,                                  # new ")" lookahead chars, always missed
-        ("x" * 31 + "@" + "y" * 65 + ")") * 2_000,         # host one past its bound before ")"
+        ("x" * 31 + "@" + "y" * 63 + ".") * 2_000,  # max bounded lengths, then a miss
+        "a" * 100_000 + "@" + "b" * 100_000 + ".",  # both sides beyond their bounds
+        "(a@b.)" * 33_333,  # new ")" lookahead chars, always missed
+        ("x" * 31 + "@" + "y" * 65 + ")") * 2_000,  # host one past its bound before ")"
     ],
-    ids=["a@-repete", "_-@-repete", "bornes-max-puis-echec", "au-dela-des-bornes",
-         "parentheses-repetees", "hote-trop-long-avant-parenthese"],
+    ids=[
+        "a@-repete",
+        "_-@-repete",
+        "bornes-max-puis-echec",
+        "au-dela-des-bornes",
+        "parentheses-repetees",
+        "hote-trop-long-avant-parenthese",
+    ],
 )
 def test_shell_prompt_pattern_linear_on_pathological_input(pathological):
     # Bounded quantifiers on a single character class: at most 32x64
@@ -159,18 +168,25 @@ def test_shell_prompt_pattern_linear_on_pathological_input(pathological):
 # _cluster_detections — merging of overlapping zones (bug fixed tonight)
 # ---------------------------------------------------------------------------
 
+
 def test_cluster_detections_merges_overlapping_rects():
     """Two detections at almost the same spot (e.g. generic NER + custom
     pattern on the same name) must merge into a single clickable zone,
     otherwise a click only excludes one and the other stays redacted."""
     detections = [
         {
-            "id": "a", "page": 0, "entity_type": "PERSON",
-            "page_rect": [10, 10, 50, 20], "display_rect": [20, 20, 100, 40],
+            "id": "a",
+            "page": 0,
+            "entity_type": "PERSON",
+            "page_rect": [10, 10, 50, 20],
+            "display_rect": [20, 20, 100, 40],
         },
         {
-            "id": "b", "page": 0, "entity_type": "PATIENT_ID",
-            "page_rect": [11, 10, 49, 20], "display_rect": [22, 20, 98, 40],
+            "id": "b",
+            "page": 0,
+            "entity_type": "PATIENT_ID",
+            "page_rect": [11, 10, 49, 20],
+            "display_rect": [22, 20, 98, 40],
         },
     ]
     clusters = main._cluster_detections(detections, iou_threshold=0.3)
@@ -183,12 +199,18 @@ def test_cluster_detections_keeps_distinct_zones_separate():
     merged."""
     detections = [
         {
-            "id": "a", "page": 0, "entity_type": "PERSON",
-            "page_rect": [10, 10, 50, 20], "display_rect": [20, 20, 100, 40],
+            "id": "a",
+            "page": 0,
+            "entity_type": "PERSON",
+            "page_rect": [10, 10, 50, 20],
+            "display_rect": [20, 20, 100, 40],
         },
         {
-            "id": "b", "page": 0, "entity_type": "LOCATION",
-            "page_rect": [200, 200, 250, 220], "display_rect": [400, 400, 500, 440],
+            "id": "b",
+            "page": 0,
+            "entity_type": "LOCATION",
+            "page_rect": [200, 200, 250, 220],
+            "display_rect": [400, 400, 500, 440],
         },
     ]
     clusters = main._cluster_detections(detections, iou_threshold=0.3)
@@ -210,6 +232,7 @@ def test_rect_iou_identical_rects_is_one():
 # indices 2 (width) and 3 (height) of the tuple, just like PyMuPDF does for
 # each embedded image referenced by a page.
 # ---------------------------------------------------------------------------
+
 
 class _FakePage:
     def __init__(self, images):
@@ -256,6 +279,7 @@ def test_check_page_images_sane_rejects_zero_or_negative_dimensions(width, heigh
 # plan_audit_consolide.md, same principle as the antivirus/ICAP review)
 # ---------------------------------------------------------------------------
 
+
 class _FakeScanner:
     def __init__(self, is_clean, threat_name=None):
         self._is_clean = is_clean
@@ -263,6 +287,7 @@ class _FakeScanner:
 
     def scan(self, raw, filename_hint=""):
         from antivirus import ScanResult
+
         return ScanResult(is_clean=self._is_clean, engine_name="fake", threat_name=self._threat_name)
 
 
@@ -363,7 +388,7 @@ def _color_present_in_any_image_object(pdf_bytes: bytes, target_rgb: tuple) -> b
             except Exception:
                 continue
             samples, n = ipix.samples, ipix.n
-            if any(samples[i:i + 3] == target for i in range(0, len(samples) - n + 1, n)):
+            if any(samples[i : i + 3] == target for i in range(0, len(samples) - n + 1, n)):
                 return True
     finally:
         doc.close()
@@ -380,8 +405,10 @@ def test_zone_manuelle_sur_image_pdf_est_irrecuperable():
     zone = {
         "page": 0,
         "rect": [
-            50 * main.PREVIEW_ZOOM, 50 * main.PREVIEW_ZOOM,
-            250 * main.PREVIEW_ZOOM, 150 * main.PREVIEW_ZOOM,
+            50 * main.PREVIEW_ZOOM,
+            50 * main.PREVIEW_ZOOM,
+            250 * main.PREVIEW_ZOOM,
+            150 * main.PREVIEW_ZOOM,
         ],
     }
     doc = fitz.open(stream=raw, filetype="pdf")
@@ -402,6 +429,7 @@ def test_zone_manuelle_sur_image_pdf_est_irrecuperable():
 # pixel zone" as for PDF: DOCX has no fixed coordinate-based layout without
 # a full rendering engine.
 # ---------------------------------------------------------------------------
+
 
 def _make_solid_png(size: int, rgb: tuple) -> bytes:
     pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, size, size))
@@ -475,7 +503,9 @@ def test_apply_docx_image_redactions_sans_selection_ne_modifie_rien():
     assert main._apply_docx_image_redactions(reopened, {"/word/media/inexistant.png"}) == 0
 
 
-@pytest.mark.parametrize("content_type,expected_fmt_ok", [("image/png", True), ("image/jpeg", True), ("image/gif", True)])
+@pytest.mark.parametrize(
+    "content_type,expected_fmt_ok", [("image/png", True), ("image/jpeg", True), ("image/gif", True)]
+)
 def test_black_placeholder_image_bytes_est_toujours_decodable(content_type, expected_fmt_ok):
     """Even for a format that cannot be re-encoded identically (gif...),
     the produced placeholder (PNG regardless) must remain a valid image."""
@@ -526,6 +556,7 @@ class _FakeImagePart:
     controllable by an attacker. Verifies that an XSS payload in either
     one does not survive as-is in the review page rendered to the
     browser."""
+
     def __init__(self, partname, content_type, blob):
         self.partname = partname
         self.content_type = content_type
@@ -558,10 +589,13 @@ def _solid_image_bytes(size, rgb, fmt="PNG", mode="RGB"):
     return buf.getvalue()
 
 
-@pytest.mark.parametrize("raw,expected", [
-    (main.PNG_SIGNATURE + b"reste-arbitraire", "image"),
-    (main.JPEG_SIGNATURE + b"reste-arbitraire", "image"),
-])
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        (main.PNG_SIGNATURE + b"reste-arbitraire", "image"),
+        (main.JPEG_SIGNATURE + b"reste-arbitraire", "image"),
+    ],
+)
 def test_detect_file_kind_reconnait_png_et_jpeg(raw, expected):
     assert main._detect_file_kind(raw) == expected
 
@@ -650,6 +684,7 @@ def test_run_ocr_timeout_error_distinct_de_tesseract_error(monkeypatch):
     """`TesseractError` inherits from `RuntimeError` — verifies that the
     more specific except clause does intercept first (no false timeout
     message for a real engine error)."""
+
     def _raise_tesseract_error(*args, **kwargs):
         raise main.pytesseract.TesseractError(1, "erreur moteur simulée")
 
@@ -670,9 +705,14 @@ def _fake_tesseract_capture(monkeypatch, left, top, width, height):
     def _fake(image, lang, config, output_type, timeout):
         seen.update(image=image, config=config)
         return {
-            "text": ["", "mot"], "left": [0, left], "top": [0, top],
-            "width": [0, width], "height": [0, height],
-            "block_num": [1, 1], "par_num": [1, 1], "line_num": [1, 1],
+            "text": ["", "mot"],
+            "left": [0, left],
+            "top": [0, top],
+            "width": [0, width],
+            "height": [0, height],
+            "block_num": [1, 1],
+            "par_num": [1, 1],
+            "line_num": [1, 1],
             # Tesseract always returns a confidence column (-1 on structural
             # rows); _run_ocr keeps it for the quality gate of D-071.
             "conf": [-1, 91],
@@ -693,10 +733,19 @@ def test_run_ocr_boites_ramenees_aux_coordonnees_originales_arrondies_vers_l_ext
 
     assert seen["image"].size == (400, 200)
     assert seen["config"] == f"--psm {main.OCR_PSM}"
-    assert words == [{
-        "text": "mot", "left": 10, "top": 5, "width": 16, "height": 5,
-        "block_num": 1, "par_num": 1, "line_num": 1, "conf": 91.0,
-    }]
+    assert words == [
+        {
+            "text": "mot",
+            "left": 10,
+            "top": 5,
+            "width": 16,
+            "height": 5,
+            "block_num": 1,
+            "par_num": 1,
+            "line_num": 1,
+            "conf": 91.0,
+        }
+    ]
 
 
 def test_prepare_image_for_ocr_inverse_uniquement_les_fonds_sombres():
@@ -749,21 +798,48 @@ def test_ocr_psm_restreint_aux_modes_qui_renvoient_du_texte():
 def test_build_ocr_text_reconstruit_avec_offsets_corrects():
     words = [
         {"text": "Jean", "left": 0, "top": 0, "width": 30, "height": 10, "block_num": 1, "par_num": 1, "line_num": 1},
-        {"text": "Durand", "left": 35, "top": 0, "width": 40, "height": 10, "block_num": 1, "par_num": 1, "line_num": 1},
+        {
+            "text": "Durand",
+            "left": 35,
+            "top": 0,
+            "width": 40,
+            "height": 10,
+            "block_num": 1,
+            "par_num": 1,
+            "line_num": 1,
+        },
         {"text": "Suite", "left": 0, "top": 20, "width": 30, "height": 10, "block_num": 1, "par_num": 1, "line_num": 2},
     ]
     text, spans = main._build_ocr_text(words)
     assert text == "Jean Durand\nSuite"
-    assert text[spans[0][0]:spans[0][1]] == "Jean"
-    assert text[spans[1][0]:spans[1][1]] == "Durand"
-    assert text[spans[2][0]:spans[2][1]] == "Suite"
+    assert text[spans[0][0] : spans[0][1]] == "Jean"
+    assert text[spans[1][0] : spans[1][1]] == "Durand"
+    assert text[spans[2][0] : spans[2][1]] == "Suite"
 
 
 def test_map_entities_to_word_boxes_associe_les_bonnes_bounding_boxes():
     words = [
         {"text": "Jean", "left": 0, "top": 0, "width": 30, "height": 10, "block_num": 1, "par_num": 1, "line_num": 1},
-        {"text": "Durand", "left": 35, "top": 0, "width": 40, "height": 10, "block_num": 1, "par_num": 1, "line_num": 1},
-        {"text": "habite", "left": 0, "top": 20, "width": 30, "height": 10, "block_num": 1, "par_num": 1, "line_num": 2},
+        {
+            "text": "Durand",
+            "left": 35,
+            "top": 0,
+            "width": 40,
+            "height": 10,
+            "block_num": 1,
+            "par_num": 1,
+            "line_num": 1,
+        },
+        {
+            "text": "habite",
+            "left": 0,
+            "top": 20,
+            "width": 30,
+            "height": 10,
+            "block_num": 1,
+            "par_num": 1,
+            "line_num": 2,
+        },
     ]
     text, spans = main._build_ocr_text(words)  # "Jean Durand\nhabite"
     entities = [{"start": 0, "end": 11, "entity_type": "PERSON"}]  # "Jean Durand"
@@ -791,7 +867,9 @@ def test_zone_manuelle_image_est_irrecuperable():
             img.putpixel((x, y), BLUE)
 
     draw = main.ImageDraw.Draw(img)
-    manual_count = main._apply_manual_image_redactions(draw, img.mode, img.size, [{"page": 0, "rect": [0, 0, W // 2, H]}])
+    manual_count = main._apply_manual_image_redactions(
+        draw, img.mode, img.size, [{"page": 0, "rect": [0, 0, W // 2, H]}]
+    )
     assert manual_count == 1
 
     out_bytes = main._strip_image_metadata_and_encode(img, "PNG")
@@ -860,10 +938,10 @@ def _embed_exif_gps_and_thumbnail(main_jpeg: bytes, thumb_jpeg: bytes) -> bytes:
     ifd0_size = 2 + 1 * 12 + 4
     gps_offset = ifd0_offset + ifd0_size
     gps_entries = [
-        (1, 2, 2, b"N\x00\x00\x00"),                       # GPSLatitudeRef
-        (2, 3, 2, struct.pack("<HH", 48, 51)),              # GPSLatitude (approx.)
-        (3, 2, 2, b"E\x00\x00\x00"),                        # GPSLongitudeRef
-        (4, 3, 2, struct.pack("<HH", 2, 21)),               # GPSLongitude (approx.)
+        (1, 2, 2, b"N\x00\x00\x00"),  # GPSLatitudeRef
+        (2, 3, 2, struct.pack("<HH", 48, 51)),  # GPSLatitude (approx.)
+        (3, 2, 2, b"E\x00\x00\x00"),  # GPSLongitudeRef
+        (4, 3, 2, struct.pack("<HH", 2, 21)),  # GPSLongitude (approx.)
     ]
     gps_size = 2 + len(gps_entries) * 12 + 4
     ifd1_offset = gps_offset + gps_size
@@ -874,9 +952,9 @@ def _embed_exif_gps_and_thumbnail(main_jpeg: bytes, thumb_jpeg: bytes) -> bytes:
     gps_ifd = _build_ifd(gps_entries, next_ifd_offset=0)
     ifd1 = _build_ifd(
         [
-            (0x0103, 3, 1, struct.pack("<HH", 6, 0)),               # Compression = JPEG
-            (0x0201, 4, 1, struct.pack("<I", thumb_offset)),        # JPEGInterchangeFormat
-            (0x0202, 4, 1, struct.pack("<I", len(thumb_jpeg))),     # JPEGInterchangeFormatLength
+            (0x0103, 3, 1, struct.pack("<HH", 6, 0)),  # Compression = JPEG
+            (0x0201, 4, 1, struct.pack("<I", thumb_offset)),  # JPEGInterchangeFormat
+            (0x0202, 4, 1, struct.pack("<I", len(thumb_jpeg))),  # JPEGInterchangeFormatLength
         ],
         next_ifd_offset=0,
     )
@@ -907,9 +985,7 @@ def test_image_exif_gps_et_miniature_ne_survivent_pas_au_caviardage():
     assert raw.count(b"\xff\xd8\xff") == 2, "invalid precondition: two JPEG streams (main + thumbnail) expected"
 
     job = {"raw_image": raw, "image_format": "JPEG", "detections": [], "theme": ""}
-    summary, output_path, manual_count = main._finalize_image_job(
-        job, "deadbeefcafebabedeadbeefcafebabe", set(), []
-    )
+    summary, output_path, manual_count = main._finalize_image_job(job, "deadbeefcafebabedeadbeefcafebabe", set(), [])
     try:
         out_bytes = output_path.read_bytes()
         reopened = Image.open(io.BytesIO(out_bytes))
@@ -920,7 +996,6 @@ def test_image_exif_gps_et_miniature_ne_survivent_pas_au_caviardage():
         assert thumb_bytes not in out_bytes, "the raw thumbnail bytes are still recoverable"
     finally:
         output_path.unlink(missing_ok=True)
-
 
 
 # ---------------------------------------------------------------------------
@@ -964,6 +1039,7 @@ class _SyncUpload:
     """Duck-type of UploadFile: detect_document only uses `.filename` and
     `await .read()`. Synchronous read (async def with no await) so as to
     never suspend the calling coroutine."""
+
     def __init__(self, filename: str, data: bytes):
         self.filename = filename
         self._data = data
@@ -1003,8 +1079,12 @@ def test_finalize_manual_zones_json_profondement_imbrique_ne_fait_pas_planter():
     try:
         resp = _drive(
             main.finalize_document(
-                _FakeRequest(doc_headers()), job_id=job_id, excluded_ids="",
-                manual_zones=deep, redacted_image_ids="", response_format="json",
+                _FakeRequest(doc_headers()),
+                job_id=job_id,
+                excluded_ids="",
+                manual_zones=deep,
+                redacted_image_ids="",
+                response_format="json",
             )
         )
         assert resp.status_code == 200
@@ -1021,8 +1101,12 @@ def test_finalize_manual_zones_json_invalide_ordinaire_reste_tolere():
     try:
         resp = _drive(
             main.finalize_document(
-                _FakeRequest(doc_headers()), job_id=job_id, excluded_ids="",
-                manual_zones="{pas du json", redacted_image_ids="", response_format="json",
+                _FakeRequest(doc_headers()),
+                job_id=job_id,
+                excluded_ids="",
+                manual_zones="{pas du json",
+                redacted_image_ids="",
+                response_format="json",
             )
         )
         assert resp.status_code == 200
@@ -1059,8 +1143,12 @@ def test_detect_theme_non_fiable_est_assaini_et_borne(monkeypatch):
 
         final_resp = _drive(
             main.finalize_document(
-                _FakeRequest(doc_headers()), job_id=job_id, excluded_ids="",
-                manual_zones="[]", redacted_image_ids="", response_format="json",
+                _FakeRequest(doc_headers()),
+                job_id=job_id,
+                excluded_ids="",
+                manual_zones="[]",
+                redacted_image_ids="",
+                response_format="json",
             )
         )
         assert final_resp.status_code == 200
@@ -1112,10 +1200,18 @@ def _asgi_request(method, path, headers=None, body_chunks=(), content_length=Non
     if content_length is not None:
         raw_headers.append((b"content-length", str(content_length).encode()))
     scope = {
-        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
-        "method": method, "scheme": "http", "path": path, "raw_path": path.encode(),
-        "query_string": b"", "root_path": "", "headers": raw_headers,
-        "client": ("127.0.0.1", 1234), "server": ("testserver", 80),
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": method,
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": raw_headers,
+        "client": ("127.0.0.1", 1234),
+        "server": ("testserver", 80),
     }
     chunks = list(body_chunks)
     consumed = {"n": 0}
@@ -1141,7 +1237,7 @@ def _asgi_request(method, path, headers=None, body_chunks=(), content_length=Non
 
 def _multipart_file_body(payload: bytes, boundary: str = "XBOUNDARYX") -> bytes:
     return (
-        f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"f.bin\"\r\n"
+        f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="f.bin"\r\n'
         f"Content-Type: application/octet-stream\r\n\r\n".encode()
         + payload
         + f"\r\n--{boundary}--\r\n".encode()
@@ -1168,9 +1264,11 @@ def test_upload_content_length_excessif_rejete_413_sans_lire_le_corps(monkeypatc
     monkeypatch.setattr(main, "GATEWAY_SECRET", "")
     huge = 200 * 1024 * 1024
     status, headers, body, consumed = _asgi_request(
-        "POST", "/api/detect",
+        "POST",
+        "/api/detect",
         headers={"content-type": "multipart/form-data; boundary=XBOUNDARYX", "accept": "application/json"},
-        body_chunks=[b"x" * 1024] * 4, content_length=huge,
+        body_chunks=[b"x" * 1024] * 4,
+        content_length=huge,
     )
     assert status == 413
     assert consumed == 0, "the body must not be read at all"
@@ -1192,9 +1290,10 @@ def test_upload_chunke_sans_content_length_interrompu_au_plafond(monkeypatch):
     monkeypatch.setattr(main, "MAX_REQUEST_BODY_BYTES", 64 * 1024)
     chunk = b"\0" * (16 * 1024)
     body = _multipart_file_body(b"\0" * (256 * 1024))
-    chunks = [body[i:i + len(chunk)] for i in range(0, len(body), len(chunk))]
+    chunks = [body[i : i + len(chunk)] for i in range(0, len(body), len(chunk))]
     status, headers, resp_body, consumed = _asgi_request(
-        "POST", "/api/detect",
+        "POST",
+        "/api/detect",
         headers={"content-type": "multipart/form-data; boundary=XBOUNDARYX", "accept": "application/json"},
         body_chunks=chunks,
     )
@@ -1214,9 +1313,11 @@ def test_upload_sous_le_plafond_passe_normalement(monkeypatch):
     monkeypatch.setattr(main, "_analyze_text", lambda text, theme=None: [])
     body = _multipart_file_body(b"nom,ville\nJean Dupont,Paris\n")
     status, headers, resp_body, consumed = _asgi_request(
-        "POST", "/api/detect",
+        "POST",
+        "/api/detect",
         headers={"content-type": "multipart/form-data; boundary=XBOUNDARYX", "accept": "text/html", **doc_headers()},
-        body_chunks=[body], content_length=len(body),
+        body_chunks=[body],
+        content_length=len(body),
     )
     try:
         # Passe finale, lot 2: accepted at once (202, waiting page), analysed in the background.
@@ -1239,9 +1340,11 @@ def test_reponse_erreur_de_l_application_porte_les_entetes_de_securite(monkeypat
     monkeypatch.setattr(main, "GATEWAY_SECRET", "")
     form = b"job_id=00000000000000000000000000000000"
     status, headers, _, _ = _asgi_request(
-        "POST", "/api/finalize",
+        "POST",
+        "/api/finalize",
         headers={"content-type": "application/x-www-form-urlencoded", "accept": "application/json", **doc_headers()},
-        body_chunks=[form], content_length=len(form),
+        body_chunks=[form],
+        content_length=len(form),
     )
     assert status == 404
     for name, value in _EXPECTED_SECURITY_HEADERS.items():
@@ -1316,9 +1419,11 @@ def test_page_erreur_html_echappe_le_detail():
     escaped — regardless of its origin, present or future.
     """
     hostile = "<script>alert(1)</script>"
-    resp = _drive(main.http_exception_handler(
-        _FakeRequest({"accept": "text/html"}), HTTPException(status_code=400, detail=hostile)
-    ))
+    resp = _drive(
+        main.http_exception_handler(
+            _FakeRequest({"accept": "text/html"}), HTTPException(status_code=400, detail=hostile)
+        )
+    )
     page = bytes(resp.body).decode("utf-8")
     assert hostile not in page
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page
@@ -1345,12 +1450,20 @@ def test_fichiers_crees_par_le_service_ne_sont_pas_lisibles_par_les_autres():
 # Ownership check on /api/preview_image and /api/finalize
 # ---------------------------------------------------------------------------
 
+
 def _seed_image_job(job_id: str, user: str) -> None:
     with main._PENDING_JOBS_LOCK:
         main.PENDING_JOBS[job_id] = {
-            "kind": "image", "image_format": "PNG", "raw_image": _make_solid_png(8, (255, 0, 0)),
-            "detections": [], "clusters": {}, "theme": "", "filename_hash": "deadbeef",
-            "user_sub": user, "size_mb": 0.01, "created_at": _time.time(),
+            "kind": "image",
+            "image_format": "PNG",
+            "raw_image": _make_solid_png(8, (255, 0, 0)),
+            "detections": [],
+            "clusters": {},
+            "theme": "",
+            "filename_hash": "deadbeef",
+            "user_sub": user,
+            "size_mb": 0.01,
+            "created_at": _time.time(),
         }
 
 
@@ -1381,17 +1494,29 @@ def test_finalize_refuse_le_job_d_un_autre_utilisateur_sans_le_detruire():
         main.PENDING_JOBS[job_id]["user_sub"] = "alice@hopital.fr"
     try:
         with pytest.raises(HTTPException) as exc:
-            _drive(main.finalize_document(
-                _FakeRequest(doc_headers("mallory@hopital.fr")), job_id=job_id,
-                excluded_ids="", manual_zones="[]", redacted_image_ids="", response_format="json",
-            ))
+            _drive(
+                main.finalize_document(
+                    _FakeRequest(doc_headers("mallory@hopital.fr")),
+                    job_id=job_id,
+                    excluded_ids="",
+                    manual_zones="[]",
+                    redacted_image_ids="",
+                    response_format="json",
+                )
+            )
         assert exc.value.status_code == 404
         assert job_id in main.PENDING_JOBS, "the job was destroyed by a third party's attempt"
 
-        resp = _drive(main.finalize_document(
-            _FakeRequest(doc_headers("alice@hopital.fr")), job_id=job_id,
-            excluded_ids="", manual_zones="[]", redacted_image_ids="", response_format="json",
-        ))
+        resp = _drive(
+            main.finalize_document(
+                _FakeRequest(doc_headers("alice@hopital.fr")),
+                job_id=job_id,
+                excluded_ids="",
+                manual_zones="[]",
+                redacted_image_ids="",
+                response_format="json",
+            )
+        )
         assert resp.status_code == 200
         assert job_id not in main.PENDING_JOBS
         for out in main.WORKDIR.glob(f"{job_id}-*-anonymise.*"):
@@ -1435,7 +1560,8 @@ def test_gateway_requete_sans_le_secret_rejetee_401(monkeypatch):
     bypass."""
     monkeypatch.setattr(main, "GATEWAY_SECRET", _GATEWAY_TEST_SECRET)
     status, _headers, _body, consumed = _asgi_request(
-        "POST", "/api/detect",
+        "POST",
+        "/api/detect",
         headers={"x-auth-request-user": "admin@usurpe.fr"},
     )
     assert status == 401
@@ -1446,7 +1572,8 @@ def test_gateway_requete_secret_incorrect_rejetee_401(monkeypatch):
     """A present but wrong secret is rejected (constant-time comparison)."""
     monkeypatch.setattr(main, "GATEWAY_SECRET", _GATEWAY_TEST_SECRET)
     status, _headers, _body, _consumed = _asgi_request(
-        "GET", "/",
+        "GET",
+        "/",
         headers={"x-internal-gateway-secret": "mauvais-secret"},
     )
     assert status == 401
@@ -1469,8 +1596,7 @@ def _drive_gateway(path, headers=None, secret=_GATEWAY_TEST_SECRET, monkeypatch=
 
     mw = main._GatewaySecretMiddleware(inner)
     raw_headers = [(k.lower().encode(), v.encode()) for k, v in (headers or {}).items()]
-    scope = {"type": "http", "path": path, "headers": raw_headers,
-             "method": "GET", "query_string": b""}
+    scope = {"type": "http", "path": path, "headers": raw_headers, "method": "GET", "query_string": b""}
     sent = []
 
     async def receive():
@@ -1489,7 +1615,9 @@ def test_gateway_requete_secret_correct_passe(monkeypatch):
     through the middleware to the inner app: no degradation for a
     normal user."""
     status, reached = _drive_gateway(
-        "/api/detect", {"x-internal-gateway-secret": _GATEWAY_TEST_SECRET}, monkeypatch=monkeypatch,
+        "/api/detect",
+        {"x-internal-gateway-secret": _GATEWAY_TEST_SECRET},
+        monkeypatch=monkeypatch,
     )
     assert status == 200
     assert reached is True
@@ -1526,6 +1654,7 @@ def test_gateway_401_enveloppe_par_les_entetes_de_securite(monkeypatch):
 # i18n (app/i18n/*.json) — loading, fallback, UI_LANG
 # ---------------------------------------------------------------------------
 
+
 def test_i18n_fr_json_loads_correctly():
     """The real app/i18n/fr.json loads and is used as-is when UI_LANG=fr
     (the default, unless the test environment overrides it)."""
@@ -1547,6 +1676,7 @@ def test_i18n_aucune_cle_en_double(lang):
     """A key written twice in a JSON file silently keeps the last value: on
     2026-12-19 (D-072) a new "image_unreadable" overwrote the existing one,
     and a corrupted image got the message of an image read too poorly."""
+
     def refuse_duplicates(pairs):
         keys = [key for key, _ in pairs]
         duplicates = sorted({key for key in keys if keys.count(key) > 1})
@@ -1646,10 +1776,12 @@ def test_i18n_page_accueil_texte_different_selon_ui_lang(monkeypatch):
 # _filename_hash — keyed pseudonym of the file name (logs, audit, alerts)
 # ---------------------------------------------------------------------------
 
+
 def test_filename_hash_n_est_pas_un_sha256_nu():
     """Regression: the bare SHA-256 let anyone reading the SIEM confirm a
     guessed file name by hashing it."""
     import hashlib
+
     name = "Dupont_Jean_jean.dupont@exemple.fr_bilan.pdf"
     assert main._filename_hash(name) != hashlib.sha256(name.encode()).hexdigest()[:12]
     assert main._filename_hash(name) == main._filename_hash(name)  # stable: audit correlation
@@ -1666,6 +1798,7 @@ def test_filename_hash_depend_de_la_cle(monkeypatch):
 # ---------------------------------------------------------------------------
 # _alert_on_state_change — periodic alerts sent on state change, not every tick
 # ---------------------------------------------------------------------------
+
 
 @pytest.fixture
 def sent_alerts(monkeypatch):
@@ -1690,12 +1823,12 @@ def test_alerte_periodique_pas_repetee_a_chaque_tour(sent_alerts):
 
 def test_alerte_periodique_escalade_retour_et_normal(sent_alerts):
     W, C = main.AlertSeverity.WARNING, main.AlertSeverity.CRITICAL
-    main._alert_on_state_change("k", None, _RECOVERY)          # normal from the start: nothing
-    main._alert_on_state_change("k", _alert(W), _RECOVERY)     # -> warning
-    main._alert_on_state_change("k", _alert(C), _RECOVERY)     # escalation -> critical
-    main._alert_on_state_change("k", _alert(C), _RECOVERY)     # unchanged: nothing
-    main._alert_on_state_change("k", _alert(W), _RECOVERY)     # de-escalation -> warning
-    main._alert_on_state_change("k", None, _RECOVERY)          # recovery -> INFO, once
+    main._alert_on_state_change("k", None, _RECOVERY)  # normal from the start: nothing
+    main._alert_on_state_change("k", _alert(W), _RECOVERY)  # -> warning
+    main._alert_on_state_change("k", _alert(C), _RECOVERY)  # escalation -> critical
+    main._alert_on_state_change("k", _alert(C), _RECOVERY)  # unchanged: nothing
+    main._alert_on_state_change("k", _alert(W), _RECOVERY)  # de-escalation -> warning
+    main._alert_on_state_change("k", None, _RECOVERY)  # recovery -> INFO, once
     main._alert_on_state_change("k", None, _RECOVERY)
     assert [a.message for a in sent_alerts] == ["warning", "critical", "warning", "ok"]
 

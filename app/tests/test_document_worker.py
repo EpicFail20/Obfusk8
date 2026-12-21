@@ -152,9 +152,7 @@ def test_erreur_du_traitement_identique(monkeypatch):
     unchanged (same status, same translated message)."""
 
     async def scenario():
-        return await detect_review(
-            _FakeRequest(ALICE), file=_SyncUpload("t.pdf", b"%PDF-1.7 tronqu\xe9"), theme=""
-        )
+        return await detect_review(_FakeRequest(ALICE), file=_SyncUpload("t.pdf", b"%PDF-1.7 tronqu\xe9"), theme="")
 
     with pytest.raises(HTTPException) as exc_info:
         _run(scenario())

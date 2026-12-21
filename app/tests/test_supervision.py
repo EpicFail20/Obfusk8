@@ -92,7 +92,9 @@ def test_alerte_critique_arrive_intacte_via_syslog(local_syslog_receiver):
     assert "CVE-2026-XXXX" in raw
     # RFC 5424 header: <PRI>1 TIMESTAMP HOSTNAME APP-NAME PROCID MSGID SD MSG
     # (local0 = 16, critical = 2 -> PRI 130), MSGID = the alert source.
-    match = re.match(r"<130>1 \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z \S+ anonymiseur \d+ dependency-check - (\{.*\})$", raw)
+    match = re.match(
+        r"<130>1 \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z \S+ anonymiseur \d+ dependency-check - (\{.*\})$", raw
+    )
     assert match, raw
     assert json.loads(match.group(1))["details"]["cve"] == "CVE-2026-XXXX"
     assert "\x00" not in raw
@@ -178,8 +180,12 @@ def test_donnee_externe_malformee_ni_perte_ni_injection_de_trame(local_syslog_re
     create a second syslog frame (TCP framing is LF-based)."""
     port, received, thread = local_syslog_receiver
     SyslogAlertSink(host="127.0.0.1", port=port).send(
-        Alert(severity=AlertSeverity.CRITICAL, source="antivirus", message="m",
-              details={"threat": "Eicar\udcff\n<130>1 - faux - - - - injecté"})
+        Alert(
+            severity=AlertSeverity.CRITICAL,
+            source="antivirus",
+            message="m",
+            details={"threat": "Eicar\udcff\n<130>1 - faux - - - - injecté"},
+        )
     )
     thread.join(timeout=3)
     assert len(received) == 1
@@ -320,8 +326,9 @@ def test_envoi_jamais_bloquant_et_alerte_livree_au_retour_du_collecteur():
 
 def test_alerte_abandonnee_apres_le_delai_de_reessai(caplog):
     port = _free_port()
-    sink = SyslogAlertSink(host="127.0.0.1", port=port, use_tcp=True, timeout=1,
-                           max_retry_seconds=0.3, max_backoff_seconds=0.1)
+    sink = SyslogAlertSink(
+        host="127.0.0.1", port=port, use_tcp=True, timeout=1, max_retry_seconds=0.3, max_backoff_seconds=0.1
+    )
     with caplog.at_level("ERROR", logger="anonymiseur.supervision"):
         sink.send(Alert(severity=AlertSeverity.WARNING, source="disk-space", message="m"))
         deadline = time.monotonic() + 5
@@ -334,8 +341,9 @@ def test_file_pleine_signalee_a_l_appelant(monkeypatch):
     """Bounded memory during a long outage; the caller (_send_alert) is
     told, instead of a silent loss."""
     monkeypatch.setattr(SyslogAlertSink, "_QUEUE_SIZE", 2)
-    sink = SyslogAlertSink(host="127.0.0.1", port=_free_port(), use_tcp=True, timeout=1,
-                           max_retry_seconds=0.3, max_backoff_seconds=0.1)  # drains quickly afterwards
+    sink = SyslogAlertSink(
+        host="127.0.0.1", port=_free_port(), use_tcp=True, timeout=1, max_retry_seconds=0.3, max_backoff_seconds=0.1
+    )  # drains quickly afterwards
     with pytest.raises(RuntimeError):
         for _ in range(10):  # the worker holds one, the queue two more
             sink.send(Alert(severity=AlertSeverity.INFO, source="t", message="m"))
@@ -350,7 +358,10 @@ def test_thread_d_envoi_survit_a_une_erreur_non_reseau(caplog):
         sink.send(Alert(severity=AlertSeverity.INFO, source="survie", message="1"))
         sink.send(Alert(severity=AlertSeverity.INFO, source="survie", message="2"))
         deadline = time.monotonic() + 5
-        while sum(("abandonnée" in r.getMessage() and "source=survie" in r.getMessage()) for r in caplog.records) < 2 and time.monotonic() < deadline:
+        while (
+            sum(("abandonnée" in r.getMessage() and "source=survie" in r.getMessage()) for r in caplog.records) < 2
+            and time.monotonic() < deadline
+        ):
             time.sleep(0.05)
     assert sum(("abandonnée" in r.getMessage() and "source=survie" in r.getMessage()) for r in caplog.records) == 2
     assert sink._worker.is_alive()

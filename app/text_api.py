@@ -897,7 +897,7 @@ class _TextApi:
             )
             response.raise_for_status()
             names = sorted(str(name) for name in response.json())
-        except (requests.RequestException, ValueError, TypeError):
+        except requests.RequestException, ValueError, TypeError:
             log.warning("API texte : liste des reconnaisseurs de presidio-analyzer indisponible")
             return None
         return hashlib.sha256(json.dumps(names).encode("ascii")).hexdigest()[:16]

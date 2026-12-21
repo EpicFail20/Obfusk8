@@ -21,9 +21,9 @@ pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, W, H), False)
 for y in range(H):
     for x in range(W):
         if x < W // 2:
-            pix.set_pixel(x, y, (255, 0, 0))   # red = "PII" to redact
+            pix.set_pixel(x, y, (255, 0, 0))  # red = "PII" to redact
         else:
-            pix.set_pixel(x, y, (0, 0, 255))   # blue = content to keep
+            pix.set_pixel(x, y, (0, 0, 255))  # blue = content to keep
 img_bytes = pix.tobytes("png")
 
 doc = fitz.open()
@@ -47,7 +47,7 @@ page2 = doc2[0]
 
 # 1) Visual rendering: the redacted red zone must appear black.
 pm = page2.get_pixmap()
-left_px = pm.pixel(75, 100)   # inside redact_rect (left, originally red)
+left_px = pm.pixel(75, 100)  # inside redact_rect (left, originally red)
 right_px = pm.pixel(200, 100)  # outside redact_rect (right, blue kept)
 print("Pixel rendu dans la zone caviardée (attendu noir):", left_px)
 print("Pixel rendu hors zone (attendu bleu conservé):", right_px)
@@ -84,5 +84,7 @@ for xref in range(1, n):
             found_red_anywhere = True
 
 print(f"\nRÉSULTAT : rouge original retrouvé quelque part dans le fichier = {found_red_anywhere}")
-print("objets atteignables depuis l'arbre de pages vs total xref:", len(list(doc2.pages())), "page(s),", n, "objets xref")
+print(
+    "objets atteignables depuis l'arbre de pages vs total xref:", len(list(doc2.pages())), "page(s),", n, "objets xref"
+)
 doc2.close()

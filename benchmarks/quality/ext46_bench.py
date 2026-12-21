@@ -66,9 +66,7 @@ def _api() -> Any:
         deps = main._text_api_deps()
     else:
         deps = text_api.TextApiDeps(
-            detect_blocks=lambda blocks, theme, timeout: main._detect_text_blocks(
-                blocks, theme=theme, timeout=timeout
-            ),
+            detect_blocks=lambda blocks, theme, timeout: main._detect_text_blocks(blocks, theme=theme, timeout=timeout),
             themes=main.THEMES,
             theme_labels=main.THEME_LABELS,
             common_recognizers=main.COMMON_RECOGNIZERS,
@@ -96,10 +94,7 @@ def _detect(
         t0 = time.perf_counter()
         spans = api._detect_sync(doc["text"], theme, 30)
         times.append((time.perf_counter() - t0) * 1000)
-        out[doc["id"]] = [
-            {"entity_type": s.entity_type, "start": s.start, "end": s.end}
-            for s in spans
-        ]
+        out[doc["id"]] = [{"entity_type": s.entity_type, "start": s.start, "end": s.end} for s in spans]
     return out
 
 
@@ -107,9 +102,7 @@ def _covered(start: int, end: int, pred: list[dict[str, Any]]) -> bool:
     return all(any(p["start"] <= i < p["end"] for p in pred) for i in range(start, end))
 
 
-def _ext46(
-    docs: list[dict[str, Any]], pred: dict[str, list[dict[str, Any]]]
-) -> dict[str, Any]:
+def _ext46(docs: list[dict[str, Any]], pred: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
     by_variant: dict[str, Counter[str]] = defaultdict(Counter)
     by_template: dict[str, Counter[str]] = defaultdict(Counter)
     traps: Counter[str] = Counter()
@@ -132,20 +125,13 @@ def _ext46(
                         }
                     )
         for t in doc["traps"]:
-            hit = [
-                s["entity_type"]
-                for s in p
-                if s["start"] < t["end"] and t["start"] < s["end"]
-            ]
+            hit = [s["entity_type"] for s in p if s["start"] < t["end"] and t["start"] < s["end"]]
             traps["hit" if hit else "clean"] += 1
             if hit:
                 trap_hits.append({"id": doc["id"], "word": t["word"], "types": hit})
         # predictions overlapping nothing annotated (traps already counted apart)
         for s in p:
-            if not any(
-                s["start"] < g["end"] and g["start"] < s["end"]
-                for g in [*doc["entities"], *doc["traps"]]
-            ):
+            if not any(s["start"] < g["end"] and g["start"] < s["end"] for g in [*doc["entities"], *doc["traps"]]):
                 extra[s["entity_type"]] += 1
     names = Counter()
     for v, c in by_variant.items():
@@ -174,14 +160,10 @@ def _secrets(api: Any, times: list[float]) -> dict[str, Any]:
             start = doc["text"].index(value)
             total += 1
             found += any(
-                e["entity_type"] == "SECRET"
-                and e["start"] <= start
-                and e["end"] >= start + len(value)
+                e["entity_type"] == "SECRET" and e["start"] <= start and e["end"] >= start + len(value)
                 for e in tp_pred[doc["id"]]
             )
-    fp = sum(
-        1 for d in fp_docs for e in fp_pred[d["id"]] if e["entity_type"] == "SECRET"
-    )
+    fp = sum(1 for d in fp_docs for e in fp_pred[d["id"]] if e["entity_type"] == "SECRET")
     other = Counter(e["entity_type"] for d in fp_docs for e in fp_pred[d["id"]])
     return {
         "found": found,
@@ -204,9 +186,7 @@ def _lat(times: list[float]) -> dict[str, float]:
 def main() -> None:
     label = os.environ.get("EXT46_LABEL", "mesure")
     api = _api()
-    api._detect_sync(
-        "échauffement du modèle", None, 30
-    )  # first call loads the pipeline caches
+    api._detect_sync("échauffement du modèle", None, 30)  # first call loads the pipeline caches
     report: dict[str, Any] = {
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "label": label,
@@ -243,9 +223,7 @@ def main() -> None:
     report["secrets"] = _secrets(api, lat["secrets"])
     report["latency_ms"] = {k: _lat(v) for k, v in lat.items()}
     OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / f"ext46-{label}.json").write_text(
-        json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8"
-    )
+    (OUT / f"ext46-{label}.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     e = report["ext46"]
     print(
         f"[{label}] EXT-46 noms masqués {e['names'].get('covered', 0)}/{sum(e['names'].values())}",
@@ -262,9 +240,7 @@ def main() -> None:
             f"[{label}] {name}: masquage {m}  chevauchement P/R {o.get('precision')}/{o.get('recall')} fp={o.get('fp')}"
         )
     for key, m in report["main_by_theme"].items():
-        print(
-            f"[{label}] main, thème {key}: masquage {m['recall']} ({m['leaked']} exposées)"
-        )
+        print(f"[{label}] main, thème {key}: masquage {m['recall']} ({m['leaked']} exposées)")
     print(f"[{label}] secrets {report['secrets']}")
     print(f"[{label}] latence {report['latency_ms']}")
 

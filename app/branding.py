@@ -16,6 +16,7 @@ Ce que ça fait :
 
 100 % hors ligne : aucune police ni ressource externe (pile de polices système).
 """
+
 import re
 
 from fastapi import FastAPI, Request, Response
@@ -76,10 +77,10 @@ _BRAND_BAR = (
     '<div data-obfusk8-brand style="display:flex; align-items:center; gap:20px; '
     'padding:28px 0 8px; text-align:left;">'
     '<img src="/logo.svg" alt="" width="72" height="72" style="display:block;">'
-    '<span style="font-family: ui-sans-serif, system-ui, -apple-system, \'Segoe UI\', '
-    'Roboto, Helvetica, Arial, sans-serif; font-size:2.5em; font-weight:700; '
+    "<span style=\"font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', "
+    "Roboto, Helvetica, Arial, sans-serif; font-size:2.5em; font-weight:700; "
     'letter-spacing:-0.02em; color:#0a0a0a;">Obfusk8</span>'
-    '</div>'
+    "</div>"
 )
 
 _HEAD_END = re.compile(r"</head>", re.IGNORECASE)
@@ -120,7 +121,7 @@ def install_branding(app: FastAPI) -> None:
         data = _inject(raw.decode("utf-8", errors="replace")).encode("utf-8")
 
         new = Response(content=data, status_code=response.status_code)
-        new.raw_headers = [
-            (k, v) for k, v in response.raw_headers if k.lower() != b"content-length"
-        ] + [(b"content-length", str(len(data)).encode())]
+        new.raw_headers = [(k, v) for k, v in response.raw_headers if k.lower() != b"content-length"] + [
+            (b"content-length", str(len(data)).encode())
+        ]
         return new

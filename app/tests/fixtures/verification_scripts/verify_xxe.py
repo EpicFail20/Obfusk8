@@ -25,7 +25,9 @@ job_id = str(uuid.uuid4())
 
 print("=== Détection (via _handle_detect_docx, vrai point d'entrée) ===")
 try:
-    m._handle_detect_docx(raw, "medical", m.THEMES.get("medical"), job_id, "hashxxe", "test@example.com", len(raw) / 1e6)
+    m._handle_detect_docx(
+        raw, "medical", m.THEMES.get("medical"), job_id, "hashxxe", "test@example.com", len(raw) / 1e6
+    )
     job = m.PENDING_JOBS[job_id]
     print(f"OK, {len(job['detections'])} détection(s), pas de crash")
     for d in job["detections"]:
@@ -40,9 +42,14 @@ if job is not None:
     print("Sortie:", output_path)
 
     import zipfile
+
     with zipfile.ZipFile(output_path) as z:
         doc_xml = z.read("word/document.xml").decode("utf-8", errors="replace")
-        foot_xml = z.read("word/footnotes.xml").decode("utf-8", errors="replace") if "word/footnotes.xml" in z.namelist() else ""
+        foot_xml = (
+            z.read("word/footnotes.xml").decode("utf-8", errors="replace")
+            if "word/footnotes.xml" in z.namelist()
+            else ""
+        )
 
     print("\n--- document.xml (sortie) ---")
     print(doc_xml)

@@ -80,9 +80,5 @@ if __name__ == "__main__":
     OUT.write_text(build(Path(sys.argv[1])), encoding="utf-8")
     print(
         OUT,
-        sum(
-            1
-            for line in OUT.read_text(encoding="utf-8").splitlines()
-            if not line.startswith("#")
-        ),
+        sum(1 for line in OUT.read_text(encoding="utf-8").splitlines() if not line.startswith("#")),
     )

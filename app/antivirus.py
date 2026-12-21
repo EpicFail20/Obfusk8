@@ -128,9 +128,7 @@ class IcapScanner(AntivirusScanner):
         from icap import IcapClient
 
         ssl_context = ssl.create_default_context() if self.use_tls else None
-        return IcapClient(
-            self.host, port=self.port, ssl_context=ssl_context, timeout=self.timeout
-        )
+        return IcapClient(self.host, port=self.port, ssl_context=ssl_context, timeout=self.timeout)
 
     def scan(self, file_bytes: bytes, filename_hint: str = "") -> ScanResult:
         from icap.exception import (
@@ -156,16 +154,12 @@ class IcapScanner(AntivirusScanner):
             IcapException,
         ) as exc:
             log.error("ICAP scan failed (%s:%s): %s", self.host, self.port, exc)
-            raise AntivirusUnavailableError(
-                f"ICAP server unreachable or in error: {exc}"
-            ) from exc
+            raise AntivirusUnavailableError(f"ICAP server unreachable or in error: {exc}") from exc
 
         if response.is_no_modification:
             return ScanResult(is_clean=True, engine_name="icap")
 
-        threat_name = response.headers.get("X-Virus-ID") or response.headers.get(
-            "X-Infection-Found"
-        )
+        threat_name = response.headers.get("X-Virus-ID") or response.headers.get("X-Infection-Found")
         return ScanResult(is_clean=False, engine_name="icap", threat_name=threat_name)
 
 

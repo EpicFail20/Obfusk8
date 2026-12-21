@@ -22,14 +22,22 @@ raw = open(FIXTURE, "rb").read()
 job_id = str(uuid.uuid4())
 
 PII_STRINGS = [
-    "Isabelle FONTAINE", "03/11/1980", "06 11 22 33 44",
-    "Gregoire VASSEUR", "Sylvie MERCIER",
-    "Olivier ROUSSEAU", "olivier.rousseau@example-fictif.test",
-    "Frederic LAMBERT", "22/02/1990",
+    "Isabelle FONTAINE",
+    "03/11/1980",
+    "06 11 22 33 44",
+    "Gregoire VASSEUR",
+    "Sylvie MERCIER",
+    "Olivier ROUSSEAU",
+    "olivier.rousseau@example-fictif.test",
+    "Frederic LAMBERT",
+    "22/02/1990",
     "Camille GIRARD",
-    "Antoine BOUCHER", "F778899123",
-    "Valerie ANDRE", "07 55 44 33 22",
-    "Nicolas PETIT", "Julie MOREL",
+    "Antoine BOUCHER",
+    "F778899123",
+    "Valerie ANDRE",
+    "07 55 44 33 22",
+    "Nicolas PETIT",
+    "Julie MOREL",
 ]
 
 m._handle_detect_docx(raw, "medical", m.THEMES.get("medical"), job_id, "hashdocx", "test@example.com", len(raw) / 1e6)

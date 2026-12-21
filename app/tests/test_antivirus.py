@@ -60,7 +60,7 @@ def test_menace_detectee_est_signalee():
 def test_eicar_est_detecte():
     """Standard antivirus detection test file (not a real virus) —
     see https://www.eicar.org/download-anti-malware-testfile/"""
-    eicar = b'X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*'
+    eicar = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
 
     mock_client = MockIcapClient()
     mock_client.on_respmod(
@@ -130,19 +130,23 @@ class TestIsAvEnforced:
     def test_par_defaut_active(self, monkeypatch):
         monkeypatch.delenv("AV_ENFORCE", raising=False)
         from antivirus import is_av_enforced
+
         assert is_av_enforced() is True
 
     def test_explicitement_desactive(self, monkeypatch):
         monkeypatch.setenv("AV_ENFORCE", "false")
         from antivirus import is_av_enforced
+
         assert is_av_enforced() is False
 
     def test_insensible_a_la_casse(self, monkeypatch):
         monkeypatch.setenv("AV_ENFORCE", "FALSE")
         from antivirus import is_av_enforced
+
         assert is_av_enforced() is False
 
     def test_explicitement_active(self, monkeypatch):
         monkeypatch.setenv("AV_ENFORCE", "true")
         from antivirus import is_av_enforced
+
         assert is_av_enforced() is True

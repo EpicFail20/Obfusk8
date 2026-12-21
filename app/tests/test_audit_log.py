@@ -27,6 +27,7 @@ the other compensates for it:
   RTL override U+202E, which allow visual spoofing without ever
   breaking the file format).
 """
+
 import json
 import logging
 import sys
@@ -68,19 +69,30 @@ def _lines(log_path: Path) -> list[str]:
 # Layer 1: the JSON format of _record_audit_event resists injection
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("malicious_user", [
-    'attacker@x.com\n{"job_id": "FORGED", "user": "admin@x.com", "total_redactions": 999999}',
-    'attacker@x.com\r\n{"job_id": "FORGED2", "user": "root"}',
-    'x", "total_redactions": 999, "user": "pwned',
-    'x\\", "user": "pwned',
-    "\x1b[31;1mFAKE CRITICAL ALERT\x1b[0m attacker@x.com",
-    "attacker@x.com\x00hidden-after-null",
-])
+
+@pytest.mark.parametrize(
+    "malicious_user",
+    [
+        'attacker@x.com\n{"job_id": "FORGED", "user": "admin@x.com", "total_redactions": 999999}',
+        'attacker@x.com\r\n{"job_id": "FORGED2", "user": "root"}',
+        'x", "total_redactions": 999, "user": "pwned',
+        'x\\", "user": "pwned',
+        "\x1b[31;1mFAKE CRITICAL ALERT\x1b[0m attacker@x.com",
+        "attacker@x.com\x00hidden-after-null",
+    ],
+)
 def test_record_audit_event_ne_permet_pas_de_forger_une_fausse_ligne(redirected_audit_log, malicious_user):
     main._record_audit_event(
-        job_id="realjob123", format="pdf", user=malicious_user, theme="aucun",
-        file_size_mb=1.0, filename_hash="abc123", entities_found={"PERSON": 1},
-        total_redactions=1, manually_excluded=0, manually_added=0,
+        job_id="realjob123",
+        format="pdf",
+        user=malicious_user,
+        theme="aucun",
+        file_size_mb=1.0,
+        filename_hash="abc123",
+        entities_found={"PERSON": 1},
+        total_redactions=1,
+        manually_excluded=0,
+        manually_added=0,
     )
 
     lines = _lines(redirected_audit_log)
@@ -92,9 +104,18 @@ def test_record_audit_event_ne_permet_pas_de_forger_une_fausse_ligne(redirected_
 
 
 def test_record_audit_event_valeur_tres_longue_reste_une_seule_ligne(redirected_audit_log):
-    main._record_audit_event(job_id="j", format="pdf", user="a" * 200_000, theme="aucun",
-                              file_size_mb=1.0, filename_hash="abc", entities_found={},
-                              total_redactions=0, manually_excluded=0, manually_added=0)
+    main._record_audit_event(
+        job_id="j",
+        format="pdf",
+        user="a" * 200_000,
+        theme="aucun",
+        file_size_mb=1.0,
+        filename_hash="abc",
+        entities_found={},
+        total_redactions=0,
+        manually_excluded=0,
+        manually_added=0,
+    )
     assert len(_lines(redirected_audit_log)) == 1
 
 
@@ -103,32 +124,43 @@ def test_record_audit_event_valeur_tres_longue_reste_une_seule_ligne(redirected_
 # and the like) — what JSON alone does not cover
 # ---------------------------------------------------------------------------
 
+
 def test_strip_unicode_neutralise_rtl_override():
     payload = "attacker@x.com\u202eمصمم.gpj"
     cleaned = main._strip_unicode_control_and_format_chars(payload)
     assert "\u202e" not in cleaned
 
 
-@pytest.mark.parametrize("char", [
-    "\u202e",  # RTL override
-    "\u202d",  # LRO
-    "\u2066", "\u2067", "\u2068", "\u2069",  # directional isolates
-    "\x00",  # NUL
-    "\x1b",  # ESC
-    "\n", "\r",
-])
+@pytest.mark.parametrize(
+    "char",
+    [
+        "\u202e",  # RTL override
+        "\u202d",  # LRO
+        "\u2066",
+        "\u2067",
+        "\u2068",
+        "\u2069",  # directional isolates
+        "\x00",  # NUL
+        "\x1b",  # ESC
+        "\n",
+        "\r",
+    ],
+)
 def test_strip_unicode_retire_chaque_caractere_dangereux(char):
     cleaned = main._strip_unicode_control_and_format_chars(f"avant{char}apres")
     assert char not in cleaned
     assert cleaned == "avantapres"
 
 
-@pytest.mark.parametrize("legit", [
-    "jean.dupont@hopital.fr",
-    "François Müller <f.muller@ex.com>",
-    "utilisateur+tag@domaine.io",
-    "inconnu",
-])
+@pytest.mark.parametrize(
+    "legit",
+    [
+        "jean.dupont@hopital.fr",
+        "François Müller <f.muller@ex.com>",
+        "utilisateur+tag@domaine.io",
+        "inconnu",
+    ],
+)
 def test_strip_unicode_preserve_les_valeurs_legitimes(legit):
     assert main._strip_unicode_control_and_format_chars(legit) == legit
 
@@ -140,9 +172,18 @@ def test_bout_en_bout_email_malveillant_neutralise_avant_le_journal(redirected_a
     raw_header_value = "attacker@x.com\u202eمصمم.gpj"
     sanitized = main._strip_unicode_control_and_format_chars(raw_header_value)
 
-    main._record_audit_event(job_id="j2", format="pdf", user=sanitized, theme="aucun",
-                              file_size_mb=1.0, filename_hash="abc", entities_found={},
-                              total_redactions=0, manually_excluded=0, manually_added=0)
+    main._record_audit_event(
+        job_id="j2",
+        format="pdf",
+        user=sanitized,
+        theme="aucun",
+        file_size_mb=1.0,
+        filename_hash="abc",
+        entities_found={},
+        total_redactions=0,
+        manually_excluded=0,
+        manually_added=0,
+    )
 
     raw_bytes = redirected_audit_log.read_bytes()
     assert "\u202e".encode() not in raw_bytes
