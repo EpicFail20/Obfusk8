@@ -9,6 +9,10 @@ sortant et Edge restent à valider avec la DSI.
 
 Linux, 4 vCPU, 8 Go de mémoire au minimum, Docker et Compose à jour. Une seule pile par machine. Ports 80 et 443 ouverts aux postes des
 agents, rien d'autre ; SSH réservé à l'administration.
+Mémoire : prévoir un swap ou de la marge ; si `/tmp` est en mémoire (tmpfs), n'y mettre aucun gros fichier, car un manque de mémoire
+arrête d'abord l'analyseur (EXT-25). Le dépôt se clone dans un dossier nommé `obfusk8` (nom du projet Compose, attendu par le
+routage) ; fichiers de travail et journaux d'audit dans `/var/lib/anonymiseur/workdir` et `/var/log/anonymiseur-audit` (EXT-06). Les
+images `app` et analyseur sont construites sur place, jamais tirées d'un registre (EXT-01).
 
 ## 2. Images et secrets
 

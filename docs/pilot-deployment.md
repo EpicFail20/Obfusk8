@@ -10,6 +10,10 @@ network and Edge remain to be validated with the IT department.
 
 Linux, 4 vCPU, at least 8 GB of memory, up-to-date Docker and Compose. One stack per machine. Ports 80 and 443 open to the agents'
 workstations, nothing else; SSH for administration only.
+Memory: provide swap or headroom; if `/tmp` is in memory (tmpfs), put no large file there, as running out of memory stops the
+analyzer first (EXT-25). Clone the repository into a folder named `obfusk8` (the Compose project name, which routing expects);
+working files and audit logs go to `/var/lib/anonymiseur/workdir` and `/var/log/anonymiseur-audit` (EXT-06). The `app` and analyzer
+images are built on site, never pulled from a registry (EXT-01).
 
 ## 2. Images and secrets
 

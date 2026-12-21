@@ -121,3 +121,16 @@ trivy et OSV ne suffisent pas : lire aussi les avis des projets (EXT-86).
 **État des vulnérabilités à la livraison.** Dernier contrôle : **2026-12-21** (trivy 0.77.0, `govulncheck` 1.11.0, avis des projets).
 Tableau et justifications : [`DEPENDENCIES.md`](./DEPENDENCIES.md), « État des vulnérabilités au 2026-12-21 ». **À refaire le jour de la
 livraison.** Une vulnérabilité HIGH corrigeable reste à trancher : FastAPI (EXT-87).
+
+## 9. Constats encore ouverts (⏳), classés
+
+Revue du 2026-12-21 de tous les constats ouverts des deux dépôts. Les autres sont cités plus haut (EXT-05, EXT-72, EXT-73, EXT-85,
+EXT-87, EXT-E-02, EXT-E-05, EXT-E-17, EXT-E-27). Classement proposé, à valider.
+
+| Classe | Constats | Ce qu'il faut faire |
+|---|---|---|
+| Limites de détection : révision humaine, formation (§6) | EXT-18 (filtre des noms propres), EXT-19 (analyse en français seulement), EXT-32 (noms dans une liste dense), EXT-40 (CSV à une colonne), EXT-41 (téléphone coupé en fin de ligne d'un PDF), EXT-42 (secrets non cherchés dans les documents) | Citées dans la formation ; traitées avec la détection, après le pilote (D-083) |
+| À décider avant le pilote | EXT-68 (identité sous Entra ID) | Choisir l'inscription d'application si l'établissement utilise Entra ID |
+| À vérifier au test manuel | EXT-E-14 (verrouillage de session sous Windows et Edge) | Sur un poste du pilote |
+| Exploitation | EXT-01 (images construites localement, non publiées), EXT-06 (nom du projet Compose et chemins fixes), EXT-25 (hôte sans swap) | Repris dans le guide de déploiement : nom `obfusk8`, chemins, dimensionnement de l'hôte |
+| Laboratoire ou tests seulement | EXT-63, EXT-65, EXT-69, EXT-E-03, EXT-E-13, EXT-E-25, EXT-E-26 | Aucune action pour le pilote |
