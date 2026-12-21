@@ -199,3 +199,17 @@ PyMuPDF 2.3 et Presidio 2.2.366 : backlog d'après le pilote (aucune vulnérabil
 version ; `tokens` 60/60 ; événements : 0 échec, journal conforme (20 lignes) ; 0 identifiant direct ; erreurs d'authentification 0 ;
 corpus 0,983 ; secrets 21/21 ; 16 combinaisons de zones, aucune perdue ; 8 cas web ; API documents 51/51 ; `e2e-lab` 6 ; `e2e-lab-firefox`
 3/3 par version ; journaux sans contenu. Bancs identiques à la clôture précédente.
+
+## Lot 7 — Clôture (`final/7-cloture`, serveur ; extension sans changement)
+
+**Fait** : dossier de préparation du pilote par interlocuteur, avec formation et limites, risques à relire, « Maintien en condition
+de sécurité » (§8) et revue classée de tous les constats ouverts (§9, classement proposé) ; périmètre du pentest ; guide de déploiement
+du pilote FR/EN (maintien en condition de sécurité, nom du projet, chemins, mémoire de l'hôte) ; notes de version proposées (serveur
+`0.2.0-rc.1`, extension `0.2.0`, aucune étiquette créée) ; liens dans les deux README.
+**Proposé, non appliqué** : diffs des deux `CLAUDE.md` (MAX_PDF_ANALYSIS_CHARS 60 000, Keycloak 26.8.4, `-final6`, `ruff format`
+toujours sur une liste de fichiers, avis des projets dans la veille, `build/` partagé entre suites de l'extension).
+
+**Résultats de clôture avec le groupe lent** (observé, 2026-12-21) : serveur 1 139 ; `check` 216 ; `browser` 101 ; Firefox 29 par
+version ; `tokens` 60/60 ; événements : 0 échec, journal conforme ; 0 identifiant direct ; erreurs d'authentification 0 ; corpus 0,983 ;
+secrets 21/21 ; 16 combinaisons de zones, aucune perdue ; 8 cas web ; API documents 51/51 ; `e2e-lab` 6 ; `e2e-lab-firefox` 3/3 par
+version ; journaux sans contenu.
