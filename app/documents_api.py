@@ -216,6 +216,10 @@ class FinalizeRequest(BaseModel):
     # D-073: the reviewer's confirmation for an image without readable text
     # (review field `unreadable_image`); ignored otherwise.
     image_checked: bool = False
+    # D-084: DOCX objects (charts, SmartArt) kept, removed otherwise; those
+    # where something was detected must also be confirmed.
+    kept_objects: list[Annotated[int, Field(ge=0, le=100_000)]] = Field(default_factory=list, max_length=10_000)
+    confirmed_objects: list[Annotated[int, Field(ge=0, le=100_000)]] = Field(default_factory=list, max_length=10_000)
 
 
 # --- results owned by their user ------------------------------------------------
@@ -368,6 +372,17 @@ class _DocumentsApi:
                     and image["bytes"] <= self.deps.max_docx_image_preview_bytes,
                 }
                 for index, image in enumerate(review["images"])
+            ]
+            review["objects"] = [
+                {
+                    **item,
+                    "zones": [
+                        {**zone, **dict(zip(("start_utf16", "end_utf16"), offsets, strict=True))}
+                        for zone in item["zones"]
+                        for offsets in [_utf16_offsets(item["text"], zone["start"], zone["end"])]
+                    ],
+                }
+                for item in review["objects"]
             ]
         warning: dict[str, int] = {}
         for status in ("unlocated", "incomplete"):
@@ -546,7 +561,15 @@ class _DocumentsApi:
             job = self.deps.pending_job(job_id, request, False)
             excluded, zones, images = self._form_fields(job, payload)
             out = await self.deps.run_document_work(
-                self.deps.finalize, request, job_id, excluded, zones, images, payload.image_checked
+                self.deps.finalize,
+                request,
+                job_id,
+                excluded,
+                zones,
+                images,
+                payload.image_checked,
+                ",".join(map(str, sorted(set(payload.kept_objects)))),
+                ",".join(map(str, sorted(set(payload.confirmed_objects)))),
             )
             source: Path = out["output_path"]
             self.deps.results_dir.mkdir(mode=0o700, exist_ok=True)
@@ -567,6 +590,7 @@ class _DocumentsApi:
                     "total_redactions": out["total"],
                     "manually_excluded": out["excluded"],
                     "manually_added": out["manual"],
+                    "removed_objects": out.get("removed_objects", []),
                     "expires_in_seconds": self.deps.file_ttl_seconds,
                 }
             )

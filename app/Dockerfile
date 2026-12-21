@@ -77,6 +77,7 @@ COPY page_reading.py ./
 COPY document_worker.py ./
 COPY events_api.py ./
 COPY hidden_content.py ./
+COPY docx_objects.py ./
 # Unicode normalization before detection (phase 2, D-014).
 COPY text_normalization.py ./
 # Name hints of the text API (EXT-46, D-064) and their given names (INSEE,

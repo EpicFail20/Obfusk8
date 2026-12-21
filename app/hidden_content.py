@@ -210,7 +210,6 @@ _KEPT_RELATIONS = frozenset(
         "numbering",
         "settings",
         "fontTable",
-        "font",
         "theme",
         "header",
         "footer",
@@ -218,6 +217,7 @@ _KEPT_RELATIONS = frozenset(
         "endnotes",
         "image",
         "chart",
+        "chartEx",
         "chartUserShapes",
         "chartStyle",
         "chartColorStyle",
@@ -277,7 +277,48 @@ def _flatten_fields(root: Any) -> None:
             _remove(item)
 
 
-def flatten_docx_root(root: Any) -> None:
+def hidden_style_ids(document: WordDocument) -> frozenset[str]:
+    """Styles that hide their text (w:vanish), inherited ones included."""
+    own: dict[str, bool | None] = {}
+    parent: dict[str, str] = {}
+    for style in document.styles.element.iter(_W + "style"):
+        name = style.get(_W + "styleId", "")
+        properties = style.find(_W + "rPr")
+        own[name] = _vanish(properties)
+        based = style.find(_W + "basedOn")
+        if based is not None:
+            parent[name] = based.get(_W + "val", "")
+    hidden = set()
+    for name in own:
+        current, steps = name, 0
+        while own.get(current) is None and current in parent and steps < len(own):
+            current, steps = parent[current], steps + 1
+        if own.get(current):
+            hidden.add(name)
+    return frozenset(hidden)
+
+
+def _vanish(properties: Any) -> bool | None:
+    mark = properties.find(_W + "vanish") if properties is not None else None
+    return None if mark is None else mark.get(_W + "val", "true") not in ("0", "false", "off")
+
+
+def _remove_hidden_runs(root: Any, hidden_styles: frozenset[str]) -> None:
+    """Text formatted as hidden: Word does not display it, the review page
+    showed it as ordinary text and the final file kept it hidden."""
+    for run in list(root.iter(_W + "r")):
+        properties = run.find(_W + "rPr")
+        state = _vanish(properties)
+        if state is None and hidden_styles:
+            style = properties.find(_W + "rStyle") if properties is not None else None
+            paragraph = next(run.iterancestors(_W + "p"), None)
+            inherited = paragraph.find(f"{_W}pPr/{_W}pStyle") if paragraph is not None else None
+            state = any(s is not None and s.get(_W + "val") in hidden_styles for s in (style, inherited))
+        if state:
+            _remove(run)
+
+
+def flatten_docx_root(root: Any, hidden_styles: frozenset[str] = frozenset()) -> None:
     """Before the detection and before the finalization, identically: the
     text held by content controls, smart tags and fields becomes ordinary
     runs (python-docx does not look into those wrappers: visible text was
@@ -294,6 +335,7 @@ def flatten_docx_root(root: Any) -> None:
         _unwrap(element)
     for element in list(root.iter(_W + "sdt")):
         _unwrap(element)
+    _remove_hidden_runs(root, hidden_styles)
     _flatten_fields(root)
 
 

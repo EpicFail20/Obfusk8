@@ -67,6 +67,7 @@ import zipfile
 from contextlib import asynccontextmanager
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from typing import Annotated
 
 import pymupdf as fitz  # PyMuPDF — alias 'fitz' kept, 'import fitz' is deprecated
 import pytesseract
@@ -77,6 +78,7 @@ import text_api
 import documents_api
 import page_reading
 import document_worker
+import docx_objects
 import events_api
 import hidden_content
 import pdf_pages
@@ -2615,6 +2617,11 @@ def _flatten_revisions_in(root) -> int:
     mode survived intact all the way through to the final "anonymized" file).
     """
     count = 0
+    # A row deleted in tracked changes: its mark only is in w:del, the row itself must go (D-082).
+    for row in list(root.iter(qn("w:tr"))):
+        if row.find(f"{qn('w:trPr')}/{qn('w:del')}") is not None and row.getparent() is not None:
+            row.getparent().remove(row)
+            count += 1
     for del_elem in list(root.iter(qn("w:del"))):
         parent = del_elem.getparent()
         if parent is not None:
@@ -2806,6 +2813,9 @@ def _collect_docx_image_parts(document: WordDocument) -> list:
             parts_to_scan.append(note_part)
 
     images_by_partname = {}
+    note_parts = {kind: _get_note_part(document, kind) for kind in NOTE_RELTYPES}
+    for part in docx_objects.image_parts(document, {k: v for k, v in note_parts.items() if v[0] is not None}):
+        images_by_partname[part.partname] = part
     for part in parts_to_scan:
         for rel in part.rels.values():
             if rel.reltype == IMAGE_RELTYPE and not rel.is_external:
@@ -2862,6 +2872,68 @@ def _apply_docx_image_redactions(document: WordDocument, redacted_partnames: set
             part._blob = _black_placeholder_image_bytes(part.content_type)
             count += 1
     return count
+
+
+def _docx_object_name(item: dict) -> str:
+    """"Chart, page 2 (estimated)", "SmartArt, header"."""
+    if item["page"] is not None:
+        place = STRINGS["docx_object_page"].format(page=item["page"])
+    else:
+        place = STRINGS.get(f"docx_block_label_{item['location']}", item["location"])
+    return f"{STRINGS['docx_object_kind_' + item['kind']]}, {place}"
+
+
+def _build_docx_objects_review_section(objects: list[dict]) -> str:
+    """EXT-83 (D-084): each chart or SmartArt with its text, to be removed
+    unless unchecked; keeping one where something was detected asks for the
+    confirmation (checked again by _checked_kept_objects)."""
+    if not objects:
+        return ""
+    names = "; ".join(_docx_object_name(item) for item in objects)
+    cards = []
+    for item in objects:
+        pieces, position = [], 0
+        for zone in sorted(item["zones"], key=lambda z: z["start"]):
+            pieces.append(html.escape(item["text"][position : zone["start"]]))
+            types = html.escape(", ".join(zone["entity_types"]))
+            pieces.append(f'<mark title="{types}">{html.escape(item["text"][zone["start"] : zone["end"]])}</mark>')
+            position = zone["end"]
+        pieces.append(html.escape(item["text"][position:]))
+        text = "".join(pieces) if item["text"] else html.escape(STRINGS["docx_object_no_text"])
+        confirm = (
+            f'<p class="docx-object-confirm" hidden style="color:#842029;"><label><input type="checkbox" required '
+            f'data-object="{item["index"]}"> {html.escape(STRINGS["docx_object_confirm_label"])}</label></p>'
+            if item["zones"]
+            else ""
+        )
+        cards.append(
+            f'<div class="docx-object" style="border-top:1px solid #ddd; padding:8px 0;">'
+            f'<label><input type="checkbox" class="docx-object-remove" data-object="{item["index"]}" checked '
+            f'onchange="toggleObject(this)"> {html.escape(STRINGS["docx_object_remove_label"])} '
+            f"<strong>{html.escape(_docx_object_name(item))}</strong></label>{confirm}"
+            f'<div style="white-space:pre-wrap; max-height:14em; overflow:auto; color:#444;">{text}</div></div>'
+        )
+    return f"""
+    <div id="docx-objects" style="border:1px solid #ddd; border-radius:4px; padding:12px; margin-bottom:16px;">
+      <p role="alert" style="margin-top:0; color:#664d03; background:#fff3cd; padding:8px 12px;">
+        {html.escape(STRINGS["docx_objects_warning"].format(objects=names))}</p>
+      {"".join(cards)}
+    </div>
+    """
+
+
+def _checked_kept_objects(job: dict, kept_ids: str, confirmed_ids: str) -> set[int]:
+    """The objects to keep, refused (400) when unknown, or when something was
+    detected in one of them and the reviewer did not confirm it: never the
+    browser's word alone."""
+    objects = {str(item["index"]): item for item in job.get("review", {}).get("objects", [])}
+    kept = {i for i in kept_ids.split(",") if i}
+    confirmed = {i for i in confirmed_ids.split(",") if i}
+    if not kept <= objects.keys():
+        raise HTTPException(status_code=400, detail=STRINGS["docx_object_unknown"])
+    if any(objects[i]["zones"] and i not in confirmed for i in kept):
+        raise HTTPException(status_code=400, detail=STRINGS["docx_object_confirmation_required"])
+    return {int(i) for i in kept}
 
 
 def _build_docx_images_review_section(document: WordDocument) -> str:
@@ -2942,8 +3014,7 @@ def _iter_docx_paragraphs(document: WordDocument):
         parts whose content was included — MUST BE PASSED BACK TO
         _save_note_parts after editing the runs, before document.save().
 
-    KNOWN LIMITATION: does not include the text of charts and SmartArt
-    (EXT-83), nor images embedded in the
+    Not included: the charts and SmartArt (docx_objects.py, EXT-83), nor images embedded in the
     body (`<w:drawing>`) — python-docx doesn't expose it / it isn't
     text analyzable by NER. Comments, metadata, and the
     document thumbnail are not redacted but entirely removed
@@ -2954,12 +3025,13 @@ def _iter_docx_paragraphs(document: WordDocument):
 
     _flatten_revisions_in(document.element)
     _unwrap_hyperlinks_in(document.element, document.part)
-    hidden_content.flatten_docx_root(document.element)
+    hidden_styles = hidden_content.hidden_style_ids(document)
+    hidden_content.flatten_docx_root(document.element, hidden_styles)
     header_footer_parts = hidden_content.header_footer_parts(document)
     for _, part in header_footer_parts:
         _flatten_revisions_in(part.element)
         _unwrap_hyperlinks_in(part.element, part)
-        hidden_content.flatten_docx_root(part.element)
+        hidden_content.flatten_docx_root(part.element, hidden_styles)
 
     # `label` is a language-neutral internal identifier, not display text:
     # it is translated only at render time via STRINGS["docx_block_label_*"]
@@ -3000,7 +3072,7 @@ def _iter_docx_paragraphs(document: WordDocument):
             continue
         _flatten_revisions_in(root)
         _unwrap_hyperlinks_in(root, part)
-        hidden_content.flatten_docx_root(root)
+        hidden_content.flatten_docx_root(root, hidden_styles)
         note_parts[note_kind] = (part, root)
         for note_elem in root.findall(qn(f"w:{note_kind}")):
             if note_elem.get(qn("w:id")) in ("-1", "0"):
@@ -3642,6 +3714,8 @@ def _build_text_review_page(
           <input type="hidden" name="format" value="html">
           <input type="hidden" id="excluded_ids" name="excluded_ids" value="">
           <input type="hidden" id="redacted_image_ids" name="redacted_image_ids" value="">
+          <input type="hidden" id="kept_object_ids" name="kept_object_ids" value="">
+          <input type="hidden" id="confirmed_object_ids" name="confirmed_object_ids" value="">
           <button type="button" onclick="submitTextFinalize()" style="
               padding:10px 20px; background:#0d6efd; color:white; border:none;
               border-radius:4px; cursor:pointer; font-size:1em;">
@@ -3665,7 +3739,20 @@ def _build_text_review_page(
             sibling.classList.toggle('excluded', state);
           }});
         }}
+        function toggleObject(box) {{
+          const confirmation = box.closest('.docx-object').querySelector('.docx-object-confirm');
+          if (!confirmation) return;
+          confirmation.hidden = box.checked;
+          confirmation.querySelector('input').checked = false;
+        }}
         function submitTextFinalize() {{
+          const missing = document.querySelector('.docx-object-confirm:not([hidden]) input:not(:checked)');
+          if (missing) {{ missing.reportValidity(); return; }}
+          const objectIds = selector => Array.from(document.querySelectorAll(selector))
+                                             .map(el => el.dataset.object).join(',');
+          document.getElementById('kept_object_ids').value = objectIds('.docx-object-remove:not(:checked)');
+          document.getElementById('confirmed_object_ids').value =
+            objectIds('.docx-object-confirm:not([hidden]) input:checked');
           const excluded = Array.from(document.querySelectorAll('.text-detection.excluded'))
                                  .map(el => el.dataset.id);
           document.getElementById('excluded_ids').value = excluded.join(',');
@@ -4149,7 +4236,9 @@ def _text_review_zones(clusters: list[dict], shown_blocks: set) -> list[dict]:
     ]
 
 
-def _docx_review_data(blocks: list, block_texts: list[str], clusters: list[dict], document: WordDocument) -> dict:
+def _docx_review_data(
+    blocks: list, block_texts: list[str], clusters: list[dict], document: WordDocument, objects: list[dict]
+) -> dict:
     """Review data of a DOCX job (D-068): the non-empty blocks the review page
     shows (same MAX_REVIEW_ROWS cut), their clusters, the document's images."""
     shown = []
@@ -4170,6 +4259,7 @@ def _docx_review_data(blocks: list, block_texts: list[str], clusters: list[dict]
         "truncated": truncated,
         "zones": _text_review_zones(clusters, {block["id"] for block in shown}),
         "images": images,
+        "objects": objects,
     }
 
 
@@ -4671,18 +4761,38 @@ def _handle_detect_docx(raw, theme, selected_theme, job_id, filename_hash, user_
         raise HTTPException(status_code=400, detail=STRINGS["docx_unreadable"]) from exc
 
     try:
-        blocks, _note_parts = _iter_docx_paragraphs(document)
+        blocks, note_parts = _iter_docx_paragraphs(document)
+        objects = docx_objects.list_objects(document, note_parts)
         if len(blocks) > MAX_DOCX_PARAGRAPHS:
             raise HTTPException(
                 status_code=400,
                 detail=STRINGS["docx_too_many_paragraphs"].format(count=len(blocks), max_paragraphs=MAX_DOCX_PARAGRAPHS),
             )
         block_texts = ["".join(run.text for run in p.runs) for _, p, _ in blocks]
-        indexed_texts = list(enumerate(block_texts))
+        # EXT-83 (D-084): the text of each chart or SmartArt is analyzed with the document, names propagated both
+        # ways; its detections are not zones to redact, they decide what keeping the object requires.
+        indexed_texts = list(enumerate(block_texts)) + [(f"object:{o.index}", o.text) for o in objects if o.text]
         structural = _docx_table_structural_entities(blocks, block_texts, _resolve_column_keywords(selected_theme))
         with metrics.DETECTION_DURATION_SECONDS.labels(format="docx").time():
-            detections = _detect_text_blocks(indexed_texts, theme=selected_theme, extra_detections=structural)
+            found = _detect_text_blocks(indexed_texts, theme=selected_theme, extra_detections=structural)
+        detections = [d for d in found if not str(d["block_id"]).startswith("object:")]
         clusters = _cluster_text_detections(detections)
+        object_clusters = _cluster_text_detections([d for d in found if str(d["block_id"]).startswith("object:")])
+        objects_review = [
+            {
+                "index": o.index,
+                "kind": o.kind,
+                "location": o.location,
+                "page": o.page,
+                "text": o.text,
+                "zones": [
+                    {"start": c["start"], "end": c["end"], "entity_types": c["entity_types"]}
+                    for c in object_clusters
+                    if c["block_id"] == f"object:{o.index}"
+                ],
+            }
+            for o in objects
+        ]
     except HTTPException:
         raise
     except Exception as exc:
@@ -4698,7 +4808,7 @@ def _handle_detect_docx(raw, theme, selected_theme, job_id, filename_hash, user_
             "raw_docx": raw,
             "detections": detections,
             "clusters": {c["id"]: c["member_ids"] for c in clusters},
-            "review": _docx_review_data(blocks, block_texts, clusters, document),
+            "review": _docx_review_data(blocks, block_texts, clusters, document, objects_review),
             "theme": theme,
             "filename_hash": filename_hash,
             "user_sub": user_sub,
@@ -4744,7 +4854,7 @@ def _handle_detect_docx(raw, theme, selected_theme, job_id, filename_hash, user_
             f'border-radius:4px;">{STRINGS["docx_truncated_note"].format(max_rows=MAX_REVIEW_ROWS)}</p>'
         )
 
-    images_html = _build_docx_images_review_section(document)
+    images_html = _build_docx_objects_review_section(objects_review) + _build_docx_images_review_section(document)
 
     return _build_text_review_page(
         job_id=job_id,
@@ -5369,7 +5479,9 @@ def _finalize_image_job(job: dict, job_id: str, excluded_set: set, manual_zones_
     return summary, output_path, manual_count
 
 
-def _finalize_docx_job(job: dict, job_id: str, excluded_set: set, redacted_image_ids: set) -> tuple[dict, Path, int]:
+def _finalize_docx_job(
+    job: dict, job_id: str, excluded_set: set, redacted_image_ids: set, kept_objects: set[int] | None = None
+) -> tuple[dict, Path, int]:
     non_excluded = [d for d in job["detections"] if d["id"] not in excluded_set]
     merged_by_block, summary = _apply_text_redactions(non_excluded)
 
@@ -5388,9 +5500,11 @@ def _finalize_docx_job(job: dict, job_id: str, excluded_set: set, redacted_image
         _wipe_comments(document)
         _wipe_core_properties(document)
         _wipe_docx_thumbnail(document)
-        _save_note_parts(note_parts)
 
+        # The objects after the images: a picture inside a kept object can be masked too.
         image_count = _apply_docx_image_redactions(document, redacted_image_ids)
+        docx_objects.apply_choices(document, note_parts, kept_objects or set())
+        _save_note_parts(note_parts)
         if image_count:
             summary["IMAGE"] = summary.get("IMAGE", 0) + image_count
         hidden_content.strip_docx(document)
@@ -5453,6 +5567,8 @@ async def finalize_document(
     redacted_image_ids: str = Form(default=""),
     response_format: str = Form(default="json", alias="format"),
     image_checked: str = Form(default=""),
+    kept_object_ids: Annotated[str, Form()] = "",
+    confirmed_object_ids: Annotated[str, Form()] = "",
 ):
     """
     Phase 2 of the review flow, common to all three formats: applies
@@ -5469,6 +5585,7 @@ async def finalize_document(
     return await _run_document_work(
         _finalize_document_sync, request, job_id, excluded_ids, manual_zones, redacted_image_ids, response_format,
         None, image_checked == "1",  # channel (web: none), D-073 confirmation
+        kept_object_ids, confirmed_object_ids,
     )
 
 
@@ -5498,6 +5615,8 @@ def _finalize_document_sync(
     response_format: str,
     channel: str | None = None,
     image_checked: bool = False,
+    kept_object_ids: str = "",
+    confirmed_object_ids: str = "",
 ):
     """Body of finalize_document, on the document thread. `channel` is set
     only by the extension's document API (documents_api.py, D-068), never by
@@ -5512,7 +5631,10 @@ def _finalize_document_sync(
     # missing tick costs a click, not the job.
     if _get_pending_job_for(job_id, request).get("unreadable_image") and not image_checked:
         raise HTTPException(status_code=400, detail=STRINGS["image_check_required"])
+    kept_objects = _checked_kept_objects(_get_pending_job_for(job_id, request), kept_object_ids, confirmed_object_ids)
     job = _get_pending_job_for(job_id, request, pop=True)
+    objects = job.get("review", {}).get("objects", [])
+    removed_objects = [item for item in objects if item["index"] not in kept_objects]
 
     excluded_cluster_ids = {i for i in excluded_ids.split(",") if i}
 
@@ -5566,7 +5688,9 @@ def _finalize_document_sync(
     if kind == "pdf":
         summary, output_path, manual_count = _finalize_pdf_job(job, job_id, excluded_set, manual_zones_data)
     elif kind == "docx":
-        summary, output_path, manual_count = _finalize_docx_job(job, job_id, excluded_set, redacted_image_id_set)
+        summary, output_path, manual_count = _finalize_docx_job(
+            job, job_id, excluded_set, redacted_image_id_set, kept_objects
+        )
     elif kind == "csv":
         summary, output_path, manual_count = _finalize_csv_job(job, job_id, excluded_set)
     elif kind == "image":
@@ -5607,6 +5731,18 @@ def _finalize_document_sync(
         manually_added=manual_count,
         **extra_audit,
         **({"image_check_confirmed": True} if job.get("unreadable_image") else {}),
+        **(
+            {
+                "objects_removed": len(removed_objects),
+                "objects_kept": [
+                    {"object": item["kind"], "detections": bool(item["zones"])}
+                    for item in objects
+                    if item["index"] in kept_objects
+                ],
+            }
+            if objects
+            else {}
+        ),
         **({"channel": channel} if channel else {}),
     )
     if job.get("unreadable_image") and _SECURITY_EVENTS_JOURNAL is not None:
@@ -5622,6 +5758,21 @@ def _finalize_document_sync(
             request_id=job_id,
             channel=channel or "web",
         )
+    if _SECURITY_EVENTS_JOURNAL is not None:
+        for item in objects:
+            if item["index"] in kept_objects:  # D-084: one event per object kept, never its text
+                events_api.write_event(
+                    _SECURITY_EVENTS_JOURNAL,
+                    event="object_kept",
+                    user=job["user_sub"],
+                    site=None,
+                    mode=None,
+                    client=None,
+                    request_id=job_id,
+                    channel=channel or "web",
+                    object=item["kind"],
+                    detections=bool(item["zones"]),
+                )
 
     if channel is not None:
         return {
@@ -5632,6 +5783,7 @@ def _finalize_document_sync(
             "total": total,
             "excluded": excluded_count,
             "manual": manual_count,
+            "removed_objects": [{key: item[key] for key in ("kind", "location", "page")} for item in removed_objects],
         }
 
     _remember_result_owner(job_id, job["user_sub"])
@@ -5650,6 +5802,11 @@ def _finalize_document_sync(
             f"<p style='color:#555;'>{STRINGS['excluded_zones_note'].format(count=excluded_count)}</p>"
             if excluded_count else ""
         )
+        if removed_objects:
+            names = "; ".join(_docx_object_name(item) for item in removed_objects)
+            excluded_note += (
+                f"<p role='alert'>{html.escape(STRINGS['docx_objects_removed_note'].format(objects=names))}</p>"
+            )
 
         # Inline preview only works for PDF (native browser
         # rendering via iframe) and image (plain <img> tag) — a
@@ -5938,8 +6095,11 @@ def _documents_api_deps() -> documents_api.DocumentsApiDeps:
         cancel_analysis=_cancel_analysis,
         pending_job=lambda job_id, request, pop: _get_pending_job_for(job_id, request, pop=pop),
         preview=_preview_image_sync,
-        finalize=lambda request, job_id, excluded, zones, images, image_checked: _finalize_document_sync(
-            request, job_id, excluded, zones, images, "json", channel="extension", image_checked=image_checked
+        finalize=lambda request, job_id, excluded, zones, images, image_checked, kept, confirmed: (
+            _finalize_document_sync(
+                request, job_id, excluded, zones, images, "json", channel="extension", image_checked=image_checked,
+                kept_object_ids=kept, confirmed_object_ids=confirmed,
+            )
         ),
         docx_image_parts=lambda raw: _collect_docx_image_parts(WordDocument(io.BytesIO(raw)))[:MAX_DOCX_IMAGES],
         document_user=_document_user,

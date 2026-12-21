@@ -71,9 +71,10 @@ JOURNAL_FILENAME = "security-events.log"
 #    (an AI site: its control is off meanwhile, EXT-E-24; the server: nothing can be analysed);
 #  - policy_invalid: the extension's enterprise policy is invalid (the extension refuses to work).
 # Written by the server itself (never accepted from a client):
-#  - image_confirmation: the agent confirmed an image without readable text (D-073), at finalization.
+#  - image_confirmation: the agent confirmed an image without readable text (D-073), at finalization;
+#  - object_kept: the agent kept a chart, a SmartArt... of a DOCX (D-084): its kind, with or without a detection.
 CLIENT_EVENTS = frozenset({"warned_bypass", "host_access_removed", "host_access_restored", "policy_invalid"})
-SERVER_EVENTS = frozenset({"image_confirmation"})
+SERVER_EVENTS = frozenset({"image_confirmation", "object_kept"})
 MODES = frozenset({"guided", "warned", "forced"})
 # A host name only (letters, digits, dots, dashes; an IDN in its xn-- form): never a path or a query.
 _HOST = re.compile(r"(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*")

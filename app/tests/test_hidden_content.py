@@ -29,8 +29,11 @@ import hidden_content
 import pymupdf
 import pytest
 from docx import Document
+from docx.opc.packuri import PackURI
+from docx.opc.part import Part
 from docx.oxml import parse_xml
 from docx.shared import Inches
+from lxml import etree
 from PIL import Image
 
 import main
@@ -277,6 +280,10 @@ def _run(text: str) -> str:
     return f"<w:r><w:t>{text}</w:t></w:r>"
 
 
+def _note(kind: str) -> str:
+    return f'<w:{kind}s {W}><w:{kind} w:id="2"><w:p>{_run("ZZVISIBLE")}</w:p></w:{kind}></w:{kind}s>'
+
+
 def _first_header(document: Any) -> None:
     section = document.sections[0]
     section.different_first_page_header_footer = True
@@ -292,7 +299,16 @@ def _header_table(document: Any) -> None:
     document.sections[0].header.add_table(1, 1, Inches(2)).cell(0, 0).text = "ZZVISIBLE"
 
 
+def _other_section(document: Any) -> None:
+    footer = document.add_section().footer
+    footer.is_linked_to_previous = False
+    footer.paragraphs[0].text = "ZZVISIBLE"
+
+
 DISPLAYED = {
+    "pied-d-une-autre-section": _docx(change=_other_section),
+    "note-de-bas-de-page": _with_part("word/footnotes.xml", _note("footnote"), f"{R}/footnotes"),
+    "note-de-fin": _with_part("word/endnotes.xml", _note("endnote"), f"{R}/endnotes"),
     "zone-de-texte": _docx(
         _p(
             f"<w:r><w:pict><v:shape><v:textbox><w:txbxContent><w:p>{_run('ZZVISIBLE')}</w:p></w:txbxContent>"
@@ -339,6 +355,32 @@ def _settings(document: Any) -> None:
     )
 
 
+def _hidden_style(document: Any) -> None:
+    base = document.styles.add_style("Cache", 1)
+    base.font.hidden = True
+    document.styles.add_style("Derive", 1).base_style = base
+    document.add_paragraph("ZZSTYLE", style="Derive")
+
+
+def _comment(document: Any) -> None:
+    document.add_comment(document.paragraphs[0].runs, text="ZZCOMMENTAIRE", author="ZZAUTEUR", initials="ZZ")
+
+
+def _embedded_font(document: Any) -> None:
+    package = document.part.package
+    (table,) = [rel.target_part for rel in document.part.rels.values() if rel.reltype.endswith("/fontTable")]
+    font = Part(
+        PackURI("/word/fonts/font1.odttf"),
+        "application/vnd.openxmlformats-officedocument.obfuscatedFont",
+        b"ZZPOLICE",
+        package,
+    )
+    rid = table.relate_to(font, f"{R}/font")
+    root = parse_xml(table.blob)
+    root[0].append(parse_xml(f'<w:embedRegular {W} xmlns:r="{R}" r:id="{rid}"/>'))
+    table._blob = etree.tostring(root)
+
+
 UNSEEN = {
     "code-de-champ": _docx(
         _p(
@@ -356,6 +398,19 @@ UNSEEN = {
     ),
     "image": _docx(change=_picture),
     "proprietes": _docx(change=_properties),
+    "suppression-suivie": _docx(
+        _p('<w:del w:id="7" w:author="x"><w:r><w:delText>ZZSUPPRIME</w:delText></w:r></w:del>')
+    ),
+    "deplacement-suivi": _docx(_p(f'<w:moveFrom w:id="8" w:author="x">{_run("ZZDEPLACE")}</w:moveFrom>')),
+    "ligne-de-tableau-supprimee": _docx(
+        f'<w:tbl {W}><w:tr><w:trPr><w:del w:id="9" w:author="x"/></w:trPr><w:tc><w:p>{_run("ZZLIGNE")}</w:p></w:tc>'
+        f"</w:tr><w:tr><w:tc><w:p>{_run('reste')}</w:p></w:tc></w:tr></w:tbl>"
+    ),
+    "texte-masque": _docx(_p("<w:r><w:rPr><w:vanish/></w:rPr><w:t>ZZMASQUE</w:t></w:r>")),
+    "texte-masque-par-un-style": _docx(change=_hidden_style),
+    "commentaire": _docx(change=_comment),
+    "image-vml": _docx(_p('<w:r><w:pict><v:shape alt="ZZALT" title="ZZTITRE"/></w:pict></w:r>')),
+    "polices-incorporees": _docx(change=_embedded_font),
     "variables": _docx(change=_settings),
     "proprietes-personnalisees": _with_part("docProps/custom.xml", "<a>ZZPERSO</a>", f"{R}/custom-properties", True),
     "personnes": _with_part("word/people.xml", "<a>ZZPERSONNE</a>", f"{R}/people"),

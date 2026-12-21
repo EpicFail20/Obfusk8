@@ -29,8 +29,11 @@ import sys
 from pathlib import Path
 
 FIELDS = {"timestamp", "event", "user", "site", "mode", "client", "request_id"}
-SERVER_FIELDS = FIELDS | {"channel"}
-EVENTS = {"warned_bypass", "host_access_removed", "host_access_restored", "policy_invalid", "image_confirmation"}
+SERVER_FIELDS = {  # noqa: E501
+    "image_confirmation": FIELDS | {"channel"},
+    "object_kept": FIELDS | {"channel", "object", "detections"},
+}
+EVENTS = {"warned_bypass", "host_access_removed", "host_access_restored", "policy_invalid", *SERVER_FIELDS}
 HOST = re.compile(r"[a-z0-9.-]{1,253}")
 CANARIES = ("Zébulon", "Canari", "Témoin", "/c/", "https:")
 
@@ -41,7 +44,7 @@ def main() -> int:
     bad = 0
     for line in lines:
         record = json.loads(line)
-        expected = SERVER_FIELDS if record.get("event") == "image_confirmation" else FIELDS
+        expected = SERVER_FIELDS.get(record.get("event"), FIELDS)
         ok = (
             set(record) == expected
             and record["event"] in EVENTS
