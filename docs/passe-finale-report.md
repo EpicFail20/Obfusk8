@@ -122,3 +122,41 @@ décision à prendre.
 **Résultats de clôture** (observé, 2026-12-21) : serveur 1 046 ; `check` 208 ; `browser` 99 (+1 lent) ; Firefox 27 (+2) par version ;
 `tokens` 60/60 ; erreurs d'authentification 0 ; corpus 0,983 ; secrets 21/21 ; 16 combinaisons de zones, aucune perdue ; 8 cas web ;
 API documents 51/51 ; `e2e-lab` 5 (+1 lent) ; `e2e-lab-firefox` 3/3 par version ; journaux sans contenu.
+
+## Lot 4 — Journal des événements de sécurité (`final/4-events`, serveur et extension)
+
+**Fait** : route `POST /api/v1/events` (`app/events_api.py`, `ENABLE_SECURITY_EVENTS`, désactivée par défaut) ; journal dédié
+`security-events.log` (rotation chaque nuit, 30 jours par défaut **à fixer par la DPO**) ; événements `warned_bypass`,
+`host_access_removed`, `host_access_restored`, `policy_invalid` (extension) et `image_confirmation` (serveur, à la finalisation,
+lié à `audit.log` par l'identifiant du travail). Extension : envoi par le service d'arrière-plan avec le jeton, file bornée en
+`storage.session`, effacée par l'effacement complet. Note d'information des agents proposée (FR/EN). Choix proposés : D-081
+(serveur), D-031 (extension).
+
+**Modifications sous accord (D-078)** :
+- D1 `oauth2-proxy/oauth2-proxy.cfg` : gabarits `auth_logging_format` et `request_logging_format` sans `Username` ni `Message`
+  (EXT-67 ✅ : 0 courriel, 0 nom d'utilisateur dans les journaux de tous les conteneurs) ;
+- D4 `docker-compose.yml` : variables `ENABLE_SECURITY_EVENTS`, `SECURITY_EVENTS_RETENTION_DAYS` ; routeur `app-events` et
+  intergiciels `events-ratelimit` (30 par minute et par utilisateur, rafale 20) et `events-bodylimit` (1 Kio).
+- Hors dépôt : `.env` du laboratoire, `ENABLE_SECURITY_EVENTS=true` (sauvegarde `~/.cache/obfusk8-firefox/env.avant-lot4`) ;
+  étiquette de retour arrière `obfusk8-local:avant-final4-app`.
+
+**Tests** : serveur `test_events_api.py` (18) et confirmation d'image au journal ; extension `security-events.test.ts` (6),
+contournement en mode averti (Chromium) et retrait d'autorisation (Firefox), attentes vérifiées en échec une fois (5,7 s et 10 s) ;
+banc `e2e_extension_oidc.py events` sur la pile (9/9) ; `check_security_events_journal.py` (lignes conformes, aucun mot témoin).
+
+**Défaut trouvé par les tests et corrigé avant le commit** : un serveur injoignable (statut 0) était traité comme un refus,
+l'événement aurait été perdu.
+
+**Limites** (D-031) : sans connexion, les événements attendent en mémoire et sont perdus à la fermeture du navigateur ; le retrait de
+l'autorisation du serveur n'est envoyé qu'une fois celle-ci rétablie.
+
+**Résultats de clôture** (observé, 2026-12-21) : serveur 1 065 ; `check` 214 ; `browser` 99 (+1 lent) ; Firefox 27 (+2) par version ;
+`tokens` 60/60 ; événements 9/9, journal 4 lignes conformes ; 0 identifiant direct dans les journaux ; erreurs d'authentification 0 ;
+corpus 0,983 ; secrets 21/21 ; 16 combinaisons de zones, aucune perdue ; 8 cas web ; API documents 51/51 ; `e2e-lab` 5 (+1 lent) ;
+`e2e-lab-firefox` 3/3 par version ; journaux sans contenu.
+
+**Écart de méthode** : `browser` et `browser-firefox`, lancées en parallèle par mon script de clôture, ont compilé en même temps
+dans `build/` de l'extension (chaque suite le vide d'abord) : échec de construction de `browser` (`ERR_MODULE_NOT_FOUND`), sans
+rapport avec le code ; relancée seule, verte. Les deux suites tournent désormais l'une après l'autre. Le `CLAUDE.md` de l'extension
+cite « Firefox ESR et la version stable » comme exemple de suites parallèles : c'est sûr dans un seul `browser-firefox` (versions
+enchaînées), pas avec deux commandes séparées ; précision proposée au lot 7.
