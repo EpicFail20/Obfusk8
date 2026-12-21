@@ -1,0 +1,438 @@
+# Copyright (C) 2026 CARROLAGGI Xavier
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published
+# by the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program. If not, see <https://www.gnu.org/licenses/>.
+"""
+Hidden content of the FINAL documents (passe finale, EXT-81 to EXT-84, D-082):
+what the reviewer could not see must not leave with the file. Observed on
+2026-12-21 with a canary word in every place a PDF or a DOCX can hide one:
+attachments, notes, bookmarks, form values (even when masked by the
+reviewer), document properties, embedded objects, cropped images... were all
+still in the "anonymized" file.
+
+Principle: ALLOW LISTS (what a page needs to be displayed is kept, any other
+key or relation goes), never a list of known leaks.
+ - PDF: annotations and fields become ordinary page content (bake), so that
+   the redactions reach them; a page that still hides something (layer
+   switched off, invisible or covered text, text off the page, cropped image)
+   is rebuilt as an image: only what it shows remains.
+ - DOCX: wrappers that python-docx does not look into are unwrapped before
+   the detection AND the finalization; at the finalization, the relations,
+   properties and attributes that carry no visible content are removed.
+"""
+
+from __future__ import annotations
+
+import io
+import re
+import zlib
+from collections.abc import Iterator
+from typing import Any
+
+import pymupdf
+from docx.document import Document as WordDocument
+from docx.opc.part import Part, XmlPart
+from docx.oxml import parse_xml
+from docx.oxml.ns import qn
+from docx.text.paragraph import Paragraph
+from lxml import etree  # type: ignore[import-untyped]
+from PIL import Image
+
+# --------------------------------------------------------------------- PDF
+
+_CATALOG_KEYS = frozenset({"Type", "Pages", "Version", "Lang"})
+_PAGE_KEYS = frozenset(
+    {"Type", "Parent", "MediaBox", "CropBox", "Rotate", "UserUnit", "Contents", "Resources", "Group"}
+)
+_INVISIBLE_RENDER_MODE = 3
+# Rounding of the producers, in points: under it, an image is not "cropped".
+_CROP_TOLERANCE_PT = 1.5
+# Share of a text span under an opaque shape from which it counts as covered.
+_COVERED_SHARE = 0.8
+_ACTUAL_TEXT = re.compile(rb"/(?:ActualText|Alt|E)\s*(?:\((?:\\.|[^\\()])*\)|<[0-9A-Fa-f\s]*>)", re.DOTALL)
+
+
+def bake_pdf(doc: Any) -> None:
+    """Annotations and form fields become page content: a redaction does not
+    reach a field's value (observed: masked by the reviewer, still in the
+    file). Same appearance, same positions as the preview."""
+    doc.bake(annots=True, widgets=True)
+
+
+def _share_inside(inner: Any, outer: Any) -> float:
+    common = pymupdf.Rect(inner) & outer  # type: ignore[no-untyped-call]
+    area = inner.width * inner.height
+    return float(common.width * common.height / area) if area > 0 and not common.is_empty else 0.0
+
+
+def _hides_text(page: Any) -> bool:
+    spans = page.get_texttrace()
+    if any(s["type"] == _INVISIBLE_RENDER_MODE or s["opacity"] == 0 for s in spans):
+        return True
+    covers = [
+        (d["seqno"], pymupdf.Rect(d["rect"]))  # type: ignore[no-untyped-call]
+        for d in page.get_drawings()
+        if d.get("fill") is not None and d.get("fill_opacity") == 1 and all(i[0] == "re" for i in d["items"])
+    ]
+    covers += [
+        (n, pymupdf.Rect(box))  # type: ignore[no-untyped-call]
+        for n, (kind, box) in enumerate(page.get_bboxlog())
+        if kind == "fill-image"
+    ]
+    for span in spans:
+        box = pymupdf.Rect(span["bbox"])  # type: ignore[no-untyped-call]
+        if _share_inside(box, page.rect) == 0 and any(chr(c[0]).strip() for c in span["chars"]):
+            return True
+        if any(seq > span["seqno"] and _share_inside(box, rect) >= _COVERED_SHARE for seq, rect in covers):
+            return True
+    return False
+
+
+def _crops_image(page: Any) -> bool:
+    t = _CROP_TOLERANCE_PT
+    boxes = [pymupdf.Rect(i["bbox"]) for i in page.get_image_info()]  # type: ignore[no-untyped-call]
+    if not boxes:
+        return False
+    frames = [page.rect] + [
+        pymupdf.Rect(d["scissor"])  # type: ignore[no-untyped-call]
+        for d in page.get_drawings(extended=True)
+        if d["type"] == "clip"
+    ]
+    for box in boxes:
+        for frame in frames:
+            grown = pymupdf.Rect(frame.x0 - t, frame.y0 - t, frame.x1 + t, frame.y1 + t)  # type: ignore[no-untyped-call]
+            if not (box & frame).is_empty and not grown.contains(box):  # type: ignore[no-untyped-call]
+                return True
+    return False
+
+
+def _optional_content(doc: Any, page: Any) -> bool:
+    if page.get_oc_items():
+        return True
+    xrefs = [x[0] for x in page.get_xobjects()] + [i[0] for i in page.get_images(full=True)]
+    return any(doc.xref_get_key(x, "OC")[0] != "null" for x in xrefs)
+
+
+def pdf_pages_hiding_content(doc: Any) -> set[int]:
+    """The pages holding something their display does not show."""
+    layer_off = any(not ocg["on"] for ocg in doc.get_ocgs().values())
+    return {
+        number
+        for number, page in enumerate(doc)
+        if (layer_off and _optional_content(doc, page)) or _hides_text(page) or _crops_image(page)
+    }
+
+
+def strip_jpeg(data: bytes) -> bytes:
+    """The JPEG without EXIF, XMP, IPTC and comments, its pixels untouched
+    (no new compression). JFIF, ICC and Adobe segments are kept: colours."""
+    if data[:2] != b"\xff\xd8":
+        return data
+    out, pos = bytearray(b"\xff\xd8"), 2
+    while pos + 4 <= len(data) and data[pos] == 0xFF:  # noqa: PLR2004 - marker prefix
+        marker = data[pos + 1]
+        if marker == 0xDA:  # noqa: PLR2004 - start of scan: the rest is pixels
+            break
+        end = pos + 2 + int.from_bytes(data[pos + 2 : pos + 4], "big")
+        if marker in (0xE0, 0xE2, 0xEE) or not (0xE0 <= marker <= 0xEF or marker == 0xFE):  # noqa: PLR2004
+            out += data[pos:end]
+        pos = end
+    return bytes(out + data[pos:])
+
+
+def _strip_pdf_jpeg(doc: Any, xref: int) -> None:
+    names = re.findall(r"/(\w+)", doc.xref_get_key(xref, "Filter")[1])
+    raw = doc.xref_stream_raw(xref)
+    if names == ["FlateDecode", "DCTDecode"]:
+        raw = zlib.decompress(raw)
+    elif names != ["DCTDecode"]:
+        return
+    clean = strip_jpeg(raw)
+    if clean == raw:
+        return
+    parms = doc.xref_get_key(xref, "DecodeParms")
+    doc.update_stream(xref, clean, new=1, compress=0)
+    doc.xref_set_key(xref, "Filter", "/DCTDecode")
+    if parms[0] != "null" and len(names) > 1:
+        doc.xref_set_key(xref, "DecodeParms", "null")
+
+
+def strip_pdf(doc: Any) -> None:
+    """After the redactions, before saving with garbage=4 (which purges what
+    is no longer referenced): keeps of the catalog and of the pages only what
+    their display needs."""
+    for ocg in doc.get_ocgs():
+        doc.xref_set_key(ocg, "Name", "()")  # a layer's name; every layer left is displayed
+    catalog = doc.pdf_catalog()
+    for key in set(doc.xref_get_keys(catalog)) - _CATALOG_KEYS:
+        doc.xref_set_key(catalog, key, "null")
+    for page in doc:
+        for key in set(doc.xref_get_keys(page.xref)) - _PAGE_KEYS:
+            doc.xref_set_key(page.xref, key, "null")
+    for xref in range(1, doc.xref_length()):
+        for key in set(doc.xref_get_keys(xref)) & {"Metadata", "PieceInfo", "LastModified", "ActualText", "Alt"}:
+            doc.xref_set_key(xref, key, "null")
+        if not doc.xref_is_stream(xref):
+            continue
+        subtype = doc.xref_get_key(xref, "Subtype")[1]
+        if subtype == "/Image":
+            _strip_pdf_jpeg(doc, xref)
+        elif subtype in ("/Form", "null"):
+            stream = doc.xref_stream(xref)
+            if stream and b"BDC" in stream and (clean := _ACTUAL_TEXT.sub(b"", stream)) != stream:
+                doc.update_stream(xref, clean)
+
+
+# -------------------------------------------------------------------- DOCX
+
+_W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+_R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+_MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
+_VML = "{urn:schemas-microsoft-com:vml}"
+_OFFICE = "{urn:schemas-microsoft-com:office:office}"
+_A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+_WRAPPERS = tuple(_W + n for n in ("smartTag", "customXml", "dir", "bdo", "sdtContent"))
+# Fields whose code holds no data and whose result Word recomputes (page numbers, table of contents).
+_SAFE_FIELD = re.compile(r"\s*(?:PAGE|NUMPAGES|SECTIONPAGES|SECTION|SEQ|TOC|PAGEREF|REF\s+_)\b[^@]*$", re.IGNORECASE)
+# Relations a displayed document needs (last segment of their type); any other is dropped.
+_KEPT_RELATIONS = frozenset(
+    [
+        "styles",
+        "numbering",
+        "settings",
+        "fontTable",
+        "font",
+        "theme",
+        "header",
+        "footer",
+        "footnotes",
+        "endnotes",
+        "image",
+        "chart",
+        "chartUserShapes",
+        "chartStyle",
+        "chartColorStyle",
+        "diagramData",
+        "diagramLayout",
+        "diagramQuickStyle",
+        "diagramColors",
+        "diagramDrawing",
+        "officeDocument",
+        "core-properties",
+    ]
+)
+_SRC_RECT_UNIT = 100_000
+
+
+def _unwrap(element: Any) -> None:
+    parent = element.getparent()
+    if parent is None:
+        return
+    index = parent.index(element)
+    for child in list(element):
+        parent.insert(index, child)
+        index += 1
+    parent.remove(element)
+
+
+def _remove(element: Any) -> None:
+    parent = element.getparent()
+    if parent is not None:
+        parent.remove(element)
+
+
+def _flatten_fields(root: Any) -> None:
+    """Field codes (mail addresses, file paths, merged data) removed, their
+    displayed result kept as text; page numbers and contents stay fields."""
+    for simple in list(root.iter(_W + "fldSimple")):
+        if not _SAFE_FIELD.match(simple.get(_W + "instr", "")):
+            _unwrap(simple)
+    stack: list[tuple[list[Any], list[str]]] = []
+    for element in list(root.iter(_W + "fldChar", _W + "instrText")):
+        kind = element.get(_W + "fldCharType")
+        if kind == "begin":
+            stack.append(([], []))
+        if not stack:
+            _remove(element)
+            continue
+        stack[-1][0].append(element)
+        if element.tag == _W + "instrText":
+            stack[-1][1].append(element.text or "")
+        if kind == "end":
+            elements, code = stack.pop()
+            if not _SAFE_FIELD.match("".join(code)):
+                for item in elements:
+                    _remove(item)
+    for elements, _code in stack:
+        for item in elements:
+            _remove(item)
+
+
+def flatten_docx_root(root: Any) -> None:
+    """Before the detection and before the finalization, identically: the
+    text held by content controls, smart tags and fields becomes ordinary
+    runs (python-docx does not look into those wrappers: visible text was
+    neither analyzed nor shown to the reviewer)."""
+    for choice in list(root.iter(_MC + "AlternateContent")):
+        # The same drawing twice, for old readers: one copy, reviewed once.
+        if choice.find(_MC + "Choice") is not None:
+            for fallback in choice.findall(_MC + "Fallback"):
+                choice.remove(fallback)
+    for tag in ("sdtPr", "sdtEndPr", "smartTagPr", "customXmlPr"):
+        for element in list(root.iter(_W + tag)):
+            _remove(element)
+    for element in list(root.iter(*_WRAPPERS)):
+        _unwrap(element)
+    for element in list(root.iter(_W + "sdt")):
+        _unwrap(element)
+    _flatten_fields(root)
+
+
+def header_footer_parts(document: WordDocument) -> list[tuple[str, Any]]:
+    """Every header and footer part (first page, even pages included), in a
+    stable order; sections only give the default ones."""
+    found = {
+        rel.target_part.partname: (rel.reltype.rsplit("/", 1)[1], rel.target_part)
+        for rel in document.part.rels.values()
+        if not rel.is_external and rel.reltype.rsplit("/", 1)[1] in ("header", "footer")
+    }
+    return [found[name] for name in sorted(found)]
+
+
+def unread_paragraphs(root: Any, seen: set[Any], part: Any) -> Iterator[Paragraph]:
+    """The paragraphs of `root` python-docx did not list (text boxes,
+    tables of a header, deeper tables), in document order."""
+    for element in list(root.iter(qn("w:p"))):
+        if element not in seen:
+            seen.add(element)
+            yield Paragraph(element, part)
+
+
+def _strip_image(blob: bytes) -> bytes:
+    if blob[:2] == b"\xff\xd8":
+        return strip_jpeg(blob)
+    if blob[:8] != b"\x89PNG\r\n\x1a\n":
+        return blob
+    out, pos = bytearray(blob[:8]), 8
+    while pos + 8 <= len(blob):
+        end = pos + 12 + int.from_bytes(blob[pos : pos + 4], "big")
+        if blob[pos + 4 : pos + 8] not in (b"tEXt", b"zTXt", b"iTXt", b"eXIf", b"tIME"):
+            out += blob[pos:end]
+        pos = end
+    return bytes(out)
+
+
+def _crop_images(part: Any, root: Any) -> None:
+    """A cropped picture keeps only its displayed part (PNG, JPEG)."""
+    for rect in list(root.iter(_A + "srcRect")):
+        fill = rect.getparent()
+        blip = fill.find(_A + "blip") if fill is not None else None
+        rid = blip.get(_R + "embed") if blip is not None else None
+        sides = [max(0, int(rect.get(k, "0"))) / _SRC_RECT_UNIT for k in "ltrb"]
+        if rid not in part.rels or not any(sides):
+            continue
+        with Image.open(io.BytesIO(part.rels[rid].target_part.blob)) as image:
+            if image.format not in ("PNG", "JPEG"):
+                continue
+            left, top, right, bottom = sides
+            box = (
+                int(image.width * left),
+                int(image.height * top),
+                max(int(image.width * left) + 1, round(image.width * (1 - right))),
+                max(int(image.height * top) + 1, round(image.height * (1 - bottom))),
+            )
+            buffer = io.BytesIO()
+            image.crop(box).save(buffer, format=image.format, **({"quality": 95} if image.format == "JPEG" else {}))
+        buffer.seek(0)
+        if blip is not None:
+            blip.set(_R + "embed", part.get_or_add_image(buffer)[0])
+        _remove(rect)
+
+
+def _strip_attributes(root: Any) -> None:
+    for element in list(root.iter()):
+        if not isinstance(element.tag, str):
+            _remove(element) if element.getparent() is not None else None  # an XML comment
+            continue
+        name = etree.QName(element).localname
+        if (
+            name.endswith("PrChange")
+            or name in ("docVars", "mailMerge", "rsids", "tblCaption", "tblDescription")
+            or element.get(_W + "author") is not None
+        ):
+            _remove(element)
+        elif name in ("docPr", "cNvPr"):
+            element.set("name", "")
+            for key in ("descr", "title"):
+                element.attrib.pop(key, None)
+        elif element.tag.startswith(_VML):
+            for key in ("alt", "title", _OFFICE + "title", "href"):
+                element.attrib.pop(key, None)
+    dropped = {
+        b.get(_W + "id") for b in root.iter(_W + "bookmarkStart") if not (b.get(_W + "name") or "").startswith("_")
+    }
+    for element in list(root.iter(_W + "bookmarkStart", _W + "bookmarkEnd")):
+        if element.get(_W + "id") in dropped:
+            _remove(element)
+
+
+def _drop_references(root: Any, rids: set[str]) -> None:
+    for element in list(root.iter()):
+        for key, value in list(element.attrib.items()):
+            if not key.startswith(_R) or value not in rids:
+                continue
+            if element.tag == _A + "blip":
+                del element.attrib[key]
+            else:
+                _remove(element)
+
+
+def _strip_part(part: Any) -> None:
+    root = part.element if isinstance(part, XmlPart) else None
+    if root is None and str(part.partname).endswith(".xml"):
+        root = parse_xml(part.blob)
+    gone = {
+        rid for rid, rel in part.rels.items() if rel.is_external or rel.reltype.rsplit("/", 1)[1] not in _KEPT_RELATIONS
+    }
+    if root is not None:
+        _crop_images(part, root)
+        _drop_references(root, gone)
+        _strip_attributes(root)
+        used = {value for e in root.iter() for key, value in e.attrib.items() if key.startswith(_R)}
+        gone |= {rid for rid, rel in part.rels.items() if rel.reltype.endswith("/image") and rid not in used}
+        if not isinstance(part, XmlPart):
+            part._blob = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    for rid in gone:
+        del part.rels[rid]
+
+
+def strip_docx(document: WordDocument) -> None:
+    """Last step before saving. python-docx writes only the parts still
+    reachable through the relations: a dropped relation drops its part."""
+    package = document.part.package
+    properties = document.core_properties._element
+    for child in list(properties):
+        properties.remove(child)
+    for rid in [r for r, rel in package.rels.items() if rel.reltype.rsplit("/", 1)[1] not in _KEPT_RELATIONS]:
+        del package.rels[rid]
+    done: set[int] = set()
+    todo: list[Part] = [document.part]
+    while todo:
+        part = todo.pop()
+        if id(part) in done:
+            continue
+        done.add(id(part))
+        if str(part.partname).startswith("/word/media/"):
+            part._blob = _strip_image(part.blob)
+            continue
+        _strip_part(part)
+        todo += [rel.target_part for rel in part.rels.values() if not rel.is_external]

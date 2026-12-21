@@ -231,13 +231,13 @@ def rasterize_page(page: Any, rect_groups: list[list[list[float]]], zoom: float)
         page.delete_annot(page.first_annot)
     for link in page.get_links():
         page.delete_link(link)
-    page.add_redact_annot(page.rect)
-    # The redaction constants exist at run time but not in PyMuPDF's stubs.
-    page.apply_redactions(
-        images=pymupdf.PDF_REDACT_IMAGE_REMOVE,  # type: ignore[attr-defined]
-        graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_TOUCHED,  # type: ignore[attr-defined]
-        text=pymupdf.PDF_REDACT_TEXT_REMOVE,  # type: ignore[attr-defined]
-    )
+    # D-082: the content is dropped whole, not redacted: a redaction of the
+    # visible rectangle left the text off the page and in hidden layers.
+    doc = page.parent
+    doc.xref_set_key(page.xref, "Contents", "null")
+    doc.xref_set_key(page.xref, "Resources", "<<>>")
+    doc.xref_set_key(page.xref, "Annots", "null")
+    page = doc.reload_page(page)
     # The rendering already shows the page turned: the rebuilt page is
     # upright, with the visible size.
     page.set_rotation(0)

@@ -78,6 +78,7 @@ import documents_api
 import page_reading
 import document_worker
 import events_api
+import hidden_content
 import pdf_pages
 from antivirus import AntivirusUnavailableError, get_scanner, is_av_enforced
 from docx import Document as WordDocument
@@ -2795,6 +2796,10 @@ def _collect_docx_image_parts(document: WordDocument) -> list:
             if header_or_footer is not None and id(header_or_footer.part) not in seen_part_ids:
                 seen_part_ids.add(id(header_or_footer.part))
                 parts_to_scan.append(header_or_footer.part)
+    for _, part in hidden_content.header_footer_parts(document):  # first-page and even-page ones (EXT-82)
+        if id(part) not in seen_part_ids:
+            seen_part_ids.add(id(part))
+            parts_to_scan.append(part)
     for note_kind in NOTE_RELTYPES:
         note_part, _root = _get_note_part(document, note_kind)
         if note_part is not None:
@@ -2937,8 +2942,8 @@ def _iter_docx_paragraphs(document: WordDocument):
         parts whose content was included — MUST BE PASSED BACK TO
         _save_note_parts after editing the runs, before document.save().
 
-    KNOWN LIMITATION: does not include the text of text boxes, shapes,
-    SmartArt, or embedded OLE objects, nor images embedded in the
+    KNOWN LIMITATION: does not include the text of charts and SmartArt
+    (EXT-83), nor images embedded in the
     body (`<w:drawing>`) — python-docx doesn't expose it / it isn't
     text analyzable by NER. Comments, metadata, and the
     document thumbnail are not redacted but entirely removed
@@ -2949,6 +2954,12 @@ def _iter_docx_paragraphs(document: WordDocument):
 
     _flatten_revisions_in(document.element)
     _unwrap_hyperlinks_in(document.element, document.part)
+    hidden_content.flatten_docx_root(document.element)
+    header_footer_parts = hidden_content.header_footer_parts(document)
+    for _, part in header_footer_parts:
+        _flatten_revisions_in(part.element)
+        _unwrap_hyperlinks_in(part.element, part)
+        hidden_content.flatten_docx_root(part.element)
 
     # `label` is a language-neutral internal identifier, not display text:
     # it is translated only at render time via STRINGS["docx_block_label_*"]
@@ -2989,12 +3000,24 @@ def _iter_docx_paragraphs(document: WordDocument):
             continue
         _flatten_revisions_in(root)
         _unwrap_hyperlinks_in(root, part)
+        hidden_content.flatten_docx_root(root)
         note_parts[note_kind] = (part, root)
         for note_elem in root.findall(qn(f"w:{note_kind}")):
             if note_elem.get(qn("w:id")) in ("-1", "0"):
                 continue
             for p_elem in note_elem.findall(qn("w:p")):
                 blocks.append((label, Paragraph(p_elem, document.part), None))
+
+    # EXT-82 (D-082): the paragraphs python-docx does not list were displayed by Word but neither analyzed
+    # nor shown to the reviewer: text boxes, first-page and even-page headers, tables of a header or a note.
+    seen = {block[1]._p for block in blocks}
+    blocks += [("body", p, None) for p in hidden_content.unread_paragraphs(document.element, seen, document.part)]
+    for label, part in header_footer_parts:
+        blocks += [(label, p, None) for p in hidden_content.unread_paragraphs(part.element, seen, part)]
+    for note_kind, (_, root) in note_parts.items():
+        blocks += [
+            (note_labels[note_kind], p, None) for p in hidden_content.unread_paragraphs(root, seen, document.part)
+        ]
 
     return blocks, note_parts
 
@@ -5109,6 +5132,10 @@ def _finalize_pdf_job(job: dict, job_id: str, excluded_set: set, manual_zones_da
     # Lot 3: a text page whose images held a value is rebuilt as an image too (zones burnt into the pixels).
     image_pages = set(job.get("image_pages", ())) | set(job.get("image_text_pages", ()))
     try:
+        # D-082: fields and annotations become page content (the redactions do not reach a field's value);
+        # a page that still hides something is rebuilt from its display alone (EXT-81).
+        hidden_content.bake_pdf(doc)
+        image_pages |= hidden_content.pdf_pages_hiding_content(doc)
         summary = _apply_selected_redactions(
             doc, [d for d in job["detections"] if d["page"] not in image_pages], excluded_set
         )
@@ -5128,6 +5155,7 @@ def _finalize_pdf_job(job: dict, job_id: str, excluded_set: set, manual_zones_da
             summary["MANUEL"] = summary.get("MANUEL", 0) + manual_count
 
         _wipe_pdf_metadata(doc)
+        hidden_content.strip_pdf(doc)
 
         theme = job["theme"]
         theme_slug = re.sub(r"[^a-zA-Z0-9_-]", "_", theme) if theme else "document"
@@ -5365,6 +5393,7 @@ def _finalize_docx_job(job: dict, job_id: str, excluded_set: set, redacted_image
         image_count = _apply_docx_image_redactions(document, redacted_image_ids)
         if image_count:
             summary["IMAGE"] = summary.get("IMAGE", 0) + image_count
+        hidden_content.strip_docx(document)
 
         theme = job["theme"]
         theme_slug = re.sub(r"[^a-zA-Z0-9_-]", "_", theme) if theme else "document"
