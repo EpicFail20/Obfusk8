@@ -107,3 +107,18 @@ Destinations : un lot de cette passe, « pilote » (D-045, hors de portée : DSI
 | `e2e_documents_api.py flow` | 51/51 |
 | `e2e-lab` / `e2e-lab-firefox` (`SLOW=1`) | 6/6 / 3/3 par version |
 | Journaux sans contenu | 0 sur 633 |
+
+## Lot 3 — Images insérées dans les pages texte (`final/3-images`, serveur ; message de l'extension)
+
+**Fait** : lecture des images d'une page texte dans la région où elle les affiche (placement, recadrage, rotation), par `page_reading` ;
+valeur trouvée : zone, page reconstruite en image au fichier final ; texte mal lu : refus en nommant la page ; sans texte lisible :
+confirmation de l'agent (D-073) ; très petites images signalées ; coût d'analyse par surface couverte. Vérifié sur le fichier final par
+OCR réel (image placée, tournée, recadrée). Choix proposés : D-080.
+
+**Écarts** : deux tests de `test_pdf_pages.py` adaptés (l'étiquette d'une page texte est désormais lue, plus « non analysée ») ;
+constat nouveau **EXT-81** (partie cachée d'une image recadrée conservée quand sa partie visible ne contient aucune valeur ; préexistant),
+décision à prendre.
+
+**Résultats de clôture** (observé, 2026-12-21) : serveur 1 046 ; `check` 208 ; `browser` 99 (+1 lent) ; Firefox 27 (+2) par version ;
+`tokens` 60/60 ; erreurs d'authentification 0 ; corpus 0,983 ; secrets 21/21 ; 16 combinaisons de zones, aucune perdue ; 8 cas web ;
+API documents 51/51 ; `e2e-lab` 5 (+1 lent) ; `e2e-lab-firefox` 3/3 par version ; journaux sans contenu.
