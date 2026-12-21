@@ -160,3 +160,18 @@ dans `build/` de l'extension (chaque suite le vide d'abord) : échec de construc
 rapport avec le code ; relancée seule, verte. Les deux suites tournent désormais l'une après l'autre. Le `CLAUDE.md` de l'extension
 cite « Firefox ESR et la version stable » comme exemple de suites parallèles : c'est sûr dans un seul `browser-firefox` (versions
 enchaînées), pas avec deux commandes séparées ; précision proposée au lot 7.
+
+## Lot 5 — Retiré (D-083) ; à la place : contenu caché des fichiers finaux (`final/5-contenu-cache`, serveur et extension)
+
+**Fait** : audit par mot témoin de chaque emplacement caché d'un PDF et d'un DOCX, vérifié sur le fichier final (`hidden_content.py`,
+D-082) ; EXT-81, EXT-82 et EXT-84 résolus ; graphiques et SmartArt retirés sauf choix de l'agent, confirmation revérifiée par le serveur
+(`docx_objects.py`, EXT-83, D-084, extension D-032). EXT-85 ouvert (limites restantes). Fichiers à vérifier dans Word :
+`~/obfusk8-test-manuel/docx/` (`tools/manual_docx.py`) ; tous s'ouvrent dans LibreOffice 26.8 ; **Word non testé**.
+
+**Écart** : une première clôture a été interrompue (le code allait changer) ; ses résultats partiels sont gardés dans
+`benchmarks/results/`. Aucune modification sous accord. Retour arrière : `obfusk8-local:avant-final5-app`.
+
+**Résultats de clôture** (observé, 2026-12-21) : serveur 1 129 ; `check` 216 ; `browser` 100 (+1 lent) ; Firefox 27 (+2) par version ;
+`tokens` 60/60 ; événements : 0 échec, journal conforme ; erreurs d'authentification 0 ; corpus 0,983 ; secrets 21/21 ; 16 combinaisons
+de zones, aucune perdue ; 8 cas web ; API documents 51/51 ; `e2e-lab` 5 (+1 lent) ; `e2e-lab-firefox` 3/3 par version ; journaux sans
+contenu.
