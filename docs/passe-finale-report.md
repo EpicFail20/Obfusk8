@@ -62,3 +62,48 @@ Destinations : un lot de cette passe, « pilote » (D-045, hors de portée : DSI
 | Journaux sans contenu | 0 valeur retrouvée sur 633 |
 
 **Écarts** : `ruff` signale toujours l'`except` d'EXT-64 et l'ordre des importations de `test_documents_api.py` (antérieurs ; lot 6).
+
+## Lot 2 — Documents interruptibles et en arrière-plan (`final/2-documents`, serveur et extension)
+
+**Fait** :
+- **Processus fils par document** (`app/document_worker.py`, `forkserver`) : tué à `MAX_DETECTION_SECONDS` + `DETECTION_KILL_MARGIN_SECONDS`
+  (90 + 10 s) ou à l'annulation. Observé sur la pile en blocage réel : échéance abaissée à 8 + 1 s, PDF dense de 10 pages, fils tué à
+  9,1 s (code -9), message du PDF trop long, aucun fils restant. EXT-75 résolu.
+- **Analyse en arrière-plan** (interface web et API) : admission immédiate (taille, identité, quota) ; page d'attente qui se recharge
+  (web) ou `POST` 202 puis `GET` d'état (API) ; annulation pendant l'analyse (processus tué, place libérée, audit), effacements de
+  l'extension compris ; la page de révision web peut être rechargée.
+- **Extension** : état interrogé chaque seconde, travail gardé en `storage.session` pendant l'analyse, « Annuler l'analyse », reprise
+  après rechargement.
+- **Seuils remesurés** (avec l'échéance réelle) : texte dense 10, 15 et 20 pages en 22,2, 48,3 et 73,5 s ; numérisé 10 et 15 pages en
+  45,6 et 68,1 s. **`MAX_PDF_ANALYSIS_CHARS` relevé de 45 000 à 60 000 (proposé)**.
+- **Seccomp** : `sendmsg`, `epoll_wait`, `open`, `sysinfo` ajoutés (méthode d'audit du README, aucun appel sensible).
+
+**Modifications sous accord** (D4, `docker-compose.yml`) : `MAX_DETECTION_SECONDS` et `DETECTION_KILL_MARGIN_SECONDS` passées à `app` ;
+`MAX_PDF_ANALYSIS_CHARS` par défaut 60 000 ; routeur `app-analysis` (120 par minute et par utilisateur, rafale 60). Hors dépôt : image
+`app` reconstruite (retour arrière `obfusk8-local:avant-final2-app`) ; `.env` modifié le temps des mesures puis rétabli (copies dans
+`~/.cache/obfusk8-firefox/`).
+
+**Choix proposés (à valider)** : D-079 points 1 à 7.
+
+**Écarts** :
+- J'avais écrasé par erreur `app/tests/test_document_worker.py` (tests d'EXT-07) en créant mes tests ; restauré avant tout commit, mes
+  tests sont dans `test_document_child_process.py`.
+- La suite exécute la détection dans le processus du test (attribut réservé aux tests) : les tests qui observent la détection (valeurs
+  lues, appels à l'OCR) le demandent ; le vrai processus fils est couvert par `test_document_child_process.py` et sur la pile.
+- Le banc `e2e_documents_api.py flow` utilise un jeton de 5 min et peut le voir expirer pendant les cas OCR longs (403 d'oauth2-proxy),
+  préexistant ; il a passé 51/51.
+- `CLAUDE.md` du serveur mentionne 45 000 (`MAX_PDF_ANALYSIS_CHARS`) : diff au compte rendu de clôture, non appliqué.
+
+**Résultats de clôture, groupe lent compris** (observé, 2026-12-21) :
+
+| Vérification | Résultat |
+|---|---|
+| Suite serveur | 1 038 passés |
+| `check` / `browser` / `browser-firefox` (`SLOW=1`) | 208 / 100 / 29 et 29 (ESR, stable) |
+| Banc `tokens` / erreurs d'authentification | 60/60 / 0 échec |
+| Corpus principal / secrets | 0,983 sous chaque thème / 21/21, 0 faux positif |
+| Zones des documents | 16 combinaisons, aucune zone perdue (`doc-zones-20261221T003700`) |
+| 8 cas web | 8/8, aucune valeur exposée |
+| `e2e_documents_api.py flow` | 51/51 |
+| `e2e-lab` / `e2e-lab-firefox` (`SLOW=1`) | 6/6 / 3/3 par version |
+| Journaux sans contenu | 0 sur 633 |
