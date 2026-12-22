@@ -636,6 +636,11 @@ Compilée depuis le dépôt (décisions, constats, comptes rendus) ; ordre propo
     agents. Jamais de contenu (ni texte, ni nom de fichier).
     **Implémenté (passe finale, lot 4, D-081)** : `ENABLE_SECURITY_EVENTS`, `SECURITY_EVENTS_RETENTION_DAYS` (30 par défaut, à fixer par
     la DPO), note d'information proposée `docs/note-agents-evenements.md`. **Pour le pilote** : durée, accès, diffusion de la note.
+37. **Rôles d'application sans licence Entra ID P1** (ajouté le 2026-12-22, D-089) : à vérifier **avec la DSI**, sur le tenant de
+    l'établissement : attribution d'un rôle à un utilisateur sans P1, réclamation `roles` dans le jeton d'identité et le jeton d'accès.
+    Le côté oauth2-proxy et `/api/audit` est vérifié au laboratoire avec Keycloak (D-089).
+38. **Edge sur un poste joint seulement à Entra ID** (ajouté le 2026-12-22, D-089) : l'installation forcée hors boutique y est-elle
+    acceptée ? La page d'`ExtensionInstallForcelist` d'Edge ne cite que le domaine Active Directory. À vérifier **au test d'Edge**.
 
 ## D-046 — Keycloak réservé au laboratoire — décision humaine du 2026-10-07
 
@@ -1705,3 +1710,18 @@ corrigeable (EXT-87, D-085 point 2).
 6. **Extension** : `docs/configuration.md` corrigé (hébergement interne) ; nouveau lot `feat/distribution-interne`, **bloquant pour le
    pilote** : paquet CRX3 signé avec une clé de l'établissement (jamais versionnée), `update.xml`, exemples de stratégies Edge et Chrome,
    identifiant vérifié contre celui attendu par le serveur (décisions de l'extension).
+
+## D-089 — Validations ; repli par rôles vérifié au laboratoire ; périmètre du pentest (décisions humaines du 2026-12-22)
+
+1. **Validés** : crochets git, EXT-05, courriel non vérifié, licence P1, distribution interne (D-088, extension D-033) ; compléments des
+   deux `CLAUDE.md`, appliqués.
+2. **Repli « rôles d'application »**, vérifié au laboratoire avec Keycloak : client temporaire `obfusk8-essai-roles` (rôles de client
+   dans une réclamation `roles`), oauth2-proxy v7.15.6 jetable réglé par options (`oidc_groups_claim = "roles"`,
+   `allowed_group = obfusk8-utilisateur`), sans toucher `oauth2-proxy.cfg` ni `anonymiseur-app`, puis tout supprimé. Sans rôle ou avec
+   un rôle étranger : refus (retour 403, `/oauth2/auth` 401) ; avec le rôle : accès, `X-Auth-Request-Groups` = les rôles ; `/api/audit`
+   ne reconnaît que le rôle d'audit. Reste à vérifier avec la DSI (D-045 point 37) et au test d'Edge (D-045 point 38).
+3. **Groupe lent de l'extension** lancé avant la fusion de `feat/distribution-interne`.
+4. **Périmètre du pentest** : interface web (XSS, en-têtes, TLS), distribution interne, journal des événements, connexion de
+   l'extension, mouvement latéral depuis `app` ; comptes (administrateur d'audit, agent de plus de 200 groupes), locataire Entra ID de
+   test avec P1 ; un MEDIUM non corrigé exige l'acceptation écrite du RSSI, HIGH et CRITICAL bloquent ; date et décisions citées
+   vérifiées (« D-022 de l'extension » corrigé en D-022 du serveur). Pas de version anglaise (le document n'en a pas).

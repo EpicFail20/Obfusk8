@@ -20,7 +20,7 @@ pour Edge et Chrome, éventuellement Firefox ESR. Keycloak et les comptes de tes
 | Accès sortant réservé à oauth2-proxy, vers le seul fournisseur d'identité (4) | Le reste de la pile n'a aucun accès à Internet ; ce réseau n'est pas encore conçu | **Oui** |
 | Certificat de l'établissement (7) | Celui du laboratoire n'est reconnu que par la VM de test | **Oui** |
 | Machine : 4 vCPU et 8 Go au minimum ; nombre d'agents (11, 17) | Les documents en attente de révision sont gardés en mémoire ; `MAX_PENDING_JOBS` en dépend | **Oui** |
-| **Test manuel sous Edge** (jamais fait) : parcours complet, mode forcé | Edge est la cible principale, avec Chrome ; seul Chromium a été testé à la main | **Oui** |
+| **Test manuel sous Edge** (jamais fait) : parcours complet, mode forcé ; installation forcée hors boutique sur un poste joint seulement à Entra ID (38) | Edge est la cible principale, avec Chrome ; seul Chromium a été testé à la main | **Oui** |
 | Verrouillage du poste (`Win + L`) signalé à l'extension sous Windows (27) | Il efface le travail et la connexion ; sous Linux et Firefox, seul le délai d'inactivité agit | **Oui** |
 | Distribution de l'extension par **hébergement interne** : paquet signé avec la clé de l'établissement, manifeste de mise à jour interne, installation forcée (`ExtensionInstallForcelist`) ; identifiant listé dans `EXTENSION_ALLOWED_ORIGINS` | Le serveur n'accepte que des extensions listées exactement | **Oui** |
 | **Garde et sauvegarde de la clé de signature de l'extension** | Elle fixe l'identifiant de l'extension, listé dans `EXTENSION_ALLOWED_ORIGINS` et dans l'URI de redirection d'Entra ID (`<identifiant>.chromiumapp.org`). La perdre change l'identifiant : nouvelle installation sur tous les postes, configuration du serveur et d'Entra ID à refaire | **Oui** |
@@ -42,9 +42,13 @@ défaut, un agent sans rôle n'entre pas.
   `oidc_groups_claim` (défaut `groups`) et compare `allowed_groups` à ces groupes. En cas de débordement de groupes, le fournisseur
   `entra-id` interroge Microsoft Graph : sans accès sortant vers Graph, la connexion échoue (refus, jamais d'ouverture). Ne pas ouvrir
   cette sortie.
-- **Déduit, non vérifié** : l'affectation d'**utilisateurs** à un rôle sans P1 (les pages ne la citent pas parmi les prérequis P1) ; que
-  l'en-tête `X-Auth-Request-Groups` suive aussi `oidc_groups_claim` (sa définition nomme `groups`), condition de `/api/audit` ; le
-  parcours du jeton de l'extension avec `roles`.
+- **Vérifié au laboratoire avec Keycloak** (2026-12-22, D-089 ; client temporaire, rôles dans une réclamation `roles`, oauth2-proxy
+  v7.15.6 jetable avec `oidc_groups_claim = "roles"`) : sans rôle, ou avec un rôle étranger seulement, connexion **refusée** (retour
+  403, `/oauth2/auth` 401) ; avec le rôle utilisateur, accès accordé et `X-Auth-Request-Groups` porte les rôles
+  (`obfusk8-utilisateur,obfusk8-audit`) ; `/api/audit` (`AUDIT_ADMIN_GROUPS=obfusk8-audit`) ne reconnaît que le compte qui a le rôle
+  d'audit.
+- **À vérifier avec la DSI** (D-045 point 37) : l'attribution d'un rôle à un **utilisateur** sans P1 sur le tenant de l'établissement ;
+  le parcours du jeton de l'extension avec `roles`.
 - **Coût** : chaque agent est attribué à la main (ou par script), sans groupe ; à prévoir dans la procédure d'arrivée et de départ.
 
 ## 3. DPO

@@ -20,7 +20,7 @@ Edge and Chrome, possibly Firefox ESR. Keycloak and the test accounts stay in th
 | Outbound access reserved to oauth2-proxy, to the identity provider only (4) | The rest of the stack has no Internet access; this network is not designed yet | **Yes** |
 | The organization's certificate (7) | The lab's is only trusted by the test VM | **Yes** |
 | Machine: at least 4 vCPU and 8 GB; number of agents (11, 17) | Documents waiting for review are kept in memory; `MAX_PENDING_JOBS` depends on it | **Yes** |
-| **Manual test under Edge** (never done): full flow, forced mode | Edge is the main target, with Chrome; only Chromium was tested by hand | **Yes** |
+| **Manual test under Edge** (never done): full flow, forced mode; off-store forced installation on a workstation joined to Entra ID only (38) | Edge is the main target, with Chrome; only Chromium was tested by hand | **Yes** |
 | Workstation lock (`Win + L`) reported to the extension under Windows (27) | It erases the work and the sign-in; under Linux and Firefox, only the idle timeout acts | **Yes** |
 | Distribution of the extension by **internal hosting**: package signed with the organization's key, internal update manifest, forced installation (`ExtensionInstallForcelist`); identifier listed in `EXTENSION_ALLOWED_ORIGINS` | The server only accepts extensions listed exactly | **Yes** |
 | **Custody and backup of the extension's signing key** | It sets the extension's identifier, listed in `EXTENSION_ALLOWED_ORIGINS` and in the Entra ID redirect URI (`<identifier>.chromiumapp.org`). Losing it changes the identifier: new installation on every workstation, server and Entra ID configuration to redo | **Yes** |
@@ -41,8 +41,12 @@ in.
   in both tokens; oauth2-proxy fills the session's groups from the claim named by `oidc_groups_claim` (default `groups`) and compares
   `allowed_groups` with them. On a groups overage, the `entra-id` provider queries Microsoft Graph: without outbound access to Graph,
   sign-in fails (refusal, never opening). Do not open that outbound access.
-- **Inferred, not checked**: assigning **users** to a role without P1 (the pages do not list it among the P1 prerequisites); that the
-  `X-Auth-Request-Groups` header also follows `oidc_groups_claim` (its definition names `groups`), a condition for `/api/audit`; the
+- **Checked in the lab with Keycloak** (2026-12-22, D-089; temporary client, roles in a `roles` claim, throwaway oauth2-proxy v7.15.6
+  with `oidc_groups_claim = "roles"`): without a role, or with an unrelated role only, sign-in **refused** (callback 403,
+  `/oauth2/auth` 401); with the user role, access granted and `X-Auth-Request-Groups` carries the roles
+  (`obfusk8-utilisateur,obfusk8-audit`); `/api/audit` (`AUDIT_ADMIN_GROUPS=obfusk8-audit`) only recognizes the account with the audit
+  role.
+- **To check with the IT department** (D-045 point 37): assigning a role to a **user** without P1 on the organization's tenant; the
   extension's token flow with `roles`.
 - **Cost**: each agent is assigned by hand (or by script), without groups; to plan in the arrival and departure procedure.
 
