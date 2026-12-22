@@ -213,3 +213,27 @@ toujours sur une liste de fichiers, avis des projets dans la veille, `build/` pa
 version ; `tokens` 60/60 ; événements : 0 échec, journal conforme ; 0 identifiant direct ; erreurs d'authentification 0 ; corpus 0,983 ;
 secrets 21/21 ; 16 combinaisons de zones, aucune perdue ; 8 cas web ; API documents 51/51 ; `e2e-lab` 6 ; `e2e-lab-firefox` 3/3 par
 version ; journaux sans contenu.
+
+## Lot 7 bis — Décisions humaines du 2026-12-22 (`final/7-cloture`, serveur ; D-086)
+
+**Fait** :
+- **`/api/audit` réservée** (EXT-88) : groupes `AUDIT_ADMIN_GROUPS` (`app/audit_access.py`), fermée par défaut ; en-tête
+  `X-Auth-Request-Groups` ajouté au forwardAuth ; routeur `app-audit` sans `oauth2-errors`, limites de débit et de corps ; variable
+  dans `docker-compose.yml` et les `env.*.example` ; groupe de laboratoire (`keycloak/lab/apply-audit-admin.sh`) ; guides FR/EN.
+  Banc `e2e_audit_access.py` : 4 échecs sur la pile du lot 6 (agent 200, en-tête forgé compris), 0 après correction.
+- **FastAPI 0.163.2 et `opentelemetry-api` 1.46.2** (EXT-87) : conditions de l'accord vérifiées, consignées dans `DEPENDENCIES.md`.
+- **Diffs des `CLAUDE.md`** appliqués (`faa961c` côté serveur, `0aa02c2` côté extension).
+- Retour arrière : `docker-compose.rollback-final7.yml` (image `obfusk8-local:avant-final7-app`), essayé : `Seccomp: 2`, 0 échec.
+
+**Résultats** (observé, 2026-12-22) :
+- capture réseau dans l'espace d'`app` : seulement l'analyseur et le DNS interne (pour `presidio-analyzer`) ; aucune autre destination ;
+- seccomp en mode audit pendant les bancs : aucun appel audité ;
+- mode fermé (variable vide) : 403 pour tous, 0 échec ;
+- clôture avec le groupe lent : serveur 1 162 (13 avertissements, dont un nouveau : dépréciation dans `opentelemetry-api`) ;
+  `check` 216 ; `browser` 101 ; Firefox 29 par version ; `tokens` 60/60 ; événements 0 échec, journal conforme ; 0 identifiant
+  direct ; erreurs d'authentification 0 ; corpus 0,983 ; secrets 21/21 ; 16 zones sans perte ; 8 cas web ; API documents 51/51 ;
+  `e2e-lab` 6 ; `e2e-lab-firefox` 3/3 par version ; journaux sans contenu ;
+- trivy, image `app` : 0 HIGH ou CRITICAL corrigeable, 85 sans correctif Debian (comme au lot 6).
+
+**Reste** : relecture humaine de D-085, du §9 du dossier pilote et d'EXT-85 ; contrôle des DOCX dans Word ; complément de `CLAUDE.md`
+proposé (routeur `app-audit`, `AUDIT_ADMIN_GROUPS`, FastAPI et OpenTelemetry, `-final7`).

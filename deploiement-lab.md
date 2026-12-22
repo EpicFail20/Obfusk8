@@ -101,6 +101,10 @@ non défini : `127.0.0.1/32`, donc refus (403) pour tout poste. Les agents n'en 
 2. Name : `SG-Anonymiseur-Utilisateurs`.
 3. **Create**.
 
+Consultation du journal d'audit (D-086) : groupe `SG-Anonymiseur-Audit` et un compte de test membre, une fois la pile démarrée,
+par `keycloak/lab/apply-audit-admin.sh compte-N` ; puis `AUDIT_ADMIN_GROUPS=/SG-Anonymiseur-Audit` dans `.env`. Sans cette
+variable, `/api/audit` répond 403 à tout le monde.
+
 ### 5.3 Créer le client OIDC confidentiel
 
 1. **Clients** → **Create client**.

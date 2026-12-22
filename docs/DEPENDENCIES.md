@@ -472,7 +472,7 @@ Branche `final/6-securite`. Versions et condensats vérifiés à la source le 20
 | Keycloak (**laboratoire**) | 26.8.3 | **26.8.4** | Nombreux avis de sécurité |
 | certifi, Firefox stable (**outils de test**) | 2026.7.22 ; 162.0.1 | **2026.11.20 ; 162.0.2** | CVE-2026-144304 (CRITICAL, certifi) |
 
-Non montés : FastAPI (EXT-87), PyMuPDF 2.3, Presidio 2.2.366, Traefik (même contenu), Playwright 1.63.0 (outil de test, sans réseau
+Non montés : FastAPI (EXT-87, montée au lot 7, voir plus bas), PyMuPDF 2.3, Presidio 2.2.366, Traefik (même contenu), Playwright 1.63.0 (outil de test, sans réseau
 ou contre le seul laboratoire).
 
 ### État des vulnérabilités au 2026-12-21 (HIGH et CRITICAL)
@@ -508,3 +508,39 @@ corrigée en 13.1.0, `ImageMath` jamais appelé : backlog, montée à la veille 
 GHSA-v5gw-mw7f-84px : faux positifs de l'outil (plage déclarée sans borne haute, version corrigée antérieure à la nôtre), corrigé
 dans `advisories.py`. Limite : sans jeton, l'API de GitHub accepte 60 requêtes par heure, un passage complet par heure au plus.
 
+
+## Passe finale, lot 7 — FastAPI 0.163.2 et `opentelemetry-api` (2026-12-22, D-086)
+
+Accord humain du 2026-12-22 (nouvelle dépendance de production), sous conditions. Sources interrogées le 2026-12-22 : API JSON de PyPI,
+GitHub (dépôts et avis du projet), OSV.
+
+| Paquet | Image | Avant | Retenue | Dernière stable observée | Audit | Licence | Remarque |
+|---|---|---|---|---|---|---|---|
+| fastapi | `app` | 0.141.1 | **0.163.2** (2026-11-17) | 0.168.4 (2026-12-21) | GHSA-f56c-v883-vx8r (CVE-2026-155328, HIGH) corrigée en 0.163.2 ; OSV : aucune sur 0.163.2 | MIT | Première version corrigée ; plus récente sans motif de sécurité (D-084 point 7) ; dépôt actif (dernier commit le 2026-12-21), non archivé |
+| opentelemetry-api | `app` | — | **1.46.2** (2026-12-17) | 1.46.2 | OSV : aucune | Apache-2.0 (compatible AGPL-3.0) | **Nouvelle**, imposée par FastAPI ≥ 0.163 (`opentelemetry-api>=1.44.0`). Dépend de `typing_extensions` seul, déjà présent. Projet OpenTelemetry (CNCF), versions toutes les deux à six semaines, dépôt actif (2026-12-22), non archivé |
+
+**Contrôles** (observé) :
+- verrou de `app` régénéré par la méthode de `maintenance-dependances.md` §4 : seuls `fastapi` change et `opentelemetry-api` s'ajoute,
+  avec empreinte ; empreinte de la roue `opentelemetry-api` identique à celle de PyPI, roue FastAPI vérifiée par `sha256sum -c` ;
+- **ni SDK ni exportateur** : la seule distribution `opentelemetry*` installée est `opentelemetry-api` (test
+  `test_fastapi_corrige_et_telemetrie_coupee`) ; FastAPI n'importe le SDK et les exportateurs OTLP que si
+  `FASTAPI_OTEL_AUTO_CONFIGURE=true` **et** `OTEL_SDK_DISABLED` différent de `true` (lu dans `fastapi/telemetry/_runtime.py`) ;
+- `OTEL_SDK_DISABLED=true` dans l'image (`app/Dockerfile`) ; télémétrie propre à FastAPI coupée dans le code (`telemetry=` de
+  `FastAPI()`, `main.py`) ;
+- **aucune connexion sortante** (observé, 2026-12-22) : capture `tcpdump` dans l'espace réseau du conteneur `app` (SYN sans ACK et
+  UDP), pendant les bancs d'accès à l'audit, de l'API documents, du parcours web et des événements, puis au redémarrage d'`app` ;
+  destinations : l'analyseur (`presidio-analyzer:3000`, 32 SYN) et le DNS interne de Docker (64 requêtes, toutes pour
+  `presidio-analyzer`) ; aucune vers `localhost:4318`, ni vers l'extérieur. Les premières millisecondes du démarrage échappent à la
+  capture ; la lecture de `_runtime.py` et le test couvrent ce moment ;
+- `app` sous le profil seccomp en mode audit pendant ces bancs : aucun appel système audité ;
+- bancs identiques (clôture `lot7b`) : corpus 0,983, secrets 21/21, 16 zones sans perte, `tokens` 60/60, API documents 51/51 ;
+- trivy (base du 2026-12-21) : image `app` **0 HIGH ou CRITICAL corrigeable**, 85 sans correctif Debian, comme au lot 6 ;
+- suite serveur : un avertissement de plus, `DeprecationWarning` de `opentelemetry._logs` importé par FastAPI, sans effet.
+
+### État des vulnérabilités au 2026-12-22 (HIGH et CRITICAL)
+
+Seule l'image `app` a changé depuis le 2026-12-21 ; les autres lignes du tableau du 2026-12-21 restent valables.
+
+| Image | Livrée | Corrigeables | Sans correctif de l'amont |
+|---|---|---|---|
+| `app` (`45110e5c…`) | Oui | **0** (FastAPI 0.163.2 : EXT-87 corrigée) | 85 (paquets Debian, mêmes justifications) |

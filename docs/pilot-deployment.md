@@ -58,6 +58,7 @@ EXTENSION_ALLOWED_ORIGINS=chrome-extension://<Chrome id>,chrome-extension://<Edg
 ENABLE_DOCUMENTS_API=<true or false, as decided>
 ENABLE_SECURITY_EVENTS=true
 SECURITY_EVENTS_RETENTION_DAYS=<retention set by the DPO>
+AUDIT_ADMIN_GROUPS=<object id of the Entra ID group allowed to read the audit log; empty = nobody>
 ```
 
 Do **not** set `COMPOSE_PROFILES`: `lab` would start Keycloak. **Certificates**: the organization's, in `traefik/certs/`, declared in

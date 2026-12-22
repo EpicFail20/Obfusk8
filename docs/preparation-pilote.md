@@ -36,7 +36,7 @@ pour Edge et Chrome, éventuellement Firefox ESR. Keycloak et les comptes de tes
 | Analyse d'impact et base légale du pilote | Données de santé ; hors de la portée du projet | **Oui** |
 | Journal des événements de sécurité : durée (30 jours par défaut), accès, information (36) | Il rattache des contournements à un agent. Note proposée : [`note-agents-evenements.md`](./note-agents-evenements.md) | **Oui** |
 | Conservation des journaux et de l'audit (25) | Les journaux d'oauth2-proxy peuvent contenir le courriel d'un jeton refusé (EXT-70) | **Oui** |
-| Audit des documents : **tout utilisateur connecté peut en consulter les métadonnées** (identifiant technique, types et nombres, jamais de contenu) | Limite connue (`SECURITE.fr.md`). Accepter, ou réserver la route `/api/audit` à des administrateurs avant le pilote (recommandé) | **Oui** |
+| Audit des documents : consultation réservée au groupe d'administrateurs `AUDIT_ADMIN_GROUPS` (D-086), fermée si aucun groupe n'est désigné | Désigner ce groupe (qui consulte l'audit, et pourquoi) | **Oui** |
 | Limites de détection à dire aux agents (8, section 6) | Une valeur non détectée part si l'agent ne la voit pas | **Oui** |
 | Visages, signatures, tampons : non détectés (31) | Une image sans texte n'est générée qu'après confirmation de l'agent | À discuter |
 
@@ -46,7 +46,6 @@ pour Edge et Chrome, éventuellement Firefox ESR. Keycloak et les comptes de tes
 |---|---|---|
 | **Pentest externe** (6) : [`perimetre-pentest.md`](./perimetre-pentest.md) | Exigé avant toute donnée réelle | **Oui** |
 | Valider les risques acceptés (🟡, section 7) et ceux sans correctif | État daté dans `DEPENDENCIES.md` | **Oui** |
-| FastAPI (EXT-87) : accepter une dépendance nouvelle, ou garder l'atténuation | Seule vulnérabilité HIGH corrigeable restante ; à trancher avant la livraison | **Oui** |
 | Secrets neufs (16) | Ceux du laboratoire ont été exposés dans des sessions de travail | **Oui** |
 | Traçabilité des connexions chez le fournisseur d'identité (25) | Les journaux d'oauth2-proxy ne gardent plus d'identifiant direct | Non |
 | Supervision : destination des alertes, antivirus ICAP (10) | Désactivés par défaut | Non |
@@ -118,14 +117,15 @@ trivy et OSV ne suffisent pas : lire aussi les avis des projets (EXT-86).
 
 **À trancher** : la DSI doit disposer d'une machine de test distincte, et d'un remplaçant du mainteneur (une seule personne aujourd'hui).
 
-**État des vulnérabilités à la livraison.** Dernier contrôle : **2026-12-21** (trivy 0.77.0, `govulncheck` 1.11.0, avis des projets).
-Tableau et justifications : [`DEPENDENCIES.md`](./DEPENDENCIES.md), « État des vulnérabilités au 2026-12-21 ». **À refaire le jour de la
-livraison.** Une vulnérabilité HIGH corrigeable reste à trancher : FastAPI (EXT-87).
+**État des vulnérabilités à la livraison.** Dernier contrôle : **2026-12-22** (trivy 0.77.0, base du 2026-12-21, image `app` seule ;
+autres images : 2026-12-21). Tableau et justifications : [`DEPENDENCIES.md`](./DEPENDENCIES.md), « État des vulnérabilités au
+2026-12-22 ». **À refaire le jour de la livraison.** Aucune vulnérabilité HIGH ou CRITICAL corrigeable selon trivy dans les images
+livrées ; Traefik et oauth2-proxy : sans version publiée qui corrige (EXT-72, EXT-73).
 
 ## 9. Constats encore ouverts (⏳), classés
 
 Revue du 2026-12-21 de tous les constats ouverts des deux dépôts. Les autres sont cités plus haut (EXT-05, EXT-72, EXT-73, EXT-85,
-EXT-87, EXT-E-02, EXT-E-05, EXT-E-17, EXT-E-27). Classement proposé, à valider.
+EXT-E-02, EXT-E-05, EXT-E-17, EXT-E-27). Classement proposé, à valider.
 
 | Classe | Constats | Ce qu'il faut faire |
 |---|---|---|

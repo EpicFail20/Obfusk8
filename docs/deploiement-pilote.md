@@ -57,6 +57,7 @@ EXTENSION_ALLOWED_ORIGINS=chrome-extension://<identifiant Chrome>,chrome-extensi
 ENABLE_DOCUMENTS_API=<true ou false, selon la décision>
 ENABLE_SECURITY_EVENTS=true
 SECURITY_EVENTS_RETENTION_DAYS=<durée fixée par la DPO>
+AUDIT_ADMIN_GROUPS=<identifiant d'objet du groupe Entra ID autorisé à consulter l'audit ; vide = personne>
 ```
 
 Ne **pas** définir `COMPOSE_PROFILES` : `lab` démarrerait Keycloak. **Certificats** : ceux de l'établissement, dans `traefik/certs/`, déclarés

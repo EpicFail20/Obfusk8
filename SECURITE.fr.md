@@ -63,6 +63,7 @@ Chaque document uploadé passe par plusieurs couches de validation indépendante
 - Contrôle d'origine sur toutes les requêtes qui modifient un état (envoi, finalisation, annulation d'un document) : l'en-tête `Origin`
   (à défaut `Referer`) doit être exactement celui de l'application, ce que `SameSite` ne garantit pas pour un autre site du même domaine ;
   l'annulation exige en plus un en-tête propre à l'interface. Une requête sans identité est refusée.
+- Consultation du journal d'audit réservée aux membres d'un groupe d'administrateurs désigné par l'établissement ; fermée à tous tant qu'aucun groupe n'est désigné. L'appartenance est fournie par le fournisseur d'identité, jamais par le navigateur.
 
 ## Réseau et exposition
 
@@ -102,7 +103,6 @@ Ce projet documente honnêtement ce qui reste ouvert plutôt que de le passer so
 
 - **Certificat TLS** : le déploiement de référence est fourni avec un certificat auto-signé, adapté uniquement à un usage de test. Un certificat de confiance est indispensable avant toute mise en production.
 - **Dimensionnement en charge réelle** : le dimensionnement des ressources (calcul, réplicas) n'a pas été validé par un test de charge complet dans toutes les configurations possibles.
-- **Contrôle d'accès fin sur le journal d'audit** : tout utilisateur authentifié peut actuellement consulter les métadonnées d'audit (jamais le contenu des documents), sans distinction de rôle. Amélioration prévue, non bloquante pour un usage en confiance restreinte.
 - **Limitation par utilisateur** : chaque utilisateur a un quota de documents en attente de révision (3 par défaut) dans l'application, et
   une limitation de débit par utilisateur s'ajoute à celle par adresse IP au niveau du reverse proxy. Plusieurs comptes coordonnés restent
   bornés par le plafond commun de documents en attente, qu'ils peuvent encore saturer.

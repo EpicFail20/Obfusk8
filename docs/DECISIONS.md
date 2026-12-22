@@ -1640,3 +1640,25 @@ de libxml2 embarqués dans `lxml` 6.2 (EXT-86).
 5. **EXT-71** (accord D2) : `--global.aliasheadersstrategy=delete`, vérifié avec un serveur témoin.
 6. **EXT-64** : reformatage global, sauf `presidio/analyzer-build/` (copies de l'amont vérifiées par empreinte).
 7. **Veille** : `tools/dependencies/advisories.py` ajouté à la procédure mensuelle (`docs/maintenance-dependances.md` §2).
+
+## D-086 — Consultation de l'audit réservée aux administrateurs ; FastAPI 0.163.2 ; cible de fusion (décisions humaines du 2026-12-22)
+
+**Contexte** : compte rendu du lot 7. Tout agent connecté lisait les métadonnées d'audit de tous ; FastAPI restait la seule HIGH
+corrigeable (EXT-87, D-085 point 2).
+
+1. **`/api/audit`** : réservée aux membres d'un groupe d'administrateurs, `AUDIT_ADMIN_GROUPS`, comparée exactement aux groupes que
+   transmet oauth2-proxy (`X-Auth-Request-Groups`) ; **fermée par défaut** (403) si la variable est vide ; un agent ne voit jamais les
+   métadonnées d'un autre. Accord donné pour `docker-compose.yml` et les `env.*.example`. Mise en œuvre : `app/audit_access.py` ;
+   l'en-tête de groupes est ajouté à `authResponseHeaders` du forwardAuth (Traefik supprime toute copie fournie par le client) ; routeur
+   dédié `app-audit` **sans `oauth2-errors`**, sinon le 403 aurait déconnecté l'agent (EXT-57) ; laboratoire : groupe
+   `SG-Anonymiseur-Audit` (`keycloak/lab/apply-audit-admin.sh`). Un changement d'appartenance vaut à la connexion suivante (une heure
+   au plus, pas de rafraîchissement de session). Écart signalé : `CLAUDE.md` §3 veut une fonction nouvelle désactivée par défaut, avec un
+   comportement identique ; ici, la décision humaine ferme une route ouverte. C'est la règle la plus stricte, elle est appliquée.
+2. **FastAPI 0.163.2 et `opentelemetry-api`** : accordés, aux conditions suivantes : licence et santé vérifiées à la source ; verrou avec
+   empreintes ; ni SDK ni exportateur ; `OTEL_SDK_DISABLED=true` dans l'image ; preuve qu'aucune connexion sortante n'est tentée ; bancs
+   identiques ; trivy final sans HIGH ni CRITICAL corrigeable. 0.163.2 est la première version corrigée ; 0.168.4 existe, mais sans motif
+   de sécurité (D-084 point 7). En plus des conditions : la télémétrie propre à FastAPI est coupée dans le code (`telemetry=`).
+3. **Diffs des `CLAUDE.md`** proposés au lot 7 : validés, appliqués.
+4. **Fusion** : côté serveur, `final/7-cloture` vers `feat/text-api` en avance rapide ; **`main` n'est pas touchée avant le pentest**.
+   Côté extension, vers `main`.
+5. **D-085, classement du §9 du dossier pilote, EXT-85** : relus par l'humain avec les documents du lot 7, validation en attente.

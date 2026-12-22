@@ -100,6 +100,10 @@ hence refused (403) for every workstation. Agents do not need them: they sign in
 2. Name: `SG-Anonymiseur-Utilisateurs`.
 3. **Create**.
 
+Audit log consultation (D-086): group `SG-Anonymiseur-Audit` and one member test account, once the stack is running, with
+`keycloak/lab/apply-audit-admin.sh compte-N`; then `AUDIT_ADMIN_GROUPS=/SG-Anonymiseur-Audit` in `.env`. Without this variable,
+`/api/audit` answers 403 to everyone.
+
 ### 5.3 Create the confidential OIDC client
 
 1. **Clients** → **Create client**.

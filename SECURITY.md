@@ -63,6 +63,7 @@ Every uploaded document goes through several independent validation layers befor
 - Origin check on every state-changing request (uploading, finalizing, cancelling a document): the `Origin` header (else `Referer`) must
   be exactly the application's, which `SameSite` does not guarantee for another site of the same domain; cancelling also requires a header
   specific to the interface. A request without identity is refused.
+- Audit log consultation reserved to the members of an administrator group named by the organization; closed to everyone until a group is named. Membership comes from the identity provider, never from the browser.
 
 ## Network and exposure
 
@@ -102,7 +103,6 @@ This project honestly documents what remains open rather than staying silent abo
 
 - **TLS certificate**: the reference deployment ships with a self-signed certificate, suitable for test use only. A trusted certificate is required before any production use.
 - **Sizing under real load**: resource sizing (compute, replicas) has not been validated by a complete load test across every possible configuration.
-- **Fine-grained access control on the audit log**: any authenticated user can currently view audit metadata (never document content), with no role distinction. An improvement is planned, though not blocking for use in a restricted-trust setting.
 - **Per-user limits**: each user has a quota of documents pending review (3 by default) in the application, and a per-user rate limit
   adds to the per-IP one at the reverse proxy. Several coordinated accounts remain bounded by the shared cap of pending documents, which
   they can still exhaust.
