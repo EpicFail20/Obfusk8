@@ -65,7 +65,7 @@ def _marker(i: int) -> str:
 
 def _markers_pdf() -> tuple[bytes, list[list[float]]]:
     """One page holding 250 distinct markers; their rectangles in page units."""
-    doc = pymupdf.open()
+    doc: Any = pymupdf.open()  # type: ignore[no-untyped-call]
     page = doc.new_page()
     rects = []
     for i in range(COLUMNS * ROWS):
@@ -73,7 +73,7 @@ def _markers_pdf() -> tuple[bytes, list[list[float]]]:
         page.insert_text((x, y), _marker(i), fontsize=9)
         (found,) = page.search_for(_marker(i))
         rects.append([found.x0 - 1, found.y0 - 1, found.x1 + 1, found.y1 + 1])
-    raw = doc.tobytes()
+    raw: bytes = doc.tobytes()
     doc.close()
     return raw, rects
 
@@ -108,7 +108,7 @@ def _zone(rect: list[float], page: int = 0) -> dict[str, Any]:
 def test_les_250_zones_manuelles_d_un_pdf_sont_toutes_appliquees() -> None:
     raw, rects = _markers_pdf()
     job_id = _detect(raw, "f.pdf")
-    final = pymupdf.open(_finalize(job_id, [_zone(r) for r in rects]))
+    final: Any = pymupdf.open(_finalize(job_id, [_zone(r) for r in rects]))  # type: ignore[no-untyped-call]
     left = [i for i in range(len(rects)) if _marker(i) in final[0].get_text()]
     assert left == [], f"{len(left)} marker(s) left in the final file, first: {left[:3]}"
 
@@ -156,7 +156,7 @@ def test_image_zone_hors_de_l_image_ou_page_autre_que_zero_refusee() -> None:
 
 
 def _docx_with_images(count: int) -> bytes:
-    document = docx.Document()
+    document: Any = docx.Document()
     for i in range(count):
         picture = io.BytesIO()
         Image.new("RGB", (4, 4), (i % 256, i // 256, 7)).save(picture, format="PNG")
@@ -182,7 +182,7 @@ def test_images_docx_au_dela_du_plafond_document_refuse_a_l_analyse() -> None:
 def test_toutes_les_images_docx_choisies_sont_noircies() -> None:
     job_id = _detect(_docx_with_images(3), "f.docx")
     names = [image["id"] for image in main.PENDING_JOBS[job_id]["review"]["images"]]
-    final = docx.Document(str(_finalize(job_id, images=",".join(names))))
+    final: Any = docx.Document(str(_finalize(job_id, images=",".join(names))))
     blobs = [part.blob for part in main._collect_docx_image_parts(final)]
     assert len(blobs) == 3
     assert all(blob == blobs[0] for blob in blobs), "every chosen image replaced by the same black placeholder"
