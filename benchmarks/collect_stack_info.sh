@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (C) 2026 CARROLAGGI Xavier
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
 # Collects the versions the benchmark reports must carry (engine, models,
 # themes, images), as JSON on stdout. Run on the Docker host of the stack;
 # read-only (docker inspect / exec of version queries only).

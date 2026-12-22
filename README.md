@@ -149,8 +149,8 @@ Les dépendances (paquets Python, images de base et tierces) se mettent à jour 
 
 ## Licence
 
-This project is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0).
-See [LICENSE](./LICENSE) for details.
+Ce projet est distribué sous la licence publique générale GNU Affero, version 3.0 (AGPL-3.0).
+Voir le fichier [LICENSE](./LICENSE) pour le détail.
 
 ### Données tierces
 

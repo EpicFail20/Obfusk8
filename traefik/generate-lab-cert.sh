@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 CARROLAGGI Xavier
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
 # LAB ONLY (D-054 point 2): a certificate authority restricted to *.lab.local
 # and server certificates for APP_DOMAIN and keycloak.lab.local (D-062 point 2),
 # served by Traefik instead of its default certificate. Traefik's default certificate (CN=TRAEFIK DEFAULT

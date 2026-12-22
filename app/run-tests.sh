@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (C) 2026 CARROLAGGI Xavier
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
 # Runs the test suite against the code OF THE PRODUCTION IMAGE, in a throwaway
 # container, under the enforcing seccomp profile (docs/DECISIONS.md D-016,
 # updated in phase 2 bis). The image holds no tests and no test tool (EXT-09):
