@@ -12,7 +12,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Synthetic PDFs for the manual test of D-069 (docs/phase-documents-report.md
+Synthetic PDFs for the manual test of D-069 (docs/archives/comptes-rendus/phase-documents-report.md
 §6): a scanned PDF, a photo saved as a PDF, a "searchable" PDF whose
 invisible text layer is moved away from the pixels, and a PDF too long to be
 analyzed in time. Fictitious values only ("Camille Martin"), built here.

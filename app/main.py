@@ -144,7 +144,7 @@ MAX_PDF_PAGES = int(os.environ.get("MAX_PDF_PAGES", "200"))
 # and a PDF over the ceiling is refused at the entrance. Cost in characters:
 # the text of its text pages, plus PDF_OCR_PAGE_COST_CHARS per page read by
 # the OCR. Measured on the lab stack through the full chain (2026-12-19,
-# docs/phase-documents-report.md §9), worst case = the dense bench PDF (45
+# docs/archives/comptes-rendus/phase-documents-report.md §9), worst case = the dense bench PDF (45
 # lines a page, a name and a phone number on each, all propagated):
 # 28 305 characters in 21.5 s, 42 660 in 50.1 s, 57 015 in 76.7 s, 71 370 in
 # 118 s (faster than linear, EXT-75). A scanned page: 2.4 s for 30 lines

@@ -1,6 +1,6 @@
 # ---------------------------------------------------------------------------
 # Rollback of the Python phase (analyzer rebuilt on our own Python base,
-# Python 3.14, see docs/phase-python-report.md, "Retour arrière"). Runs the
+# Python 3.14, see docs/archives/comptes-rendus/phase-python-report.md, "Retour arrière"). Runs the
 # stack on the images that were in service before the phase, kept under local
 # tags (never pushed, never pulled):
 #   docker compose -f docker-compose.yml -f docker-compose.rollback-py314.yml up -d

@@ -1,6 +1,6 @@
 # ---------------------------------------------------------------------------
 # Rollback of the security maintenance phase of 2026-12 (D-065 point 4, see
-# docs/phase-maintenance-report.md, "Retour arrière"). Runs the stack on the
+# docs/archives/comptes-rendus/phase-maintenance-report.md, "Retour arrière"). Runs the stack on the
 # images that were in service before the phase, kept under local tags (never
 # pushed, never pulled):
 #   docker compose -f docker-compose.yml -f docker-compose.rollback-maint.yml up -d
