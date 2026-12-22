@@ -2001,6 +2001,20 @@ def _image_page_detections(
     return detections
 
 
+def _pdf_analysis_text(page: "fitz.Page", page_text: str) -> str:
+    """The copy of `page_text` (= page.get_text()) the analyzer reads: the
+    line breaks INSIDE a text block become spaces, those between blocks stay
+    (EXT-41, D-091: a phone number cut by a line break escaped its
+    recognizer). Same length, same positions: the zones are located on the
+    original text, character by character. If the blocks do not rebuild the
+    page text exactly, the page text is analyzed as it is (never a shifted
+    position)."""
+    blocks = [b[4] for b in page.get_text("blocks", sort=False) if b[6] == 0]
+    if "".join(blocks) != page_text:
+        return page_text
+    return "".join(block[:-1].replace("\n", " ") + block[-1:] for block in blocks)
+
+
 def _detect_pdf(
     doc: fitz.Document,
     theme: dict | None = None,
@@ -2074,11 +2088,13 @@ def _detect_pdf(
             continue
         page_text = page.get_text()
         page_texts.append(page_text)
-        entities = _analyze_normalized(page_text, theme=theme)
+        analyzed_text = _pdf_analysis_text(page, page_text)
+        entities = _analyze_normalized(analyzed_text, theme=theme)
 
         for entity in entities:
             entity_text = page_text[entity["start"] : entity["end"]]
-            stripped = entity_text.strip()
+            # The value as one line (EXT-41): what is shown, grouped and propagated.
+            stripped = analyzed_text[entity["start"] : entity["end"]].strip()
             if len(stripped) < 3:
                 continue
 

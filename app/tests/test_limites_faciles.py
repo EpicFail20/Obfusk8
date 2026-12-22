@@ -200,3 +200,67 @@ def test_nom_en_minuscules_absent_du_fichier_final(payloads: list[dict[str, Any]
     final = _final_text(_cycle(build([line]), name))
     assert LOWER_NAME not in final.lower()
 
+
+# --- point 3, EXT-41: a value cut by a line break inside a PDF text block --------------------
+
+PHONE = "06 39 98 12 34"  # fiction range (Arcep 2019-0954)
+PHONE_RE = regex.compile(r"0\d(?: \d\d){4}")
+
+
+@pytest.fixture
+def phone_analyzer(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """A pattern like Presidio's phone recognizer: it does not cross a line break."""
+    seen: list[str] = []
+
+    def analyze(text: str, theme: Any = None, **kwargs: Any) -> list[dict[str, Any]]:
+        seen.append(text)
+        return [
+            {"entity_type": "PHONE_NUMBER", "start": m.start(), "end": m.end(), "score": 0.75}
+            for m in PHONE_RE.finditer(text)
+        ]
+
+    monkeypatch.setattr(main, "_analyze_text", analyze)
+    monkeypatch.setattr(main, "_schedule_cleanup", lambda path, delay=0: None)
+    yield seen
+    for path in main.WORKDIR.glob("*-anonymise.*"):
+        path.unlink(missing_ok=True)
+    with main._PENDING_JOBS_LOCK:
+        main.PENDING_JOBS.clear()
+
+
+def _wrapped_pdf() -> bytes:
+    """A paragraph whose phone number wraps, and a two-cell table row: the
+    left cell, too narrow, wraps its phone number; the right cell is a
+    neighbour that holds no value."""
+    doc: Any = pymupdf.open()  # type: ignore[no-untyped-call]
+    page = doc.new_page()
+    paragraph = pymupdf.Rect(50, 50, 262, 120)
+    page.insert_textbox(paragraph, f"Rappeler le secrétariat du service au {PHONE} avant midi.", fontsize=11)
+    left, right = pymupdf.Rect(50, 200, 112, 260), pymupdf.Rect(112, 200, 300, 260)
+    for cell in (left, right):
+        page.draw_rect(cell, color=(0, 0, 0), width=0.5)
+    page.insert_textbox(left + (3, 3, -3, -3), PHONE, fontsize=11)
+    page.insert_textbox(right + (3, 3, -3, -3), "Cardiologie, deuxième étage", fontsize=11)
+    raw: bytes = doc.tobytes()
+    doc.close()
+    return raw
+
+
+def test_numero_coupe_par_un_retour_a_la_ligne_masque_dans_le_fichier_final(phone_analyzer: list[str]) -> None:
+    raw = _wrapped_pdf()
+    source: Any = pymupdf.open(stream=raw, filetype="pdf")  # type: ignore[no-untyped-call]
+    assert PHONE not in source[0].get_text(), "the test needs a phone number really cut by line breaks"
+    final = _final_text(_cycle(raw, "f.pdf"))
+    digits = "".join(ch for ch in final if ch.isdigit())
+    assert "0639" not in digits and "1234" not in digits, "a piece of a phone number left in the final file"
+    assert "Cardiologie" in final and "deuxième étage" in final, "the neighbouring cell must stay"
+    assert "Rappeler le secrétariat" in final
+
+
+def test_analyse_seule_jointe_positions_identiques(phone_analyzer: list[str]) -> None:
+    """The analyzer gets the joined copy, of the same length as the page text."""
+    raw = _wrapped_pdf()
+    _cycle(raw, "f.pdf")
+    page_text = pymupdf.open(stream=raw, filetype="pdf")[0].get_text()  # type: ignore[no-untyped-call]
+    joined = [text for text in phone_analyzer if len(text) == len(page_text)]
+    assert joined and PHONE in joined[0] and "\n" in joined[0], "line breaks between blocks are kept"
