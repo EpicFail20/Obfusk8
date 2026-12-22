@@ -539,8 +539,19 @@ GitHub (dépôts et avis du projet), OSV.
 
 ### État des vulnérabilités au 2026-12-22 (HIGH et CRITICAL)
 
-Seule l'image `app` a changé depuis le 2026-12-21 ; les autres lignes du tableau du 2026-12-21 restent valables.
+trivy 0.77.0, base du 2026-12-21 à 19 h 15 (la plus récente publiée au moment du contrôle), le 2026-12-22, sur **toutes les images en
+service** et busybox (déclarée dans `docker-compose.yml`), désignées par leur empreinte. `govulncheck` et avis des projets : contrôle du
+2026-12-21, sans changement d'image Go depuis. Dernières versions publiées vérifiées le 2026-12-22 : Traefik v3.8.3 et v3.7.23
+(2026-12-17), oauth2-proxy v7.15.6 (2026-11-05).
 
 | Image | Livrée | Corrigeables | Sans correctif de l'amont |
 |---|---|---|---|
-| `app` (`45110e5c…`) | Oui | **0** (FastAPI 0.163.2 : EXT-87 corrigée) | 85 (paquets Debian, mêmes justifications) |
+| `app` 0.2.0-dev (`45110e5c…`) | Oui | **0** (FastAPI 0.163.2 : EXT-87 corrigée) | 85 (paquets Debian) |
+| Analyseur 0.2.0-dev (`14e79ac2…`) | Oui | 0 | 51 (paquets Debian) |
+| Traefik v3.7.23 (`a403779c…`) | Oui | 3 selon trivy (busybox, CVE-2026-124747), aucune image publiée ne les corrige (EXT-73) | 0 |
+| oauth2-proxy v7.15.6 (`c3415e86…`) | Oui | 5 selon trivy (Go 1.26.10, `x/net`), aucune version publiée ne les corrige (EXT-72) | 0 |
+| docker-socket-proxy 3.4 (`c515059c…`) | Oui | 0 | 0 |
+| busybox 1.38.0 (`fd7dc986…`) | Oui | 0 | 0 |
+| Keycloak 26.8.4 (`787cf57b…`) | **Non, laboratoire** | 0 | 3 (OpenJDK, sqlite) |
+
+Identique au 2026-12-21, sauf FastAPI. Justifications des vulnérabilités sans correctif : celles du tableau du 2026-12-21.

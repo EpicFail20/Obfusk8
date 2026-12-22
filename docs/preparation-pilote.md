@@ -117,8 +117,8 @@ trivy et OSV ne suffisent pas : lire aussi les avis des projets (EXT-86).
 
 **À trancher** : la DSI doit disposer d'une machine de test distincte, et d'un remplaçant du mainteneur (une seule personne aujourd'hui).
 
-**État des vulnérabilités à la livraison.** Dernier contrôle : **2026-12-22** (trivy 0.77.0, base du 2026-12-21, image `app` seule ;
-autres images : 2026-12-21). Tableau et justifications : [`DEPENDENCIES.md`](./DEPENDENCIES.md), « État des vulnérabilités au
+**État des vulnérabilités à la livraison.** Dernier contrôle : **2026-12-22** (trivy 0.77.0, base du 2026-12-21, toutes les images en
+service). Tableau et justifications : [`DEPENDENCIES.md`](./DEPENDENCIES.md), « État des vulnérabilités au
 2026-12-22 ». **À refaire le jour de la livraison.** Aucune vulnérabilité HIGH ou CRITICAL corrigeable selon trivy dans les images
 livrées ; Traefik et oauth2-proxy : sans version publiée qui corrige (EXT-72, EXT-73).
 

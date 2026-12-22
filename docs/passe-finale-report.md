@@ -233,7 +233,10 @@ version ; journaux sans contenu.
   `check` 216 ; `browser` 101 ; Firefox 29 par version ; `tokens` 60/60 ; événements 0 échec, journal conforme ; 0 identifiant
   direct ; erreurs d'authentification 0 ; corpus 0,983 ; secrets 21/21 ; 16 zones sans perte ; 8 cas web ; API documents 51/51 ;
   `e2e-lab` 6 ; `e2e-lab-firefox` 3/3 par version ; journaux sans contenu ;
-- trivy, image `app` : 0 HIGH ou CRITICAL corrigeable, 85 sans correctif Debian (comme au lot 6).
+- trivy, toutes les images en service et busybox (2026-12-22) : `app` 0 HIGH ou CRITICAL corrigeable, 85 sans correctif Debian ;
+  reste identique au 2026-12-21 (Traefik 3 et oauth2-proxy 5, sans version qui corrige, EXT-72 et EXT-73) ;
 
-**Reste** : relecture humaine de D-085, du §9 du dossier pilote et d'EXT-85 ; contrôle des DOCX dans Word ; complément de `CLAUDE.md`
-proposé (routeur `app-audit`, `AUDIT_ADMIN_GROUPS`, FastAPI et OpenTelemetry, `-final7`).
+**Validé le 2026-12-22** : points 1 et 2 (EXT-87, EXT-88) ; complément de `CLAUDE.md`, appliqué (`74bbccb`) ; commit `1b0b29f` non testé seul et premières
+millisecondes du démarrage hors capture : acceptés.
+
+**Reste** : relecture humaine de D-085, du §9 du dossier pilote et d'EXT-85 ; contrôle des DOCX dans Word.
