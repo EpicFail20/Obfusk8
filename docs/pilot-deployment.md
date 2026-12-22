@@ -75,6 +75,22 @@ refuses the `session` mode and an issuer without HTTPS.
 | **Chrome** | Same | Same |
 | **Firefox ESR** (if chosen) | `policies.json`: `ExtensionSettings`, fixed UUID, `xpinstall.signatures.required` set to `false` when the package is not signed | `3rdparty` |
 
+**Internal distribution** (Edge, Chrome; decision D-087, extension tool D-033). Workstations **joined to an Active Directory domain**
+on Windows (Chrome: also Azure AD / Entra ID or Chrome Enterprise Core; Edge: to check for a workstation joined to Entra ID only),
+MDM-managed on macOS; otherwise the browser refuses an off-store forced installation.
+1. The organization's key, outside any repository, kept and backed up (losing it changes the identifier):
+   `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out obfusk8-extension.pem && chmod 600 obfusk8-extension.pem`.
+2. In the extension repository: `tools/run.sh build-prod config/<organization>.json`, then
+   `tools/run.sh pack-crx <key> https://<internal server>/obfusk8/ <dir> --allowed-origins "<EXTENSION_ALLOWED_ORIGINS>"`
+   (the first time, without `--allowed-origins`: the tool gives the identifier, to put in `EXTENSION_ALLOWED_ORIGINS` and in the
+   Entra ID redirect URI, §3; afterwards, with `--expect-id <identifier>`).
+3. Put `obfusk8-<version>.crx` and `update.xml` on an internal HTTPS server the workstations reach; serve the `.crx` with the
+   `application/x-chrome-extension` type.
+4. Policies: `ExtensionInstallForcelist` (`<identifier>;https://<internal server>/obfusk8/update.xml`) and `ExtensionSettings`
+   (`force_installed`, `update_url`, `override_update_url`), templates in `policies/` (JSON for Linux, `.reg` for Windows), to carry
+   into a GPO or an Intune profile.
+5. Update: higher version, same key, new files put in place; the browsers follow `update.xml`.
+
 Settings: `enforcementMode` (`guided`, `warned`, `forced`), `enforcementSites`, `idleMinutes` (shorter on a shared workstation). A policy
 can only make things stricter. For Firefox, add `moz-extension://<fixed UUID>` to `EXTENSION_ALLOWED_ORIGINS` and the computed redirect URI
 ([`extension-oidc.en.md`](./extension-oidc.en.md) §5). **Signing key** (Edge and Chrome): it sets the extension identifier

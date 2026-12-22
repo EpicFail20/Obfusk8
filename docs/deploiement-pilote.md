@@ -74,6 +74,22 @@ Construction : `tools/run.sh build-prod config/<établissement>.json` (dépôt d
 | **Chrome** | Idem | Idem |
 | **Firefox ESR** (si retenu) | `policies.json` : `ExtensionSettings`, UUID fixé, `xpinstall.signatures.required` à `false` si le paquet n'est pas signé | `3rdparty` |
 
+**Distribution interne** (Edge, Chrome ; décision D-087, outil de l'extension D-033). Postes **joints à un domaine Active Directory**
+sous Windows (Chrome : aussi Azure AD / Entra ID ou Chrome Enterprise Core ; Edge : à vérifier pour un poste joint à Entra ID seulement),
+gérés par MDM sous macOS ; sinon, l'installation forcée hors boutique est refusée par le navigateur.
+1. Clé de l'établissement, hors de tout dépôt, gardée et sauvegardée (sa perte change l'identifiant) :
+   `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out obfusk8-extension.pem && chmod 600 obfusk8-extension.pem`.
+2. Dans le dépôt de l'extension : `tools/run.sh build-prod config/<établissement>.json`, puis
+   `tools/run.sh pack-crx <clé> https://<serveur interne>/obfusk8/ <dossier> --allowed-origins "<EXTENSION_ALLOWED_ORIGINS>"`
+   (la première fois, sans `--allowed-origins` : l'outil donne l'identifiant, à reporter dans `EXTENSION_ALLOWED_ORIGINS` et dans l'URI
+   de redirection d'Entra ID, §3 ; ensuite, avec `--expect-id <identifiant>`).
+3. Déposer `obfusk8-<version>.crx` et `update.xml` sur un serveur HTTPS interne joignable des postes ; servir le `.crx` avec le type
+   `application/x-chrome-extension`.
+4. Stratégies : `ExtensionInstallForcelist` (`<identifiant>;https://<serveur interne>/obfusk8/update.xml`) et `ExtensionSettings`
+   (`force_installed`, `update_url`, `override_update_url`), modèles dans `policies/` (JSON pour Linux, `.reg` pour Windows), à
+   reprendre dans une GPO ou un profil Intune.
+5. Mise à jour : version plus élevée, même clé, nouveaux fichiers déposés ; les navigateurs suivent `update.xml`.
+
 Réglages : `enforcementMode` (`guided`, `warned`, `forced`), `enforcementSites`, `idleMinutes` (à raccourcir sur un poste partagé). Une
 stratégie ne peut que durcir. Pour Firefox, ajouter `moz-extension://<UUID fixé>` à `EXTENSION_ALLOWED_ORIGINS` et l'URI de retour calculée
 ([`extension-oidc.md`](./extension-oidc.md) §5). **Clé de signature** (Edge et Chrome) : elle fixe l'identifiant de l'extension
