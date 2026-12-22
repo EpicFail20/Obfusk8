@@ -108,7 +108,7 @@ Une page numérisée est lue deux fois : le coût d'entrée (EXT-75) est à revo
 Images déposées directement (D-072) : même lecture, orientation EXIF appliquée une fois au dépôt (le travail garde l'image droite
 sans métadonnées : aperçu, lecture et gravure dans le même repère) ; une image sans texte lisible n'est générée qu'après la case de
 confirmation de l'agent, dans les deux accès (D-073) ; pixels gravés = zone montrée (englobant du groupe, `_shown_zone_rects`).
-**Coût d'entrée d'un PDF** (EXT-75, D-069) : `MAX_PDF_ANALYSIS_CHARS` (45 000) et `PDF_OCR_PAGE_COST_CHARS` (4 500), mesurés sur la
+**Coût d'entrée d'un PDF** (EXT-75, D-069) : `MAX_PDF_ANALYSIS_CHARS` (60 000, relevé au lot 2 de la passe finale) et `PDF_OCR_PAGE_COST_CHARS` (4 500), mesurés sur la
 pile ; à remesurer (`e2e_documents_api.py long`) si l'OCR, la localisation ou le regroupement change. Ce n'est pas une limite de
 temps : la limite réellement appliquée (processus interruptible) est bloquante pour le pilote (D-045 point 29).
 **Téléchargement web** (EXT-76, D-069) : `/api/download` ne sert un résultat qu'à l'utilisateur qui l'a finalisé (`_RESULT_OWNERS`,
@@ -163,14 +163,14 @@ serveur REST copié dans `presidio/analyzer-build/server/` (recopié et comparé
 EXT-60, vérifié par `check_lock.py`, que `pip check` ne couvre pas pour les extras).
 Paquets Python de `app` : `app/requirements.lock` (empreintes) ; `pip` est retiré des images. Versions de l'analyseur (Python compris) déclarées dans
 `presidio/analyzer-build/versions.json` (vérifiées à sa construction) et copiées dans `app/analyzer_versions.json` (empreinte `detection_config`) :
-les deux copies doivent rester identiques. Retour arrière : `docker-compose.rollback-maint.yml`, `-secu1`, `-keycloak-https`, `-py314` (et `-2ter`,
+les deux copies doivent rester identiques. Retour arrière : `docker-compose.rollback-maint.yml`, `-secu1`, `-keycloak-https`, `-py314`, `-final6` (et `-2ter`,
 `-2bis`).
 
 **Adresse fixe de Traefik** : `10.89.18.10` sur `app-internal` (`10.89.18.0/24`, hors des pools par défaut de Docker), seule source de confiance
 d'oauth2-proxy (`trusted_proxy_ips`) et de Keycloak (`KC_PROXY_TRUSTED_ADDRESSES`) pour les en-têtes de transfert. À changer aux quatre endroits ensemble. PKCE S256 exigé entre
-oauth2-proxy (`code_challenge_method`) et le client Keycloak (*PKCE method*) : l'un sans l'autre bloque toute connexion (EXT-49). Keycloak 26.8 (26.8.3) sur le volume
+oauth2-proxy (`code_challenge_method`) et le client Keycloak (*PKCE method*) : l'un sans l'autre bloque toute connexion (EXT-49). Keycloak 26.8 (26.8.4) sur le volume
 `keycloak-data-v26-8` (la base H2 de développement ne se migre pas d'une version à l'autre : export puis import du royaume).
-Versions correctives : même volume, migration automatique (26.8.0 → 26.8.2, puis 26.8.3 le 2026-12-18) ; sauvegarde du volume avant,
+Versions correctives : même volume, migration automatique (26.8.0 → 26.8.2, puis 26.8.3 le 2026-12-18, 26.8.4 le 2026-12-21) ; sauvegarde du volume avant,
 Keycloak arrêté ; un retour arrière de Keycloak passe par la restauration de cette sauvegarde.
 **Certificat du laboratoire** : autorité restreinte à `.lab.local` (`traefik/generate-lab-cert.sh`, clé privée dans `~/.obfusk8-lab-ca`,
 jamais dans le dépôt), certificats `APP_DOMAIN` et `keycloak.lab.local` (choisi par SNI) servis par `traefik/dynamic/lab-tls.yml` ; copie publique de l'autorité
@@ -270,6 +270,8 @@ rendu, sans arrêt ni proposition de régénération. Exigence maintenue : aucun
 - **Outils** : `ruff` (lint et format), `mypy` (strict sur les modules nouveaux), `pytest` et `pytest-cov`, `bandit`.
   Ils vont dans des dépendances de développement séparées, **jamais dans l'image**. S'ils n'existent pas encore dans le dépôt, propose leur ajout dans le plan.
 - **Pas de reformatage de l'existant** : n'applique `ruff format` qu'aux fichiers nouveaux ou à ceux que tu modifies pour la phase.
+  Depuis EXT-64 (lot 6 de la passe finale), le dépôt est formaté, hors `presidio/analyzer-build/` (copie amont) : toujours passer
+  la liste des fichiers à `ruff format`, jamais le dépôt entier.
   Un reformatage global rendrait le diff illisible et masquerait les vrais changements.
 - **Tests** : tout code nouveau est testé, chemins d'erreur compris. Un bug corrigé a son test de non-régression écrit **avant** le correctif.
   Cible : couverture du code nouveau d'au moins 90 %. Ne modifie jamais un test existant pour le faire passer sans expliquer pourquoi il était faux.
@@ -313,6 +315,8 @@ Pour chaque dépendance ajoutée, mise à jour ou touchée (Python, image Docker
 2. **Dernière version stable**, interrogée à la source au moment du travail (`pip index versions`, API JSON de PyPI, registre officiel de l'image),
    hors préversions et versions retirées. Images Docker : épinglage par condensat (`docker buildx imagetools inspect`).
 3. **Vulnérabilités** : `pip-audit`, `osv-scanner`, `trivy` ; recoupement avec une base officielle (NVD, GitHub Advisory Database, OSV).
+   **Plus les avis publiés par les projets** (`tools/dependencies/advisories.py`) : trivy et OSV ne les voient pas tous (EXT-86).
+   Un paquet « NOT CHECKED » (quota de l'API GitHub) n'est pas vérifié : relancer avant de conclure.
    Jamais un blog ou une réponse de modèle comme source d'une CVE.
 4. **Santé** : dernière publication, maintenance active, obsolescence, **licence compatible avec celle du projet** (AGPL-3.0 selon le README ;
    vérifie le fichier `LICENSE`).
