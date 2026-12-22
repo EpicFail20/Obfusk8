@@ -1001,7 +1001,13 @@ async def lifespan(app: FastAPI):
     log.info("Arrêt de l'application")
 
 
-app = FastAPI(title=STRINGS["api_title"], lifespan=lifespan)
+# FastAPI >= 0.163 carries OpenTelemetry instrumentation (opentelemetry-api,
+# brought by the CVE-2026-155328 fix, D-086). The application never exports
+# anything (offline, no telemetry: CLAUDE.md §9): no SDK nor exporter is
+# installed, the image sets OTEL_SDK_DISABLED=true, and FastAPI's own spans,
+# metrics, logs and environment auto-configuration are turned off here too.
+_NO_TELEMETRY = {"tracing": False, "metrics": False, "logs": False, "operation_spans": False, "auto_configure": False}
+app = FastAPI(title=STRINGS["api_title"], lifespan=lifespan, telemetry=_NO_TELEMETRY)
 install_branding(app)
 
 ERROR_TITLES = {

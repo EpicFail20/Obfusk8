@@ -105,6 +105,10 @@ USER appuser
 # Avoids .pyc bytecode writes, useless here and incompatible with
 # a read-only root filesystem (see docker-compose.yml).
 ENV PYTHONDONTWRITEBYTECODE=1
+# FastAPI >= 0.163 brings opentelemetry-api (D-086): never any export. The
+# SDK is not even installed; this variable is the standard off switch, read
+# by FastAPI's auto-configuration and by any OpenTelemetry component.
+ENV OTEL_SDK_DISABLED=true
 
 EXPOSE 8000
 

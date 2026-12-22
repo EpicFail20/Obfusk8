@@ -78,3 +78,25 @@ def test_consultation_de_l_audit_parametre_n(monkeypatch: pytest.MonkeyPatch) ->
     with pytest.raises(HTTPException) as refused:
         read(b"n=abc")
     assert refused.value.status_code == 422
+
+
+def test_fastapi_corrige_et_telemetrie_coupee() -> None:
+    """D-086: FastAPI 0.163.2 (CVE-2026-155328) brings opentelemetry-api, the
+    API only. No SDK or exporter may be installed (an exporter is the only
+    thing that could send data), the image sets OTEL_SDK_DISABLED=true and
+    the application turns FastAPI's own telemetry off."""
+    import importlib.metadata
+    import importlib.util
+    import os
+
+    import fastapi
+
+    assert tuple(int(n) for n in fastapi.__version__.split(".")[:3]) >= (0, 163, 2)
+    assert importlib.util.find_spec("opentelemetry") is not None
+    installed = {dist.metadata["Name"].lower() for dist in importlib.metadata.distributions()}
+    assert {name for name in installed if name.startswith("opentelemetry")} == {"opentelemetry-api"}
+    assert os.environ.get("OTEL_SDK_DISABLED") == "true"
+    assert os.environ.get("FASTAPI_OTEL_AUTO_CONFIGURE", "") == ""
+    telemetry = main.app._telemetry
+    assert telemetry["auto_configure"] is False
+    assert not (telemetry["tracing"] or telemetry["metrics"] or telemetry["logs"] or telemetry["operation_spans"])
