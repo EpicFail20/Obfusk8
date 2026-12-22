@@ -1661,4 +1661,5 @@ corrigeable (EXT-87, D-085 point 2).
 3. **Diffs des `CLAUDE.md`** proposés au lot 7 : validés, appliqués.
 4. **Fusion** : côté serveur, `final/7-cloture` vers `feat/text-api` en avance rapide ; **`main` n'est pas touchée avant le pentest**.
    Côté extension, vers `main`.
-5. **D-085, classement du §9 du dossier pilote, EXT-85** : relus par l'humain avec les documents du lot 7, validation en attente.
+5. **D-085, classement du §9 du dossier pilote, EXT-85** : relus par l'humain avec les documents du lot 7. **EXT-85 : limites acceptées
+   (🟡) le 2026-12-22.** D-085 et le §9 : validation en attente.

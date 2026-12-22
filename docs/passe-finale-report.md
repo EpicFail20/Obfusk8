@@ -239,4 +239,6 @@ version ; journaux sans contenu.
 **Validé le 2026-12-22** : points 1 et 2 (EXT-87, EXT-88) ; complément de `CLAUDE.md`, appliqué (`74bbccb`) ; commit `1b0b29f` non testé seul et premières
 millisecondes du démarrage hors capture : acceptés.
 
-**Reste** : relecture humaine de D-085, du §9 du dossier pilote et d'EXT-85 ; contrôle des DOCX dans Word.
+EXT-85 : limites acceptées (🟡) le 2026-12-22.
+
+**Reste** : relecture humaine de D-085 et du §9 du dossier pilote ; contrôle des DOCX dans Word.

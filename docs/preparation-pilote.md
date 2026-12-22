@@ -80,6 +80,7 @@ un formulaire PDF devient du texte simple ; ce que le journal des événements e
 | EXT-59 | Plusieurs comptes peuvent saturer la file de documents | Quota par agent, plafond commun |
 | EXT-66 | Jeton destiné à oauth2-proxy accepté par l'API | Même utilisateur, mêmes droits ; inscription unique chez Entra ID |
 | EXT-70 | Identité d'un jeton refusé dans le journal d'oauth2-proxy | Accès restreint, conservation courte |
+| EXT-85 | Contenu caché non traité : texte de la couleur du fond et masque de transparence (PDF) ; métadonnées des images JPEG 2000, TIFF et EMF | Accepté le 2026-12-22 ; cité dans le périmètre du pentest |
 | EXT-E-01 | Texte restauré dans l'historique du presse-papiers | Copie volontaire, avertissement, stratégie de poste |
 | EXT-E-19 | Verrouillage non signalé par Firefox | Délai d'inactivité, avis affiché |
 | EXT-E-20 | Document caviardé bloqué sur Gemini et Copilot sous Firefox | Échec dans le sens sûr |
