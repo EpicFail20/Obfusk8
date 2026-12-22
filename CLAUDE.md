@@ -257,6 +257,8 @@ rendu, sans arrêt ni proposition de régénération. Exigence maintenue : aucun
 ## 3. Workflow git
 
 - Travaille uniquement sur la branche de la phase. Jamais de commit sur `main`.
+- **Crochets git** (D-088) : `tools/git-hooks/install.sh` une fois par clone (copie dans `.git/hooks`). Aucun commit sur `main` ni
+  `feat/text-api` : elles n'avancent que par `git merge --ff-only <lot>`. Jamais `--no-verify` ni désinstallation sans accord.
 - **Ne pousse pas** : l'humain relit le diff et pousse.
 - Ne crée ni tag ni release ; ne modifie pas les workflows de `.github/workflows/`.
 - Commits petits, un changement logique par commit, dans le style des messages existants.
