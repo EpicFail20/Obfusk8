@@ -6,10 +6,11 @@ Les branches d'intégration (`protected-branches`) n'avancent que par `git merge
 - `reference-transaction` : refus de tout déplacement d'une branche protégée vers un commit qu'aucune autre branche (locale ou distante)
   ne contient ; couvre `cherry-pick`, `revert`, `rebase`, `am` et `commit --no-verify`, qui contournent `pre-commit`.
 
-Installation, une fois par clone (la configuration git n'est pas versionnée) :
+Installation, une fois par clone et après toute modification de ce dossier :
 
 ```
-git config core.hooksPath tools/git-hooks
+tools/git-hooks/install.sh
 ```
 
-Vérification : `git config --get core.hooksPath` doit répondre `tools/git-hooks`.
+Le script copie les crochets dans `.git/hooks`. Pas de `core.hooksPath=tools/git-hooks` : ce chemin est lu dans l'arbre extrait, et une
+branche qui n'a pas ces fichiers (branches d'intégration avant la fusion, branche ancienne) n'aurait plus aucun crochet.

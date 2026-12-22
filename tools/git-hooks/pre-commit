@@ -4,8 +4,8 @@
 #
 # Refuses any commit on an integration branch (CLAUDE.md §3; decision of 2026-12-22, D-088): three commits landed on
 # feat/text-api after a fast-forward merge, because no hook existed. Work happens on a lot branch; the integration
-# branches only move by `git merge --ff-only`, which runs no pre-commit hook. Installed by `git config core.hooksPath
-# tools/git-hooks` (tools/git-hooks/README.md). `git commit --no-verify` skips it: never without the human's agreement.
+# branches only move by `git merge --ff-only`, which runs no pre-commit hook. Installed by tools/git-hooks/install.sh
+# (copied into .git/hooks, README.md). `git commit --no-verify` skips it: never without the human's agreement.
 . "$(dirname "$0")/protected-branches"
 branch=$(git symbolic-ref --quiet --short HEAD) || exit 0 # detached HEAD (rebase, bisect): no branch to protect
 for p in $PROTECTED; do
