@@ -23,4 +23,4 @@ la version précédente (`git diff`), lire toute différence, mettre à jour ce 
 **English summary.** Unmodified copies of Presidio Analyzer's REST server files (`app.py`, `logging.ini`, `entrypoint.sh`, MIT license)
 from upstream tag `2.2.364`. They are not shipped on PyPI; the analyzer image is built on our own Python base with the library installed
 from its hash-pinned PyPI wheel. On every Presidio update, copy them again from the new tag, review the diff, and update the table above
-(`docs/dependency-maintenance.md`).
+(`docs/maintenance-dependances.md`, in French).

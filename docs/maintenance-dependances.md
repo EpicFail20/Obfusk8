@@ -1,6 +1,6 @@
 # Maintenance des dépendances
 
-*English version: [dependency-maintenance.md](dependency-maintenance.md).*
+*Document interne, en français seulement (D-090) ; ancienne traduction anglaise, non tenue à jour : [`archives/traductions/dependency-maintenance.md`](archives/traductions/dependency-maintenance.md).*
 
 Procédure établie en phase 2 ter (2026-10-06, D-043) pour que la mise à jour des dépendances soit une **opération de routine**, rejouable
 sans réinventer la méthode. Elle complète `CLAUDE.md` §6 (vérification des versions), §7 (bugs) et §9 (accords). Registre des versions :
@@ -63,7 +63,7 @@ répertoire de travail sur disque, **hors** du tmpfs `/tmp` (EXT-25) et hors du 
    avis HIGH. Lire aussi les avis des projets : `python3 -I tools/dependencies/advisories.py` (60 requêtes par heure sans compte GitHub :
    une ligne « NOT CHECKED » se rejoue une heure plus tard). Une roue peut embarquer une bibliothèque C (libxml2 dans lxml, MuPDF dans
    PyMuPDF) qu'aucun outil ne voit : lire ses notes de version.
-7. Consigner la liste dans un document de travail (modèle : `docs/phase-2-ter-dependances.md`).
+7. Consigner la liste dans un document de travail (modèle : `docs/archives/comptes-rendus/phase-2-ter-dependances.md`).
 
 ## 3. Classer en lots, et dans quel ordre
 
@@ -257,7 +257,7 @@ Depuis la phase « Python », l'analyseur ne dépend plus de l'image publiée pa
 2. **Fichiers du serveur** (condition de D-052 point 1) : recopier `app.py`, `logging.ini`, `entrypoint.sh` et `LICENSE` depuis
    `presidio-analyzer/` de la nouvelle étiquette (`https://raw.githubusercontent.com/data-privacy-stack/presidio/<étiquette>/presidio-analyzer/<fichier>`),
    **comparer** à la version précédente (`git diff presidio/analyzer-build/server/`), lire toute différence, mettre à jour le tableau
-   d'empreintes de `server/README.md`.
+   d'empreintes de `presidio/analyzer-build/server/README.md`.
 3. **Fichiers corrigés** : le Dockerfile vérifie l'empreinte de l'original de `spacy_recognizer.py` et de `conf/default_recognizers.yaml`
    avant de les remplacer ou de les corriger. Si la construction échoue sur ces contrôles, comparer l'original amont avec notre
    correctif (`patches/spacy_recognizer.py`, `patch_recognizers.py`), reporter les changements amont dans le correctif, puis mettre à

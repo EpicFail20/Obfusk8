@@ -1,6 +1,6 @@
 # Dependency maintenance
 
-*Version française : [maintenance-dependances.md](maintenance-dependances.md).*
+*Version française : [maintenance-dependances.md](../../maintenance-dependances.md).*
 
 Procedure set up in phase 2 ter (2026-10-06, D-043) so that updating dependencies is a **routine operation** that can be replayed
 without reinventing the method. It complements `CLAUDE.md` §6 (version checks), §7 (bugs) and §9 (approvals). Version register:

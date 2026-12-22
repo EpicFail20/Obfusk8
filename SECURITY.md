@@ -4,6 +4,8 @@ This document summarizes the main protections implemented in this project, the d
 
 This is a **deliberately condensed summary** of a thorough, iterative internal security audit. Technical details that would allow reproducing a flaw are not published here, including for issues already fixed — only the nature of the risk and the principle of the fix are given.
 
+Detailed architecture (components, flows, threat model, each measure and the test that checks it): [`docs/architecture.md`](./docs/architecture.md), in French; open findings and accepted risks: [`docs/FINDINGS.md`](./docs/FINDINGS.md), in French; penetration test scope: [`docs/perimeter-pentest.en.md`](./docs/perimeter-pentest.en.md).
+
 ## Table of contents
 
 - [Design principles](#design-principles)
@@ -130,7 +132,7 @@ If you discover a vulnerability in this project, please report it responsibly ra
 
 - https://github.com/EpicFail20/obfusk8/security/advisories/new
 - We commit to acknowledging receipt within a reasonable timeframe and keeping you informed of the fix's progress before any public disclosure.
-- Once a fix is published, we document the nature of the risk and the remediation in the [`CHANGELOG.md`](./CHANGELOG.md), in the same summarized spirit as this document.
+- Once a fix is published, we document the nature of the risk and the remediation in the release notes of the tag concerned ([GitHub Releases](../../releases)), in the same summarized spirit as this document.
 
 ---
 

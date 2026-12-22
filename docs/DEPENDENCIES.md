@@ -125,7 +125,7 @@ la détection). À décider.
 
 ## Phase 2 ter — mise à jour des dépendances (2026-10-06)
 
-Méthode : `docs/maintenance-dependances.md`. Inventaire complet : `docs/phase-2-ter-dependances.md`. Sources interrogées le 2026-10-06 :
+Méthode : `docs/maintenance-dependances.md`. Inventaire complet : `docs/archives/comptes-rendus/phase-2-ter-dependances.md`. Sources interrogées le 2026-10-06 :
 API JSON de PyPI (`tools/dependencies/outdated.py`), API OSV, versions GitHub et notes de version, `docker buildx imagetools inspect`,
 python.org. Scans des images finales : `pip-audit` 2.10.1 (OSV) sur les environnements installés, `trivy` 0.75.0 (HIGH, CRITICAL).
 **Aucune nouvelle dépendance**. Licences relues sur PyPI (`license_expression`, à défaut `license` ou classificateurs) pour chaque paquet
@@ -355,7 +355,7 @@ avec CC-BY 2.0 et l'ODC-BY ; elle n'impose que la mention de la source, présent
 
 Branche `feat/maintenance-2026-12` (depuis `feat/ext46`). Versions et condensats vérifiés à la source le 2026-12-18 (versions GitHub,
 `docker buildx imagetools inspect`) ; trivy (`aquasec/trivy@sha256:8f6bb947…`, base du jour) avant et après chaque lot ; compte rendu :
-`docs/phase-maintenance-report.md`. Retour arrière : `docker-compose.rollback-maint.yml` (testé dans les deux sens).
+`docs/archives/comptes-rendus/phase-maintenance-report.md`. Retour arrière : `docker-compose.rollback-maint.yml` (testé dans les deux sens).
 
 ### Lot 1 — Traefik
 

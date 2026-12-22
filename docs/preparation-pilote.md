@@ -1,7 +1,9 @@
 # Dossier de préparation du pilote
 
-État au 2026-12-22 (dernière mise à jour), fin de la passe finale du prototype. Ce dossier reprend D-045 (`docs/DECISIONS.md`)
-**par interlocuteur** : ce qu'il faut décider ou vérifier, et pourquoi. Le numéro entre parenthèses est celui de D-045. Installation : [`deploiement-pilote.md`](./deploiement-pilote.md).
+État au 2026-12-22 (dernière mise à jour), fin de la passe finale du prototype. Ce dossier est la **référence de D-045**
+(décision humaine du 2026-12-22) : il en reprend les points **par interlocuteur**, ce qu'il faut décider ou vérifier, et pourquoi. Le numéro
+entre parenthèses est celui du point de D-045 (« D-045 point 29 » reste valable) ; les points réglés ou sans objet sont au §10. Texte
+d'origine de D-045 : [`archives/DECISIONS-detail.md`](archives/DECISIONS-detail.md#d-045--préparation-du-pilote--liste-consignée-le-2026-10-06-décisions-humaines-à-prendre-sauf-mention). Installation : [`deploiement-pilote.md`](./deploiement-pilote.md).
 Version anglaise : [`pilot-preparation.md`](./pilot-preparation.md).
 
 **Règle** : aucune donnée réelle avant le pentest et la levée des points marqués **Bloquant**.
@@ -179,3 +181,20 @@ EXT-E-17, EXT-E-27 ; EXT-85 accepté, §7 ; EXT-05 réglé, §5). **Classement v
 | À vérifier au test manuel | EXT-E-14 (verrouillage de session sous Windows et Edge) | Sur un poste du pilote |
 | Exploitation | EXT-01 (images construites localement, non publiées), EXT-06 (nom du projet Compose et chemins fixes), EXT-25 (hôte sans swap) | Repris dans le guide de déploiement : nom `obfusk8`, chemins, dimensionnement de l'hôte |
 | Laboratoire ou tests seulement | EXT-63, EXT-65, EXT-69, EXT-E-03, EXT-E-13, EXT-E-25, EXT-E-26 | Aucune action pour le pilote |
+
+## 10. Points de D-045 réglés ou repris ailleurs
+
+Pour que chaque numéro de D-045 ait sa place ici. État au 2026-12-22.
+
+| Point | Objet | État |
+|---|---|---|
+| 1 | Phase 2 ter validée et fusionnée | Fait le 2026-10-07 (`5873e0e`) |
+| 2 | EXT-51 et EXT-47 (quota, identité obligatoire des documents) | Traités par la phase « disponibilité » (D-048, D-050) ; risque résiduel EXT-59, §7 |
+| 3 | Exposition de Keycloak (EXT-54, EXT-55) | Sans objet pour le pilote : Keycloak réservé au laboratoire (D-046) |
+| 8 | Avertissement aux utilisateurs pilotes : révision obligatoire, faux négatifs connus | Repris au §6 (formation des agents) |
+| 13 | API texte désactivée sauf si le pilote inclut l'extension | Le pilote inclut l'extension (§1) : API texte activée |
+| 18 | Option 2 de D-010 : jeton OIDC propre à l'extension | Fait et prouvé au laboratoire (D-057) ; reste la configuration chez le fournisseur de l'établissement (§2, points 4 et 24) |
+| 19 | Effacement automatique au verrouillage et après inactivité | Fait (extension D-014, D-058) ; vérification sous Windows et Edge : point 27, §2 |
+| 21 | Émetteur OIDC en HTTPS obligatoire | Fait : toute construction de l'extension exige un émetteur `https:` (extension D-019) |
+| 28 | Images insérées des pages texte d'un PDF lues | Fait au lot 3 de la passe finale (D-080, validée le 2026-12-21) |
+| 29 | Limite de temps réellement appliquée au traitement d'un document | Fait au lot 2 de la passe finale (D-079, validée le 2026-12-21) |

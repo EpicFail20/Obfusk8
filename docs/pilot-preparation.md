@@ -1,7 +1,9 @@
 # Pilot preparation file
 
-State as of 2026-12-22 (last update), end of the prototype's final pass. This file takes up D-045 (`docs/DECISIONS.md`, in French)
-**by stakeholder**: what has to be decided or checked, and why. The number in brackets is D-045's. Installation:
+State as of 2026-12-22 (last update), end of the prototype's final pass. This file is **the reference for D-045**
+(human decision of 2026-12-22): it takes up its items **by stakeholder**, what has to be decided or checked, and why. The number in
+brackets is the D-045 item number ("D-045 item 29" remains valid); items settled or no longer applicable are in §10. Original text of
+D-045, in French: [`archives/DECISIONS-detail.md`](archives/DECISIONS-detail.md#d-045--préparation-du-pilote--liste-consignée-le-2026-10-06-décisions-humaines-à-prendre-sauf-mention). Installation:
 [`pilot-deployment.md`](./pilot-deployment.md). French version: [`preparation-pilote.md`](./preparation-pilote.md).
 
 **Rule**: no real data before the pentest and before the items marked **Blocking** are cleared.
@@ -138,7 +140,7 @@ component; only ports 80 and 443 open, on `BIND_ADDRESS`. Checks, command by com
 oauth2-proxy, `app`, identity provider): analysis within 24 working hours, fix within 72 h if the organization is exposed. trivy and OSV
 are not enough: also read the projects' advisories (EXT-86).
 
-**Update procedure** (details: [`dependency-maintenance.md`](./dependency-maintenance.md)):
+**Update procedure** (details, in French: [`maintenance-dependances.md`](./maintenance-dependances.md)):
 1. check the advisory, the fixed version and the digest **at the source**;
 2. tag the images in service and back up (audit log, `.env`, secrets);
 3. change the versions, rebuild, scan with trivy;
@@ -177,3 +179,20 @@ EXT-E-17, EXT-E-27; EXT-85 accepted, §7; EXT-05 settled, §5). **Classification
 | To check in the manual test | EXT-E-14 (session lock under Windows and Edge) | On a pilot workstation |
 | Operations | EXT-01 (images built locally, not published), EXT-06 (Compose project name and fixed paths), EXT-25 (host without swap) | Covered in the deployment guide: name `obfusk8`, paths, host sizing |
 | Lab or tests only | EXT-63, EXT-65, EXT-69, EXT-E-03, EXT-E-13, EXT-E-25, EXT-E-26 | No action for the pilot |
+
+## 10. D-045 items settled or covered elsewhere
+
+So that every D-045 number has its place here. State as of 2026-12-22.
+
+| Item | Subject | State |
+|---|---|---|
+| 1 | Phase 2 ter validated and merged | Done on 2026-10-07 (`5873e0e`) |
+| 2 | EXT-51 and EXT-47 (quota, mandatory identity for documents) | Handled by the "availability" phase (D-048, D-050); residual risk EXT-59, §7 |
+| 3 | Keycloak exposure (EXT-54, EXT-55) | Not applicable to the pilot: Keycloak is lab-only (D-046) |
+| 8 | Warning to pilot users: mandatory review, known false negatives | Covered in §6 (agent training) |
+| 13 | Text API disabled unless the pilot includes the extension | The pilot includes the extension (§1): text API enabled |
+| 18 | Option 2 of D-010: the extension's own OIDC token | Done and proven in the lab (D-057); the configuration at the organisation's provider remains (§2, items 4 and 24) |
+| 19 | Automatic erasure on lock and after inactivity | Done (extension D-014, D-058); check under Windows and Edge: item 27, §2 |
+| 21 | OIDC issuer over HTTPS mandatory | Done: every build of the extension requires an `https:` issuer (extension D-019) |
+| 28 | Embedded images of PDF text pages read | Done in lot 3 of the final pass (D-080, validated on 2026-12-21) |
+| 29 | Time limit actually enforced on document processing | Done in lot 2 of the final pass (D-079, validated on 2026-12-21) |

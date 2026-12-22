@@ -4,6 +4,8 @@ Ce document résume les principales protections mises en place dans ce projet, l
 
 Il s'agit d'une **synthèse volontairement résumée** d'un audit de sécurité interne, itératif et approfondi. Les détails techniques permettant de reproduire une faille ne sont pas publiés ici, y compris pour les points déjà corrigés — seuls la nature du risque et le principe du correctif sont donnés.
 
+Architecture détaillée (composants, flux, modèle de menace, chaque mesure et le test qui la vérifie) : [`docs/architecture.md`](./docs/architecture.md) ; constats ouverts et risques acceptés : [`docs/FINDINGS.md`](./docs/FINDINGS.md) ; périmètre du test d'intrusion : [`docs/perimetre-pentest.md`](./docs/perimetre-pentest.md).
+
 ## Sommaire
 
 - [Principes de conception](#principes-de-conception)
@@ -131,7 +133,7 @@ Si vous découvrez une vulnérabilité dans ce projet, merci de la signaler de m
 
 - https://github.com/EpicFail20/obfusk8/security/advisories/new
 - Nous nous engageons à accuser réception dans un délai raisonnable et à vous tenir informé de l'avancement du correctif avant toute divulgation publique.
-- Une fois un correctif publié, nous documentons la nature du risque et la remédiation dans le [`CHANGELOG.md`](./CHANGELOG.md), dans le même esprit résumé que ce document.
+- Une fois un correctif publié, nous documentons la nature du risque et la remédiation dans les notes de version de l'étiquette concernée ([Releases GitHub](../../releases)), dans le même esprit résumé que ce document.
 
 ---
 

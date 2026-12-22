@@ -1,6 +1,6 @@
 # Text API benchmarks
 
-> Version française : [`README.md`](./README.md).
+> Version française : [`README.md`](../../../benchmarks/README.md).
 
 **Quality** (recall, precision) and **latency** measurements of the extension's text API (`/api/v1/`, see `docs/api-extension.en.md`),
 always **through the full stack**: Traefik, oauth2-proxy, Keycloak, `app` under the enforcing seccomp profile, `presidio-analyzer`.

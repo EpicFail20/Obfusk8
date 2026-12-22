@@ -245,7 +245,7 @@ before downloading.
 
 **Timeouts**: Traefik 3.7 sets none on waiting for the response (`writeTimeout` 0, `responseHeaderTimeout` 0, defaults);
 `readTimeout` (60 s by default) bounds **reading the request**, body included. Measurements and the client's timeout: the phase report
-(`docs/phase-documents-report.md`).
+(`docs/archives/comptes-rendus/phase-documents-report.md`).
 
 ### 2.5 Security events: `POST /api/v1/events` (final pass, lot 4; D-045 point 36, D-081)
 

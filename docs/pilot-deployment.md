@@ -122,7 +122,7 @@ openssl s_client -connect <APP_DOMAIN>:443 -servername <APP_DOMAIN> </dev/null 2
 identity provider): analysis within 24 working hours, fix within 72 hours when exposed. trivy and OSV are not enough: read the projects'
 own advisories too (`tools/dependencies/advisories.py`).
 
-**Update, step by step** (commands: [`dependency-maintenance.md`](./dependency-maintenance.md)): check the advisory, the fixed version and
+**Update, step by step** (commands: [`maintenance-dependances.md`](./maintenance-dependances.md), in French): check the advisory, the fixed version and
 the digest at the source; tag the images in service and back up; change the versions, rebuild, scan with trivy; replay the test suites and
 benchmarks **on a test machine**; put into production, check sign-in and a fictitious document; roll back at the slightest difference;
 record it in `DEPENDENCIES.md`.

@@ -248,7 +248,7 @@ fichier final (PDF, image) avant téléchargement.
 
 **Délais d'attente** : Traefik 3.7 n'en impose aucun à l'attente de la réponse (`writeTimeout` 0, `responseHeaderTimeout` 0, valeurs
 par défaut) ; `readTimeout` (60 s par défaut) borne la **lecture de la requête**, corps compris. Mesures et délai du client : compte rendu
-de la phase (`docs/phase-documents-report.md`).
+de la phase (`docs/archives/comptes-rendus/phase-documents-report.md`).
 
 ### 2.5 Événements de sécurité : `POST /api/v1/events` (passe finale, lot 4 ; D-045 point 36, D-081)
 

@@ -1,6 +1,6 @@
 # Bancs d'essai de l'API texte
 
-> English version: [`README.en.md`](./README.en.md).
+> Document interne, en français seulement (D-090) ; ancienne traduction anglaise, non tenue à jour : [`benchmarks-README.en.md`](../docs/archives/traductions/benchmarks-README.en.md).
 
 Mesures de **qualité** (rappel, précision) et de **latence** de l'API texte de l'extension (`/api/v1/`, voir `docs/api-extension.md`),
 toujours **à travers toute la pile** : Traefik, oauth2-proxy, Keycloak, `app` sous le profil seccomp bloquant, `presidio-analyzer`.

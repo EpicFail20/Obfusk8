@@ -1,0 +1,178 @@
+# Décisions structurantes — registre
+
+Une ligne par décision : ce qui est décidé et son état. Le texte complet des décisions D-001 à D-089 (contexte, alternatives écartées,
+conséquences) est dans [`archives/DECISIONS-detail.md`](archives/DECISIONS-detail.md), tel qu'il était le 2026-12-22 ; le numéro de chaque
+ligne y renvoie. Les décisions prises depuis ont leur texte complet à la fin de ce fichier.
+
+États : **En vigueur** · **En partie remplacée** ou **Remplacée** (par la décision citée) · **Reportée** · **Exécutée** (décision ponctuelle,
+réalisée, gardée pour mémoire) · **À confirmer** (proposée par une session, validation humaine non retrouvée par écrit).
+
+Une décision nouvelle (`CLAUDE.md` §4) : une ligne dans le tableau de son thème, et son texte complet (contexte, décision, alternatives
+écartées, conséquences) dans la dernière section. Une décision qui en remplace une autre le dit, et l'état de l'ancienne est mis à jour.
+
+## API texte et contrat de l'extension
+
+Contrat de référence : [`api-extension.md`](api-extension.md).
+
+| # | État | Décision |
+|---|---|---|
+| [D-001](archives/DECISIONS-detail.md#d-001--préfixe-versionné-apiv1--validée-2026-10-02-validation-humaine-de-létape-b) | En vigueur | Routes versionnées `/api/v1/` ; `api_version` majeure.mineure dans `/version` (mineure : ajout compatible ; majeure : nouveau préfixe). |
+| [D-002](archives/DECISIONS-detail.md#d-002--positions-en-points-de-code-et-en-unités-utf-16--validée-2026-10-02-validation-humaine-de-létape-b) | En vigueur | Positions renvoyées en points de code **et** en unités UTF-16, calculées sur la chaîne reçue. |
+| [D-003](archives/DECISIONS-detail.md#d-003--pas-de-score-dans-les-réponses--validée-2026-10-02-validation-humaine-de-létape-b) | En vigueur | Aucun score dans les réponses (scores non calibrés, doctrine §0.2). |
+| [D-004](archives/DECISIONS-detail.md#d-004--marqueurs-type_n-fusion-des-chevauchements--validée-2026-10-02-format-type_n-retenu) | En vigueur | Marqueurs `⟦TYPE_N⟧` ; même valeur, même marqueur ; chevauchements fusionnés (union). |
+| [D-005](archives/DECISIONS-detail.md#d-005--503-et-non-502-quand-presidio-est-indisponible-sur-les-routes-v1--validée-2026-10-02-validation-humaine-de-létape-b) | En vigueur | 503 avec `Retry-After` quand l'analyseur est indisponible, sur les routes v1 (le flux documents garde 502). |
+| [D-006](archives/DECISIONS-detail.md#d-006--plafond-de-corps-propre-aux-routes-v1-dérivé-de-max_text_chars--validée-2026-10-02-validation-humaine-de-létape-b) | En vigueur | Plafond de corps des routes v1 dérivé de `MAX_TEXT_CHARS` (12 × + 4 096 octets), contrôlé dans la route et en bordure. |
+| [D-007](archives/DECISIONS-detail.md#d-007--journal-daudit-séparé-audit-extensionlog--validée-2026-10-02-réponse-humaine-à-létape-a) | En vigueur | Journal d'audit séparé `audit-extension.log`, rotation indépendante. |
+| [D-008](archives/DECISIONS-detail.md#d-008--limitation-de-débit-par-utilisateur-x-auth-request-user--validée-2026-10-02-validation-humaine-de-létape-b) | En vigueur | Limitation de débit par utilisateur (`X-Auth-Request-User`, reposé par le forwardAuth). |
+| [D-009](archives/DECISIONS-detail.md#d-009--analyse-du-corps-dans-la-route-sans-le-422-par-défaut-de-fastapi--validée-2026-10-02-validation-humaine-de-létape-b) | En vigueur | Corps analysé dans la route, erreurs génériques traduites ; jamais le 422 de FastAPI qui recopie l'entrée. |
+| [D-011](archives/DECISIONS-detail.md#d-011--révision-humaine-déléguée-à-lextension--validée-2026-10-02-réponse-humaine-à-létape-a) | En vigueur | Révision humaine déléguée à l'extension ; l'API renvoie des positions exploitables. |
+| [D-012](archives/DECISIONS-detail.md#d-012--propagation-des-valeurs-exactes-à-tous-les-types-routes-texte--validée-2026-10-02-validation-humaine-de-létape-b) | En vigueur | Toute autre occurrence exacte d'une valeur détectée est signalée, quel que soit son type (3 caractères au moins). |
+| [D-013](archives/DECISIONS-detail.md#d-013--source-de-presidio_version--validée-2026-10-02-validation-humaine-de-létape-b) | En vigueur | `presidio_version` : empreinte des reconnaisseurs chargés (`detection_config`) plutôt qu'un numéro de version. |
+| [D-015](archives/DECISIONS-detail.md#d-015--reconnaisseurs-propres-à-lapi-texte-dans-appthemesextension--validée-2026-10-02-validation-humaine-de-létape-b) | En vigueur | Reconnaisseurs propres à l'API texte dans `app/themes/extension/` (secrets, carte, NIR), envoyés comme reconnaisseurs ponctuels. |
+| [D-030](archives/DECISIONS-detail.md#d-030--detection_config-inclut-une-version-de-la-normalisation--décision-humaine-du-2026-10-05-phase-21) | En vigueur | `detection_config` inclut une version de la normalisation. |
+| [D-031](archives/DECISIONS-detail.md#d-031--type-retenu-lors-dun-chevauchement--décision-humaine-du-2026-10-05-phase-21) | En vigueur | Chevauchement : type le plus spécifique selon un ordre fixe ; la zone masquée reste l'union. |
+
+## Authentification et identité
+
+Guide : [`extension-oidc.md`](extension-oidc.md) ; note DPO : [`audit-identite.md`](audit-identite.md).
+
+| # | État | Décision |
+|---|---|---|
+| [D-010](archives/DECISIONS-detail.md#d-010--authentification-de-lextension--options-pour-la-phase-suivante--option-1-retenue-pour-la-phase-2-d-020--options-2-et-3-ouvertes-début-de-phase-3) | Remplacée par D-020, D-054, D-057 | Options d'authentification de l'extension : option 1 (401 brut, D-020), option 3 pour le prototype (D-054), option 2 pour la production (D-057). |
+| [D-020](archives/DECISIONS-detail.md#d-020--authentification-de-lextension-en-phase-2--401-en-texte-brut--validée-décision-humaine-du-2026-10-04) | En vigueur | Routes v1 sans `oauth2-errors` : 401 en texte brut, le client se fie au code HTTP seul. |
+| [D-035](archives/DECISIONS-detail.md#d-035--comptes-sans-courriel-et-identité-obligatoire-sur-apiv1--décision-humaine-du-2026-10-05) | En vigueur | Comptes sans courriel admis ; 403 sur `/api/v1/` si l'identité est vide. |
+| [D-057](archives/DECISIONS-detail.md#d-057--phase--option-2---décisions-de-létape-a--décision-humaine-du-2026-10-12) | En vigueur | Option 2 : jeton OIDC propre à l'extension, audience exacte `EXTENSION_OIDC_AUDIENCE`, identité = `sub` dans tous les flux. |
+| [D-058](archives/DECISIONS-detail.md#d-058--décisions-sur-le-compte-rendu-de-la-phase--option-2---décision-humaine-du-2026-10-12) | En vigueur | `prompt=login` à chaque connexion interactive ; inactivité 60 min par défaut ; l'échéance du travail n'efface pas la connexion ; une seule inscription Entra ID (EXT-68). |
+| [D-059](archives/DECISIONS-detail.md#d-059--écarts-de-la-note-de-fin-de-phase--option-2---décision-humaine-du-2026-10-12) | En vigueur | `oidc.scopes` (sans `offline_access`) ; journal d'oauth2-proxy sans courriel (EXT-67). |
+| [D-060](archives/DECISIONS-detail.md#d-060--retours-du-test-manuel-de-la-phase--option-2---décision-humaine-du-2026-10-13) | En vigueur | Retours du test manuel de l'option 2 : renouvellement silencieux diagnostiqué (extension EXT-E-15), points pilote 26 et 27. |
+| [D-077](archives/DECISIONS-detail.md#d-077--ext-80--vérification-dazp-par-lapplication--décision-humaine-du-2026-12-20) | En vigueur | Client émetteur du jeton (`azp`, `appid` chez Entra ID) vérifié contre `EXTENSION_ALLOWED_AZP` (EXT-80, réalisé à la passe finale). |
+| [D-086](archives/DECISIONS-detail.md#d-086--consultation-de-laudit-réservée-aux-administrateurs--fastapi-01632--cible-de-fusion-décisions-humaines-du-2026-12-22) | En vigueur | `/api/audit` réservée aux groupes `AUDIT_ADMIN_GROUPS`, fermée par défaut ; FastAPI 0.163.2 sans télémétrie ; cible de fusion. |
+| [D-087](archives/DECISIONS-detail.md#d-087--corrections-du-dossier-de-préparation-du-pilote-décision-humaine-du-2026-12-22) | En vigueur | Corrections du dossier du pilote : distribution interne de l'extension, groupes Entra ID affectés à l'application, journaux. |
+| [D-089](archives/DECISIONS-detail.md#d-089--validations--repli-par-rôles-vérifié-au-laboratoire--périmètre-du-pentest-décisions-humaines-du-2026-12-22) | En vigueur | Validations du 2026-12-22 ; repli par rôles d'application (sans licence P1) vérifié au laboratoire ; périmètre du pentest. |
+
+## Détection
+
+Pistes ouvertes : [`BACKLOG-detection.md`](BACKLOG-detection.md).
+
+| # | État | Décision |
+|---|---|---|
+| [D-014](archives/DECISIONS-detail.md#d-014--normalisation-unicode-supplémentaire--validée-2026-10-04-décision-humaine-de-létape-a-de-la-phase-2--mise-en-œuvre-en-phase-2-étape-b) | En vigueur | Normalisation Unicode supplémentaire seulement après mesure, toujours avec table de correspondance des positions. |
+| [D-017](archives/DECISIONS-detail.md#d-017--module-regex-de-développement-à-la-version-de-lanalyseur--validée-par-délégation-étape-d-2026-10-02) | En vigueur | Module `regex` de développement à la version de l'analyseur (parité du moteur de motifs). |
+| [D-018](archives/DECISIONS-detail.md#d-018--heuristiques-des-affectations-de-secrets--validée-par-délégation-étape-d-2026-10-02) | En vigueur | Secrets en affectation : seule la valeur est marquée ; références et littéraux exclus. |
+| [D-027](archives/DECISIONS-detail.md#d-027--filtre-propn-ext-18-conservé-à-titre-provisoire--décision-humaine-du-2026-10-05) | En vigueur | Filtre PROPN (EXT-18) gardé à titre provisoire ; décision définitive reportée après le pilote (D-083). |
+| [D-028](archives/DECISIONS-detail.md#d-028--détection-des-secrets-étendue-à-tous-les-flux-ext-42--décision-humaine-du-2026-10-05-phase-21) | Reportée (D-039, D-083) | Secrets étendus au flux documents (EXT-42), après mesure des faux positifs. |
+| [D-029](archives/DECISIONS-detail.md#d-029--jonction-des-lignes-dun-même-bloc-pdf-pour-lanalyse-ext-41--décision-humaine-du-2026-10-05-phase-21) | Reportée (D-039, D-083) | Jonction des lignes d'un même bloc PDF pour l'analyse (EXT-41). |
+| [D-032](archives/DECISIONS-detail.md#d-032--motif--titre-ou-fonction--prénom-nom--ext-32--décision-humaine-du-2026-10-05-phase-21) | Reportée (D-039, D-083) | Motif « titre ou fonction + Prénom Nom » (EXT-32). |
+| [D-034](archives/DECISIONS-detail.md#d-034--zone--antécédents--disparue--écart-accepté--décision-humaine-du-2026-10-05) | Exécutée | Zone « Antécédents » disparue après la recomposition NFD : écart accepté. |
+| [D-038](archives/DECISIONS-detail.md#d-038--jeu-de-test-indépendant-holdout-hors-dépôt--décision-humaine-du-2026-10-05) | En vigueur | Jeu de test indépendant hors dépôt (`~/obfusk8-holdout.jsonl`), chiffres agrégés seulement. |
+| [D-039](archives/DECISIONS-detail.md#d-039--priorité-au-prototype-sûr--phase-21-annulée--décision-humaine-du-2026-10-05) | En vigueur | Priorité au prototype sûr ; qualité de détection en amélioration continue ; phase 2.1 annulée. |
+| [D-064](archives/DECISIONS-detail.md#d-064--ext-46-noms-tapés-en-minuscules-et-effacements-de-lextension--décisions-humaines-du-2026-12-18) | En vigueur | EXT-46 (noms en minuscules) : indices de noms pour l'API texte ; effacements de l'extension. |
+| [D-065](archives/DECISIONS-detail.md#d-065--décisions-sur-le-compte-rendu-de-la-phase--ext-46-et-nouveau-travail---décision-humaine-du-2026-12-18) | En vigueur | Indices de noms validés (API texte seulement) ; mots de fonction hospitaliers ; aucun pilote avec une HIGH ou CRITICAL corrigeable. |
+| [D-083](archives/DECISIONS-detail.md#d-083--priorités-lot-5-retiré-lot-6-obligatoire--décisions-humaines-du-2026-12-21) | En vigueur | Détection reportée après le pilote (lot 5 retiré) ; lot 6 de sécurité obligatoire. |
+
+## Documents
+
+Flux décrits dans [`architecture.md`](architecture.md#3-flux).
+
+| # | État | Décision |
+|---|---|---|
+| [D-019](archives/DECISIONS-detail.md#d-019--un-fil-dexécution-unique-pour-tout-usage-de-pymupdf--validée-décision-humaine-du-2026-10-04) | En vigueur | Un fil d'exécution unique pour tout usage de PyMuPDF. |
+| [D-023](archives/DECISIONS-detail.md#d-023--documents--lextension-redirige-vers-linterface-existante--consignée-décision-humaine-du-2026-10-04) | Remplacée par D-061, D-068 | L'extension redirigeait vers l'interface web pour les documents. |
+| [D-026](archives/DECISIONS-detail.md#d-026--repli-de-localisation-pdf-par-positions-de-caractères-ext-35-et-correction-dext-37--validée-décision-humaine-du-2026-10-04) | En vigueur | Repli de localisation PDF par positions de caractères (EXT-35) ; correction d'EXT-37. |
+| [D-048](archives/DECISIONS-detail.md#d-048--décisions-sur-létape-a-de-la-phase--disponibilité---décision-humaine-du-2026-10-07) | En partie remplacée par D-063 | Phase « disponibilité » : quota par utilisateur, annulation, contrôle d'origine ; relais 8080 de Keycloak remplacé par 443 (D-063). |
+| [D-050](archives/DECISIONS-detail.md#d-050--mise-en-œuvre-de-la-phase--disponibilité---décisions-de-la-session-du-2026-10-07-à-valider-par-lhumain) | En vigueur (validée par D-051 point 1) | Mise en œuvre de la disponibilité : ordre des contrôles, `doc-auth-errors` (EXT-57) ; code dans `main.py` (règle remplacée par D-051 point 5). |
+| [D-068](archives/DECISIONS-detail.md#d-068--phase--documents-dans-lextension---décisions-humaines-du-2026-12-18) | En vigueur | Documents dans l'extension : onglet authentifié par jeton, traitement sur le serveur, `ENABLE_DOCUMENTS_API`. |
+| [D-069](archives/DECISIONS-detail.md#d-069--décisions-sur-le-compte-rendu-de-la-phase--documents---décision-humaine-du-2026-12-19) | En vigueur | Pages numérisées lues par l'OCR (EXT-74) ; coût d'entrée d'un PDF (EXT-75) ; téléchargement réservé au propriétaire (EXT-76). |
+| [D-070](archives/DECISIONS-detail.md#d-070--décisions-sur-le-compte-rendu-complémentaire-d-069--décision-humaine-du-2026-12-19) | En partie remplacée par D-079 | PDF « avec recherche » traités comme images ; seuil de 45 000 caractères relevé à 60 000 (D-079). |
+| [D-071](archives/DECISIONS-detail.md#d-071--photos-de-documents-enregistrées-en-pdf--lecture-orientée-redressée-doublée-et-refus-dune-lecture-insuffisante--2026-12-19) | En vigueur | Page image : orientation, redressement, double lecture, refus d'une lecture insuffisante. |
+| [D-072](archives/DECISIONS-detail.md#d-072--décisions-sur-le-compte-rendu-des-retours-du-2026-12-19--images-déposées-lues-comme-les-pages-image-ext-78--2026-12-19) | En partie remplacée par D-073 | Images déposées lues comme les pages image (EXT-78) ; le refus d'une image sans texte est remplacé par la confirmation (D-073). |
+| [D-073](archives/DECISIONS-detail.md#d-073--image-sans-texte-lisible-confirmée-par-lagent--comptage-par-zone--décision-humaine-du-2026-12-19) | En vigueur | Image sans texte lisible générée seulement après la confirmation explicite de l'agent ; comptage par zone. |
+| [D-079](archives/DECISIONS-detail.md#d-079--passe-finale-lot-2--documents-interruptibles-et-en-arrière-plan--choix-proposés-2026-12-20-à-valider) | En vigueur (validée le 2026-12-21) | Lot 2 : un processus fils par document, tué à l'échéance ; travail en arrière-plan ; `MAX_PDF_ANALYSIS_CHARS` à 60 000. |
+| [D-080](archives/DECISIONS-detail.md#d-080--passe-finale-lot-3--images-insérées-dans-les-pages-texte--choix-proposés-2026-12-21-à-valider) | En vigueur (validée le 2026-12-21) | Lot 3 : images insérées des pages texte lues dans leur région affichée. |
+| [D-082](archives/DECISIONS-detail.md#d-082--contenu-caché-des-fichiers-finaux-ext-81-à-ext-84--validé-par-lhumain-le-2026-12-21-changements-visibles-compris) | En vigueur | Contenu caché des fichiers finaux retiré par listes blanches (EXT-81 à EXT-84). |
+| [D-084](archives/DECISIONS-detail.md#d-084--graphiques-et-smartart-des-docx-retirés-sauf-choix-de-lagent-ext-83--jeu-indépendant--lot-6--décisions-humaines-du-2026-12-21) | En vigueur | Graphiques et SmartArt des DOCX retirés sauf choix de l'agent (EXT-83) ; jeu indépendant ; lot 6. |
+
+## Extension (côté serveur)
+
+Décisions propres à l'extension : registre du dépôt `obfusk8-extension`.
+
+| # | État | Décision |
+|---|---|---|
+| [D-022](archives/DECISIONS-detail.md#d-022--modèle-de-menace-de-lextension--consignée-décision-humaine-du-2026-10-04) | En vigueur | Modèle de menace de l'extension : erreur humaine et contournement trop aisé, pas l'initié déterminé. |
+| [D-024](archives/DECISIONS-detail.md#d-024--mode-forcé--contrôle-des-dépôts-de-fichiers-par-suivi-des-téléchargements--consignée-décision-humaine-du-2026-10-04) | Remplacée par D-056 | Mode forcé par suivi des téléchargements ; remplacé par le mode à part entière (D-056) et la reconnaissance par empreinte (extension D-026). |
+| [D-054](archives/DECISIONS-detail.md#d-054--phase-3-prototype-de-lextension--décisions-de-létape-a--décision-humaine-du-2026-10-07) | En vigueur | Phase 3 : prototype authentifié par cookie de session (option 3), dépôt séparé, pseudonymisation dans l'extension à partir de `/analyze`, liste blanche d'origines. |
+| [D-055](archives/DECISIONS-detail.md#d-055--mise-en-œuvre-de-la-phase-3-côté-serveur--décisions-de-la-session-du-2026-10-07-à-valider-par-lhumain) | À confirmer | Mise en œuvre de la phase 3 côté serveur (règle d'origine, bancs, certificat du laboratoire). |
+| [D-056](archives/DECISIONS-detail.md#d-056--mode-forcé--mode-à-part-entière-configurable-par-létablissement--décision-humaine-du-2026-10-12-consignée-non-implémentée) | En vigueur | Mode forcé : trois modes (guidé, averti, forcé) choisis par l'établissement. |
+| [D-061](archives/DECISIONS-detail.md#d-061--feuille-de-route-révisée---documents-dans-lextension---décision-humaine-du-2026-10-13-consignée-non-implémentée) | En vigueur | Feuille de route : documents dans l'extension, traitement sur le serveur. |
+| [D-074](archives/DECISIONS-detail.md#d-074--phase--firefox---origine-de-lextension-firefox--décisions-humaines-du-2026-12-20-étude-validée) | En vigueur | Firefox : origine `moz-extension://<UUID fixé par la stratégie>`, listée exactement ; jeton toujours exigé. |
+| [D-075](archives/DECISIONS-detail.md#d-075--client-keycloak-de-test-de-lextension-laboratoire-seulement--décision-humaine-du-2026-12-20-extension-d-030) | En vigueur | Client Keycloak de test `obfusk8-extension-test` (jetons de 120 s), laboratoire seulement. |
+| [D-076](archives/DECISIONS-detail.md#d-076--référence-daudience-versionnée-dans-le-banc--lot-choretests-rapides-validé--décision-humaine-du-2026-12-20) | En vigueur | Référence d'audience versionnée dans le banc (`e2e_extension_oidc.py tokens`) ; lot `chore/tests-rapides` validé. |
+| [D-081](archives/DECISIONS-detail.md#d-081--passe-finale-lot-4--journal-des-événements-de-sécurité-de-lextension--choix-proposés-2026-12-21-à-valider) | En vigueur (validée le 2026-12-21) | Lot 4 : journal des événements de sécurité de l'extension (`POST /api/v1/events`, `ENABLE_SECURITY_EVENTS`). |
+
+## Infrastructure, images et maintenance
+
+Procédures : [`maintenance-dependances.md`](maintenance-dependances.md), [`DEPENDENCIES.md`](DEPENDENCIES.md), [`../seccomp/README.md`](../seccomp/README.md).
+
+| # | État | Décision |
+|---|---|---|
+| [D-016](archives/DECISIONS-detail.md#d-016--tests-exécutés-dans-un-conteneur-jetable-sous-le-profil-seccomp--validée-2026-10-02-validation-humaine-de-létape-b) | Remplacée par D-016 (mise à jour) | Tests dans un conteneur jetable sous le profil seccomp. |
+| [D-016 (mise à jour)](archives/DECISIONS-detail.md#d-016-mise-à-jour--tests-montés-dans-un-conteneur-jetable-de-limage-de-production--phase-2-bis-2026-10-05) | En vigueur | D-016 (mise à jour) : `app/run-tests.sh`, conteneur jetable de l'image de production, tests montés en lecture seule. |
+| [D-033](archives/DECISIONS-detail.md#d-033--objectifs-de-latence-en-valeur-absolue--décision-humaine-du-2026-10-05) | En vigueur | Objectifs de latence en valeur absolue : p95 < 100 ms sous 2 000 caractères. |
+| [D-036](archives/DECISIONS-detail.md#d-036--latence-à-plusieurs-utilisateurs-acceptée-pour-un-pilote-restreint--décision-humaine-du-2026-10-05) | En vigueur | Latence à plusieurs utilisateurs acceptée pour un pilote restreint ; second worker réévalué avec les métriques du pilote. |
+| [D-037](archives/DECISIONS-detail.md#d-037--masquage-de-la-version-doauth2-proxy-ext-44--décision-humaine-du-2026-10-05) | En vigueur | Version d'oauth2-proxy masquée (`footer = "-"`, EXT-44). |
+| [D-040](archives/DECISIONS-detail.md#d-040--choix-de-létape-a-de-la-phase-2-bis--décision-humaine-du-2026-10-05) | En partie remplacée par D-052 | Phase 2 bis : `presidio-anonymizer` retiré, images épinglées par condensat ; Python 3.12 remplacé par 3.14 (D-052). |
+| [D-042](archives/DECISIONS-detail.md#d-042--publication-verrouillée--décision-humaine-du-2026-10-05) | En vigueur | Publication verrouillée : GitHub Actions désactivé, environnement `publication` protégé. |
+| [D-043](archives/DECISIONS-detail.md#d-043--choix-de-létape-a-de-la-phase-2-ter--décision-humaine-du-2026-10-06) | En partie remplacée par D-086 | Phase 2 ter : FastAPI gardé en 0.141.1 (télémétrie) ; remplacé par 0.163.2 sans télémétrie (D-086). |
+| [D-046](archives/DECISIONS-detail.md#d-046--keycloak-réservé-au-laboratoire--décision-humaine-du-2026-10-07) | En vigueur | Keycloak réservé au laboratoire ; pilote et production sur le fournisseur d'identité de l'établissement. |
+| [D-047](archives/DECISIONS-detail.md#d-047--publication-des-ports-sur-une-seule-adresse--décision-humaine-du-2026-10-07) | En vigueur | Ports publiés sur la seule adresse `BIND_ADDRESS`. |
+| [D-049](archives/DECISIONS-detail.md#d-049--secrets-du-laboratoire-jetables--décision-humaine-du-2026-10-07-risque-accepté-) | En vigueur | Secrets du laboratoire jetables (🟡) ; le pilote utilise des secrets neufs. |
+| [D-051](archives/DECISIONS-detail.md#d-051--décisions-sur-le-compte-rendu-de-la-phase--disponibilité---décision-humaine-du-2026-10-07) | En vigueur | D-050 validée ; EXT-59 et EXT-54 acceptés ; tout ensemble de code nouveau va dans un module de `app/`. |
+| [D-052](archives/DECISIONS-detail.md#d-052--décisions-sur-létape-a-de-la-phase--python---décision-humaine-du-2026-10-07) | En vigueur | Analyseur construit sur notre base (roue PyPI de Presidio), Python 3.14 dans les deux images. |
+| [D-053](archives/DECISIONS-detail.md#d-053--mise-en-œuvre-de-la-phase--python---décisions-de-la-session-du-2026-10-07-à-valider-par-lhumain) | À confirmer | Mise en œuvre de la phase « Python » (`open` refusé par seccomp, `check_lock.py`, workflow). |
+| [D-062](archives/DECISIONS-detail.md#d-062--décisions-sur-le-test-manuel-du-2026-10-13-et-reprise-après-cinq-semaines--décision-humaine-du-2026-11-29) | En vigueur | Reprise du 2026-11-29 : lot de sécurité des dépendances, Keycloak en HTTPS, plus de port 8080. |
+| [D-063](archives/DECISIONS-detail.md#d-063--mise-en-œuvre-du-point-2-de-d-062-keycloak-en-https--décisions-de-la-session-du-2026-11-29-à-valider-par-lhumain) | À confirmer | Mise en œuvre de Keycloak en HTTPS (443, SNI, console restreinte). |
+| [D-066](archives/DECISIONS-detail.md#d-066--phase--maintenance-de-sécurité--2026-12-18--choix-faits-pendant-la-phase) | En vigueur | Phase « maintenance de sécurité » : Python 3.14.11, images et paquets mis à jour. |
+| [D-067](archives/DECISIONS-detail.md#d-067--décisions-sur-le-compte-rendu-de-la-phase--maintenance-de-sécurité---décision-humaine-du-2026-12-18) | En vigueur | Vulnérabilités restantes (EXT-72, EXT-73) acceptées en attendant l'amont ; mises à jour reportées à la fin du prototype, puis cadence mensuelle. |
+| [D-085](archives/DECISIONS-detail.md#d-085--passe-finale-lot-6--correctifs-de-sécurité--choix-appliqués-2026-12-21-à-valider) | En vigueur (validée le 2026-12-22) | Lot 6 : correctifs de sécurité appliqués ; EXT-85 en 🟡. |
+
+## Organisation, phases et pilote
+
+Historique des phases : [`historique.md`](historique.md).
+
+| # | État | Décision |
+|---|---|---|
+| [D-021](archives/DECISIONS-detail.md#d-021--priorité-et-ordre-des-phases--consignée-décision-humaine-du-2026-10-04) | En vigueur | Sécurité en priorité absolue ; ordre des phases ; pentest externe avant toute donnée réelle. |
+| [D-025](archives/DECISIONS-detail.md#d-025--gestion-des-branches--consignée-décision-humaine-du-2026-10-04) | Remplacée par D-086, D-088 | Gestion des branches de la phase 2. |
+| [D-041](archives/DECISIONS-detail.md#d-041--fin-de-la-phase-2-bis--décision-humaine-du-2026-10-05) | Exécutée | Fin de la phase 2 bis : API texte désactivée jusqu'à la phase 3, PKCE S256, phase 2 ter décidée. |
+| [D-044](archives/DECISIONS-detail.md#d-044--décisions-sur-le-compte-rendu-de-la-phase-2-ter--décision-humaine-du-2026-10-06) | Exécutée | Décisions sur le compte rendu de la phase 2 ter : règle sur la lecture des secrets, cadence de maintenance. |
+| [D-045](archives/DECISIONS-detail.md#d-045--préparation-du-pilote--liste-consignée-le-2026-10-06-décisions-humaines-à-prendre-sauf-mention) | Référence : dossier du pilote | Liste de préparation du pilote. **Référence vivante : [`preparation-pilote.md`](preparation-pilote.md)**, qui garde la numérotation des points (décision humaine du 2026-12-22). |
+| [D-078](archives/DECISIONS-detail.md#d-078--passe-finale-du-prototype--plan-validé--décision-humaine-du-2026-12-20) | En vigueur | Passe finale du prototype : sept lots empilés, accords donnés d'avance. |
+| [D-088](archives/DECISIONS-detail.md#d-088--branches-crochets-git-licence-journaux-entra-id-sans-p1-distribution-interne-décisions-humaines-du-2026-12-22) | En vigueur | Branches et crochets git (avance rapide seulement), licence, journaux, Entra ID sans P1, distribution interne. |
+| [D-090](#d-090--rationalisation-de-la-documentation--décision-humaine-du-2026-12-22) | En vigueur | Rationalisation de la documentation (2026-12-22) : registres courts, archives, D-045 porté par le dossier du pilote. |
+
+## Texte complet des décisions depuis le 2026-12-22
+
+### D-090 — Rationalisation de la documentation — décision humaine du 2026-12-22
+
+- **Contexte** : des dizaines de documents (comptes rendus de phase, captures, décisions jusqu'à D-089, constats) rendaient le projet
+  difficile à découvrir pour une DSI, un RSSI, une DPO, un pentesteur ou un futur mainteneur, et les `CLAUDE.md` longs à relire.
+- **Décision** (proposition de l'étape A validée, avec les réponses de l'humain) :
+  1. Rien n'est supprimé : ce qui ne sert plus au quotidien va dans `docs/archives/` par `git mv`, tel quel, avec un index
+     ([`archives/README.md`](archives/README.md)). Une information à un seul endroit ; les autres documents y renvoient.
+  2. Nouveaux documents de synthèse : [`architecture.md`](architecture.md), [`historique.md`](historique.md) ; registres courts des
+     décisions (ce fichier) et des constats ([`FINDINGS.md`](FINDINGS.md)), texte complet en archive.
+  3. **D-045** : la référence devient le dossier de préparation du pilote ([`preparation-pilote.md`](preparation-pilote.md)), qui garde
+     la numérotation des points (« D-045 point 29 » reste valable) ; une seule copie vivante, le texte d'origine en archive.
+  4. Les futurs comptes rendus s'écrivent directement dans `docs/archives/comptes-rendus/`, avec une ligne dans `historique.md`.
+  5. Script de liens versionné (`tools/check-doc-links.py` dans chaque dépôt), lancé par la vérification habituelle (suite serveur,
+     `tools/run.sh check` de l'extension) : aucun lien cassé, y compris depuis le code et les tests.
+  6. Bilinguisme FR/EN réservé aux documents destinés à l'extérieur (README, contrat d'API, guides de déploiement et d'administration,
+     dossier du pilote, périmètre du pentest, notes aux agents et à la DPO, guides utilisateur, sécurité) ; les traductions anglaises
+     de documents internes sont archivées ; version anglaise du périmètre du pentest créée.
+  7. Accord explicite (`CLAUDE.md` §9) pour corriger seulement le chemin des documents déplacés dans des commentaires, fichiers
+     `docker-compose.rollback-*` compris ; aucun changement de comportement.
+  8. D-079, D-080 (2026-12-21), D-081 (2026-12-21) et D-085 (2026-12-22) sont validées ; D-053, D-055 et D-063 restent à confirmer.
+- **Alternatives écartées** : supprimer les documents anciens (perte de l'historique hors de git) ; garder les comptes rendus à la
+  racine de `docs/` (illisible) ; tout traduire (coût de maintenance sans lecteur).
+- **Conséquences** : `CLAUDE.md` raccourcis, renvoyant à `architecture.md`, aux registres et aux guides ; les liens des archives sont
+  vérifiés comme les autres.
