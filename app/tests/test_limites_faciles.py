@@ -208,7 +208,7 @@ PHONE_RE = regex.compile(r"0\d(?: \d\d){4}")
 
 
 @pytest.fixture
-def phone_analyzer(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+def phone_analyzer(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
     """A pattern like Presidio's phone recognizer: it does not cross a line break."""
     seen: list[str] = []
 
@@ -234,13 +234,12 @@ def _wrapped_pdf() -> bytes:
     neighbour that holds no value."""
     doc: Any = pymupdf.open()  # type: ignore[no-untyped-call]
     page = doc.new_page()
-    paragraph = pymupdf.Rect(50, 50, 262, 120)
-    page.insert_textbox(paragraph, f"Rappeler le secrétariat du service au {PHONE} avant midi.", fontsize=11)
-    left, right = pymupdf.Rect(50, 200, 112, 260), pymupdf.Rect(112, 200, 300, 260)
+    page.insert_textbox((50, 50, 262, 120), f"Rappeler le secrétariat du service au {PHONE} avant midi.", fontsize=11)
+    left, right = (50, 200, 112, 260), (112, 200, 300, 260)
     for cell in (left, right):
         page.draw_rect(cell, color=(0, 0, 0), width=0.5)
-    page.insert_textbox(left + (3, 3, -3, -3), PHONE, fontsize=11)
-    page.insert_textbox(right + (3, 3, -3, -3), "Cardiologie, deuxième étage", fontsize=11)
+    page.insert_textbox((53, 203, 109, 257), PHONE, fontsize=11)
+    page.insert_textbox((115, 203, 297, 257), "Cardiologie, deuxième étage", fontsize=11)
     raw: bytes = doc.tobytes()
     doc.close()
     return raw
