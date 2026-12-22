@@ -188,3 +188,15 @@ def test_secrets_absents_du_fichier_final(payloads: list[dict[str, Any]], build:
         assert secret not in final, kind
         assert not any(len(piece) >= 6 and piece in final for piece in regex.split(r"[:/.@]", secret)), kind
 
+
+# --- point 2: name hints in the document flow ------------------------------------------------
+
+LOWER_NAME = "jean dupont"  # typed in lower case after a cue: only the name hints find it
+
+
+@pytest.mark.parametrize("build,name", [(_pdf, "f.pdf"), (_docx, "f.docx"), (_csv, "f.csv")])
+def test_nom_en_minuscules_absent_du_fichier_final(payloads: list[dict[str, Any]], build: Any, name: str) -> None:
+    line = f"Note du service : dis à {LOWER_NAME} de rappeler le secrétariat"
+    final = _final_text(_cycle(build([line]), name))
+    assert LOWER_NAME not in final.lower()
+

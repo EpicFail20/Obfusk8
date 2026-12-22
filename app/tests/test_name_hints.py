@@ -182,14 +182,25 @@ def test_analyse_normalisee_positions_sur_le_texte_recu(monkeypatch):
 
 
 def test_analyse_normalisee_inchangee_sans_indices(monkeypatch):
-    """The document flow does not ask for name hints: the analyzer receives
-    exactly what it received before EXT-46, and lower-case names stay missed."""
+    """Without name hints (name_hints_on=False, no flow uses it since D-091),
+    the analyzer receives exactly what it received before EXT-46, and
+    lower-case names stay missed."""
     seen: list[str] = []
     monkeypatch.setattr(main, "_analyze_text", _capitalized_pairs(seen))
     text = "salut, tu peux relancer jean dupont ?"
-    assert main._analyze_normalized(text) == []
+    assert main._analyze_normalized(text, name_hints_on=False) == []
     assert seen == [text]
-    assert main._detect_text_blocks([(0, text)]) == []
+    assert main._detect_text_blocks([(0, text)], name_hints_on=False) == []
+
+
+def test_flux_documents_avec_indices_par_defaut(monkeypatch):
+    """D-091: the document flow has the name hints too (the default of both
+    functions), like the text API since EXT-46."""
+    seen: list[str] = []
+    monkeypatch.setattr(main, "_analyze_text", _capitalized_pairs(seen))
+    text = "salut, tu peux relancer jean dupont ?"
+    assert {text[e["start"] : e["end"]] for e in main._analyze_normalized(text)} == {"jean dupont"}
+    assert main._detect_text_blocks([(0, text)]) != []
 
 
 def test_theme_qui_exclut_person_ou_liste_autorisee(monkeypatch):
@@ -407,8 +418,10 @@ def test_mot_de_fonction_rogne_d_une_personne_du_ner(monkeypatch, text, ner, exp
     assert sorted({(text[e["start"] : e["end"]], e["entity_type"]) for e in entities}) == sorted(expected)
 
 
-def test_mot_de_fonction_non_rogne_dans_le_flux_documents(monkeypatch) -> None:  # type: ignore[no-untyped-def]
-    """The document flow is unchanged (D-065 point 3): no trimming without name hints."""
+def test_mot_de_fonction_non_rogne_sans_indices(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """No trimming without name hints (D-065 point 3); since D-091 the document
+    flow has them, like the text API."""
     monkeypatch.setattr(main, "_analyze_text", _fixed_ner([("kiné Hugo", "PERSON")]))
     text = "le kiné Hugo a appelé"
-    assert [text[e["start"] : e["end"]] for e in main._analyze_normalized(text)] == ["kiné Hugo"]
+    assert [text[e["start"] : e["end"]] for e in main._analyze_normalized(text, name_hints_on=False)] == ["kiné Hugo"]
+    assert {text[e["start"] : e["end"]] for e in main._analyze_normalized(text)} == {"Hugo"}
