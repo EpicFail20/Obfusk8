@@ -408,6 +408,13 @@ def _load_common_recognizers(path: Path, themes: dict) -> list[dict]:
 
 THEMES = _load_themes()
 COMMON_RECOGNIZERS = _load_common_recognizers(THEMES_DIR / COMMON_RECOGNIZERS_FILENAME, THEMES)
+# EXT-42 (D-028, D-091): the secret recognizers apply to EVERY flow, documents
+# included: a credential left in a document opens a system of the
+# establishment. One copy, app/themes/extension/secrets.json, loaded the way
+# the text API loads it (an unreadable file fails startup); the text API,
+# which sends the same recognizers, finds them already in the request
+# (_analyze_text deduplicates by name), so its request keeps the same set.
+SECRET_RECOGNIZERS = text_api.load_extension_recognizers(THEMES_DIR / "extension", THEMES)
 log.info("Thèmes chargés: %s", list(THEMES.keys()))
 for _theme_key, _theme_data in THEMES.items():
     log.info(
@@ -417,7 +424,9 @@ for _theme_key, _theme_data in THEMES.items():
         DEFAULT_SCORE_THRESHOLD,
         len(_theme_data.get("ad_hoc_recognizers", [])),
     )
-log.info("Reconnaisseurs communs chargés: %d", len(COMMON_RECOGNIZERS))
+log.info(
+    "Reconnaisseurs communs chargés: %d, secrets (tous les flux): %d", len(COMMON_RECOGNIZERS), len(SECRET_RECOGNIZERS)
+)
 
 
 # ---------------------------------------------------------------------------
@@ -1441,11 +1450,12 @@ def _analyze_text(text: str, theme: dict | None = None, timeout: float = 30) -> 
 
     payload = {"text": text, "language": LANGUAGE}
 
-    # Common recognizers always apply, whether a theme is selected or not.
-    # A theme recognizer with the same name as a common one is the same
-    # recognizer (common.json includes the medical NIR by reference): sent
-    # once, otherwise Presidio would return each of its matches twice.
-    ad_hoc = list(COMMON_RECOGNIZERS)
+    # Common and secret recognizers always apply, whether a theme is selected
+    # or not. A theme recognizer with the same name as one of them is the same
+    # recognizer (common.json includes the medical NIR by reference; the text
+    # API adds the secret recognizers to its theme): sent once, otherwise
+    # Presidio would return each of its matches twice.
+    ad_hoc = [*COMMON_RECOGNIZERS, *SECRET_RECOGNIZERS]
     if theme and theme.get("ad_hoc_recognizers"):
         sent = {r.get("name") for r in ad_hoc}
         ad_hoc.extend(r for r in theme["ad_hoc_recognizers"] if r.get("name") not in sent)
@@ -3205,6 +3215,23 @@ TEXT_CHUNK_MAX_BLOCKS = 200
 # "column_entity_keywords" key (dict keyword -> entity type) in common.json
 # or in a specific theme (the theme takes priority over the common values).
 DEFAULT_COLUMN_ENTITY_KEYWORDS = {
+    # EXT-42 (D-091): a credential in a table is a label cell and a value cell;
+    # the assignment recognizer wants both on one line. First, so that
+    # "mot de passe du patient" is a SECRET column, not a PERSON one.
+    "mot de passe": "SECRET",
+    "mdp": "SECRET",
+    "password": "SECRET",
+    "passwd": "SECRET",
+    "clé d'api": "SECRET",
+    "cle d'api": "SECRET",
+    "clé api": "SECRET",
+    "api key": "SECRET",
+    "api_key": "SECRET",
+    "jeton": "SECRET",
+    "token": "SECRET",
+    "secret": "SECRET",
+    "chaîne de connexion": "SECRET",
+    "connection string": "SECRET",
     "nom": "PERSON",
     "prénom": "PERSON",
     "prenom": "PERSON",

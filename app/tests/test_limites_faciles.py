@@ -1,0 +1,190 @@
+# Copyright (C) 2026 CARROLAGGI Xavier
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published
+# by the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program. If not, see <https://www.gnu.org/licenses/>.
+"""
+Known limits lifted before the pilot (D-091), checked on the FINAL file.
+
+The analyzer is replaced by the PATTERN recognizers of the very request the
+application builds (ad_hoc_recognizers of the payload, compiled with the
+`regex` module and Presidio's flags): what is tested is the wiring of each
+flow and the redaction of the result, not the NER. Synthetic values only;
+real-format secrets rebuilt at run time (fake_secrets.py).
+"""
+
+import csv
+import io
+import json
+import uuid
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any, cast
+
+import docx
+import pymupdf
+import pytest
+import regex  # type: ignore[import-untyped]  # no stubs; same module as Presidio
+from fastapi import Request
+
+import main
+import text_api
+from tests import fake_secrets as fs
+from tests.doc_headers import doc_headers
+from tests.test_main_units import _FakeRequest
+
+ALICE = "alice@exemple.invalid"
+PRESIDIO_FLAGS = regex.DOTALL | regex.MULTILINE | regex.IGNORECASE
+SECRET_NAMES = {
+    r["name"]
+    for r in json.loads((main.THEMES_DIR / "extension" / "secrets.json").read_text(encoding="utf-8"))[
+        "ad_hoc_recognizers"
+    ]
+}
+# Four kinds of secret an exported configuration, a ticket or a procedure may carry.
+SECRETS = {
+    "mot de passe": ("Accès au serveur de sauvegarde, mot de passe : ", "Fictif-Sauv3garde!2026"),
+    "clé d'API": ("Clé d'API du service de messagerie : ", fs.GOOGLE_API_KEY),
+    "jeton": ("Jeton d'accès (en-tête Authorization) : Bearer ", fs.JWT_EXTENSION),
+    "chaîne de connexion": (
+        "Chaîne de connexion : ",
+        fs.credentials_uri("postgresql", "app_dossier", "Fictif-Pg-2026", "db.chu.invalid"),
+    ),
+}
+
+
+class _Response:
+    def __init__(self, payload: list[dict[str, Any]]) -> None:
+        self._payload = payload
+
+    def raise_for_status(self) -> None:
+        return None
+
+    def json(self) -> list[dict[str, Any]]:
+        return self._payload
+
+
+@pytest.fixture
+def payloads(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[dict[str, Any]]]:
+    """Every request sent to the analyzer; each answered by its own pattern recognizers."""
+    sent: list[dict[str, Any]] = []
+
+    def post(url: str, json: dict[str, Any], timeout: float) -> _Response:
+        sent.append(json)
+        found = [
+            {"entity_type": r["supported_entity"], "start": m.start(), "end": m.end(), "score": p["score"]}
+            for r in json.get("ad_hoc_recognizers", [])
+            for p in r.get("patterns", [])
+            for m in regex.finditer(p["regex"], json["text"], PRESIDIO_FLAGS)
+        ]
+        return _Response(found)
+
+    monkeypatch.setattr("main.requests.post", post)
+    monkeypatch.setattr(main, "_schedule_cleanup", lambda path, delay=0: None)
+    with main._PENDING_JOBS_LOCK:
+        main.PENDING_JOBS.clear()
+    yield sent
+    for path in main.WORKDIR.glob("*-anonymise.*"):
+        path.unlink(missing_ok=True)
+    with main._PENDING_JOBS_LOCK:
+        main.PENDING_JOBS.clear()
+
+
+def _req() -> Request:
+    return cast(Request, _FakeRequest(doc_headers(ALICE)))
+
+
+def _cycle(raw: bytes, name: str) -> Path:
+    job_id = uuid.uuid4().hex
+    main._detect_document_sync(_req(), raw, name, "", job_id=job_id, render=False)
+    response = main._finalize_document_sync(_req(), job_id, "", "[]", "", "json")
+    assert response.status_code == 200
+    (path,) = main.WORKDIR.glob(f"{job_id}-*-anonymise.*")
+    return Path(path)
+
+
+def _final_text(path: Path) -> str:
+    if path.suffix == ".pdf":
+        doc: Any = pymupdf.open(path)  # type: ignore[no-untyped-call]
+        return "\n".join(page.get_text() for page in doc)
+    if path.suffix == ".docx":
+        document: Any = docx.Document(str(path))
+        cells = [cell.text for table in document.tables for row in table.rows for cell in row.cells]
+        return "\n".join([p.text for p in document.paragraphs] + cells)
+    return path.read_text(encoding="utf-8")
+
+
+def _pdf(lines: list[str]) -> bytes:
+    doc: Any = pymupdf.open()  # type: ignore[no-untyped-call]
+    page = doc.new_page()
+    for i, line in enumerate(lines):
+        page.insert_text((40, 60 + 24 * i), line, fontsize=7)
+    raw: bytes = doc.tobytes()
+    doc.close()
+    return raw
+
+
+def _table() -> list[tuple[str, str]]:
+    """(short label, value): a table row as an export or a ticket holds it."""
+    return [(kind.capitalize(), value) for kind, (_, value) in SECRETS.items()]
+
+
+def _docx(lines: list[str]) -> bytes:
+    document: Any = docx.Document()
+    for line in lines:
+        document.add_paragraph(line)
+    table = document.add_table(rows=len(SECRETS), cols=2)
+    for row, (label, value) in zip(table.rows, _table(), strict=True):
+        row.cells[0].text, row.cells[1].text = label, value
+    out = io.BytesIO()
+    document.save(out)
+    return out.getvalue()
+
+
+def _csv(lines: list[str]) -> bytes:
+    out = io.StringIO()
+    writer = csv.writer(out, delimiter=";")
+    writer.writerow(["Libellé", "Valeur"])
+    writer.writerows(["Note", line] for line in lines)
+    writer.writerows(_table())
+    return out.getvalue().encode("utf-8")
+
+
+# --- point 1, EXT-42: the secret recognizers in every flow ------------------------------------
+
+
+def test_flux_documents_envoie_les_reconnaisseurs_de_secrets_une_seule_fois(payloads: list[dict[str, Any]]) -> None:
+    main._analyze_text("texte sans secret", theme=main.THEMES.get("medical"))
+    names = [r["name"] for r in payloads[-1]["ad_hoc_recognizers"]]
+    assert set(names) >= SECRET_NAMES
+    assert len(names) == len(set(names)), "a recognizer sent twice returns each of its matches twice"
+
+
+def test_api_texte_requete_inchangee_aucun_doublon(payloads: list[dict[str, Any]]) -> None:
+    """The text API already sent them (theme + extension recognizers): same set, each once."""
+    extension = text_api.load_extension_recognizers(main.THEMES_DIR / "extension", main.THEMES)
+    theme = {**main.THEMES["it"], "ad_hoc_recognizers": [*main.THEMES["it"]["ad_hoc_recognizers"], *extension]}
+    main._analyze_text("texte sans secret", theme=theme)
+    names = [r["name"] for r in payloads[-1]["ad_hoc_recognizers"]]
+    assert len(names) == len(set(names))
+    assert set(names) == {r["name"] for r in [*main.COMMON_RECOGNIZERS, *theme["ad_hoc_recognizers"]]}
+
+
+@pytest.mark.parametrize("build,name", [(_pdf, "f.pdf"), (_docx, "f.docx"), (_csv, "f.csv")])
+def test_secrets_absents_du_fichier_final(payloads: list[dict[str, Any]], build: Any, name: str) -> None:
+    lines = [label + value for label, value in SECRETS.values()]
+    final = _final_text(_cycle(build(lines), name))
+    # A secret masked in part only counts as not covered: its characters must all be gone (D-091).
+    for kind, (_, value) in SECRETS.items():
+        secret = value.split("@")[0] if kind == "chaîne de connexion" else value
+        assert secret not in final, kind
+        assert not any(len(piece) >= 6 and piece in final for piece in regex.split(r"[:/.@]", secret)), kind
+
