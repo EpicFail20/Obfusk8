@@ -45,7 +45,9 @@ par utilisateur + plafond de corps), `/api/cancel/` (routeur `app-cancel` : mêm
 `/api/preview_image` (limitation de débit), `/api/v1/` (routeur `app-text` : API texte de l'extension, activée au laboratoire depuis la phase 3 (D-054), désactivée par défaut ;
 liste blanche `EXTENSION_ALLOWED_ORIGINS` : POST avec l'`Origin` d'une extension autorisée, 403 `origin_refused` sinon, §8.1 du contrat ;
 Firefox : `moz-extension://<UUID fixé par la stratégie>` listé exactement, jeton toujours exigé, démarrage refusé sans `ENABLE_EXTENSION_OIDC`, D-074 ; limitation de débit **par utilisateur**
-sur `X-Auth-Request-User`, plafond de corps dérivé de `MAX_TEXT_CHARS`, voir `docs/api-extension.md` §7) et `/metrics` (liste d'IP autorisées). **Toute autre route tombe dans le routeur `app` par défaut :
+sur `X-Auth-Request-User`, plafond de corps dérivé de `MAX_TEXT_CHARS`, voir `docs/api-extension.md` §7), `/api/audit` (routeur `app-audit` :
+limites de débit et de corps, sans `oauth2-errors` ; réservée aux groupes `AUDIT_ADMIN_GROUPS` lus dans `X-Auth-Request-Groups`, qui doit
+rester dans `authResponseHeaders` du forwardAuth pour écraser la copie du client ; variable vide = 403 pour tous, D-086) et `/metrics` (liste d'IP autorisées). **Toute autre route tombe dans le routeur `app` par défaut :
 authentifiée, mais sans limitation de débit ni plafond de corps en bordure.** Toute nouvelle route exposée exige donc son propre routeur.
 Les routes de documents utilisent `doc-auth-errors` (redirection vers la connexion sur 401 seulement) : `oauth2-errors` (401-403) transformait
 un 403 de l'application en déconnexion de l'utilisateur (EXT-57). Ne mets jamais `oauth2-errors` sur une route qui peut répondre 403.
@@ -163,7 +165,8 @@ serveur REST copié dans `presidio/analyzer-build/server/` (recopié et comparé
 EXT-60, vérifié par `check_lock.py`, que `pip check` ne couvre pas pour les extras).
 Paquets Python de `app` : `app/requirements.lock` (empreintes) ; `pip` est retiré des images. Versions de l'analyseur (Python compris) déclarées dans
 `presidio/analyzer-build/versions.json` (vérifiées à sa construction) et copiées dans `app/analyzer_versions.json` (empreinte `detection_config`) :
-les deux copies doivent rester identiques. Retour arrière : `docker-compose.rollback-maint.yml`, `-secu1`, `-keycloak-https`, `-py314`, `-final6` (et `-2ter`,
+les deux copies doivent rester identiques. FastAPI ≥ 0.163 importe `opentelemetry-api` (D-086) : jamais de SDK ni d'exportateur
+OpenTelemetry, `OTEL_SDK_DISABLED=true` et `telemetry=` de `FastAPI()` à garder (test `test_fastapi_corrige_et_telemetrie_coupee`). Retour arrière : `docker-compose.rollback-maint.yml`, `-secu1`, `-keycloak-https`, `-py314`, `-final6`, `-final7` (et `-2ter`,
 `-2bis`).
 
 **Adresse fixe de Traefik** : `10.89.18.10` sur `app-internal` (`10.89.18.0/24`, hors des pools par défaut de Docker), seule source de confiance
