@@ -16,7 +16,7 @@ pour Edge et Chrome, éventuellement Firefox ESR. Keycloak et les comptes de tes
 | À décider ou à vérifier | Pourquoi | Bloquant |
 |---|---|---|
 | Inscrire l'application dans Entra ID, **une seule inscription** pour le serveur et l'extension (4, 24) | Chez Entra ID, l'identifiant d'un agent change d'une application à l'autre : deux inscriptions donneraient deux pseudonymes par agent, donc deux quotas et deux traces | **Oui** |
-| Jetons en version 2 ; courriel vérifié ; groupe autorisé en GUID ; **seuls les groupes affectés à l'application** émis (`groupMembershipClaims: "ApplicationGroup"`) ; horloge synchronisée (NTP) sur le serveur (5) | Le serveur vérifie quel client a obtenu le jeton (`EXTENSION_ALLOWED_AZP`) ; un compte sans courriel est refusé. Au-delà de 200 groupes, Entra ID retire les groupes du jeton (débordement) : le groupe autorisé et celui de l'audit (`AUDIT_ADMIN_GROUPS`) n'y figureraient plus. Ce réglage exige au moins une licence P1 et ne suit pas l'appartenance indirecte : affecter les deux groupes à l'application, agents membres directs. Une horloge décalée fait refuser des jetons valides (dates d'émission et d'expiration) | **Oui** |
+| Jetons en version 2 ; courriel vérifié ; groupe autorisé en GUID ; **seuls les groupes affectés à l'application** émis (`groupMembershipClaims: "ApplicationGroup"`) ; horloge synchronisée (NTP) sur le serveur (5) | Le serveur vérifie quel client a obtenu le jeton (`EXTENSION_ALLOWED_AZP`) ; un compte sans courriel est refusé. Au-delà de 200 groupes, Entra ID retire les groupes du jeton (débordement) : le groupe autorisé et celui de l'audit (`AUDIT_ADMIN_GROUPS`) n'y figureraient plus. **Condition : licence Entra ID P1 ou P2** (affectation de groupes à une application) ; sans elle, repli ci-dessous. Ce réglage ne suit pas l'appartenance indirecte : affecter les deux groupes à l'application, agents membres directs. Une horloge décalée fait refuser des jetons valides (dates d'émission et d'expiration) | **Oui** |
 | Accès sortant réservé à oauth2-proxy, vers le seul fournisseur d'identité (4) | Le reste de la pile n'a aucun accès à Internet ; ce réseau n'est pas encore conçu | **Oui** |
 | Certificat de l'établissement (7) | Celui du laboratoire n'est reconnu que par la VM de test | **Oui** |
 | Machine : 4 vCPU et 8 Go au minimum ; nombre d'agents (11, 17) | Les documents en attente de révision sont gardés en mémoire ; `MAX_PENDING_JOBS` en dépend | **Oui** |
@@ -30,6 +30,22 @@ pour Edge et Chrome, éventuellement Firefox ESR. Keycloak et les comptes de tes
 | Postes partagés : délai d'inactivité raccourci, verrouillage automatique (22, 32), `prompt=login` (23) | Le délai par défaut est de 60 min | Selon le parc |
 | Firefox (33, 34) : test manuel sous ESR, signature, Gemini et Copilot en mode forcé | Cible secondaire, validée par tests automatiques seulement ; un document caviardé est bloqué sur Gemini et Copilot | Si le pilote l'inclut |
 | Sauvegardes : journal d'audit, configuration, secrets (9) | Aucune sauvegarde automatique n'est fournie | Non |
+
+**Sans licence P1 : repli proposé, à valider au laboratoire puis sur le tenant de l'établissement.** Des **rôles d'application** au
+lieu des groupes : deux rôles dans l'inscription (par exemple `Obfusk8.Utilisateur` et `Obfusk8.Audit`), attribués **utilisateur par
+utilisateur** ; Entra ID les émet dans la réclamation `roles` du jeton d'identité et du jeton d'accès. oauth2-proxy :
+`oidc_groups_claim = "roles"`, `allowed_groups = ["Obfusk8.Utilisateur"]` ; serveur : `AUDIT_ADMIN_GROUPS=Obfusk8.Audit`. N'émettre
+**aucune** réclamation de groupes (`groupMembershipClaims` vide). Le contrôle n'est pas assoupli : correspondance exacte, refus par
+défaut, un agent sans rôle n'entre pas.
+- **Vérifié** (Microsoft Learn et code d'oauth2-proxy v7.15.6, le 2026-12-22) : l'affectation de **groupes** exige P1 ou P2 ;
+  `roles` est émis dans les deux jetons ; oauth2-proxy remplit les groupes de la session avec la réclamation nommée par
+  `oidc_groups_claim` (défaut `groups`) et compare `allowed_groups` à ces groupes. En cas de débordement de groupes, le fournisseur
+  `entra-id` interroge Microsoft Graph : sans accès sortant vers Graph, la connexion échoue (refus, jamais d'ouverture). Ne pas ouvrir
+  cette sortie.
+- **Déduit, non vérifié** : l'affectation d'**utilisateurs** à un rôle sans P1 (les pages ne la citent pas parmi les prérequis P1) ; que
+  l'en-tête `X-Auth-Request-Groups` suive aussi `oidc_groups_claim` (sa définition nomme `groups`), condition de `/api/audit` ; le
+  parcours du jeton de l'extension avec `roles`.
+- **Coût** : chaque agent est attribué à la main (ou par script), sans groupe ; à prévoir dans la procédure d'arrivée et de départ.
 
 ## 3. DPO
 
@@ -46,8 +62,10 @@ pour Edge et Chrome, éventuellement Firefox ESR. Keycloak et les comptes de tes
 - **connexion réussie** : une ligne `[AuthSuccess]` (adresse du client, identifiant de requête, heure), puis une ligne par requête
   (adresse, identifiant de requête, heure, hôte, méthode, chemin, statut, taille, durée). **Aucun identifiant de l'agent** ;
 - **connexion refusée** : groupe non autorisé, une ligne `[AuthFailure]` sans identité ; refus du fournisseur d'identité, la cause dans
-  le journal standard (`access_denied`, `sign_in_refused`), sans identité. **Exception** : un courriel non vérifié ; le message
-  d'erreur cite alors le courriel (« email in id_token (…) isn't verified » ; observé vide pour un compte sans courriel) ;
+  le journal standard (`access_denied`, `sign_in_refused`), sans identité. **Exception, reproduite le 2026-12-22** (compte Keycloak
+  temporaire, courriel fictif non vérifié, supprimé ensuite) : connexion refusée, et le journal standard écrit **le courriel en clair**,
+  une ligne (« Error redeeming code during OAuth2 callback: email not verified: email in id_token (<courriel>) isn't verified ») ; pas
+  de ligne `[AuthFailure]` dans ce cas. Un compte sans courriel donne la même ligne, avec des parenthèses vides ;
 - **jeton refusé** (extension) : signature invalide, jeton expiré ou absent : la cause seule. Audience refusée ou courriel non vérifié :
   le message du journal standard reprend les réclamations du jeton, **courriel, `sub` et groupes** (EXT-70, risque accepté).
 

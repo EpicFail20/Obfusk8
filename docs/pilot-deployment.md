@@ -33,7 +33,7 @@ A single app registration (details: [`extension-oidc.en.md`](./extension-oidc.en
 | Redirect URI, Web platform | `https://<APP_DOMAIN>/oauth2/callback` |
 | Redirect URI, Single-page application platform | `https://<extension id>.chromiumapp.org/`, one per browser; exact, **no wildcard** |
 | Exposed API | scope `access_as_user`; `requestedAccessTokenVersion: 2` |
-| Claims | `email`; security groups (GUID) |
+| Claims | `email`; security groups (GUID), **only the groups assigned to the application** (P1 licence; without it, app roles: [`pilot-preparation.md`](./pilot-preparation.md) §2) |
 | Client secret | in `secrets/oauth2_client_secret.txt` only |
 
 In `oauth2-proxy/oauth2-proxy.cfg`: `provider = "entra-id"`, `oidc_issuer_url = "https://login.microsoftonline.com/<tenant>/v2.0"`,

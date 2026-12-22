@@ -1682,3 +1682,26 @@ corrigeable (EXT-87, D-085 point 2).
 6. **Dates** : dossier daté de sa dernière mise à jour ; dates du dossier, du guide et de `DEPENDENCIES.md` alignées sur le 2026-12-22.
 7. **Classement du §9** : validé.
 8. Version anglaise du dossier créée (`docs/pilot-preparation.md`) : elle n'existait pas.
+
+## D-088 — Branches, crochets git, licence, journaux, Entra ID sans P1, distribution interne (décisions humaines du 2026-12-22)
+
+**Contexte** : trois commits (`ef3a107`, `91655aa`, `43b71af`) sont arrivés sur `feat/text-api` après la fusion en avance rapide.
+
+1. **Branches** : les trois commits restent sur `feat/text-api`, sans réécriture. `final/*` supprimées (`git branch -d`, toutes
+   fusionnées) dans les deux dépôts. Travail suivant : `chore/decisions-2026-12-22` (serveur), `feat/distribution-interne` (extension).
+2. **Crochets git** : il n'y en avait **aucun** (`.git/hooks` ne contenait que les exemples, pas de `core.hooksPath`). Ajoutés dans les
+   deux dépôts (`tools/git-hooks/`, installés dans `.git/hooks` par `install.sh`) : `pre-commit` et `pre-merge-commit` refusent un
+   commit sur une branche protégée (`main` ; `feat/text-api` au serveur) ; `reference-transaction` refuse tout déplacement d'une branche
+   protégée vers un commit qu'aucune autre branche ne contient (cherry-pick, revert, rebase, am, `--no-verify`, observés contournant
+   `pre-commit`) ; `merge --ff-only` reste permis. `core.hooksPath=tools/git-hooks` écarté : lu dans l'arbre extrait, il laisse sans
+   crochet toute branche qui n'a pas ces fichiers.
+3. **EXT-05 ✅** ; en-têtes manquants ajoutés (`app/branding.py`, `app/run-tests.sh`, `generate-secrets.sh`,
+   `benchmarks/collect_stack_info.sh`, `traefik/generate-lab-cert.sh`) ; « Licence » de `README.md` en français ; icône `7a7908e`
+   reprise (image du projet ; son manifeste C2PA ne contient que la provenance, aucune donnée personnelle). Image `app` reconstruite
+   avec le cache : seul `branding.py` diffère (empreintes de `/app` comparées).
+4. **Courriel non vérifié** : reproduit au laboratoire ; le journal standard d'oauth2-proxy écrit le courriel en clair (§3 du dossier).
+5. **Licence P1 d'Entra ID** : condition de la ligne Entra ID ; repli proposé par rôles d'application, sans assouplir le contrôle
+   (dossier §2), à valider au laboratoire et sur le tenant.
+6. **Extension** : `docs/configuration.md` corrigé (hébergement interne) ; nouveau lot `feat/distribution-interne`, **bloquant pour le
+   pilote** : paquet CRX3 signé avec une clé de l'établissement (jamais versionnée), `update.xml`, exemples de stratégies Edge et Chrome,
+   identifiant vérifié contre celui attendu par le serveur (décisions de l'extension).

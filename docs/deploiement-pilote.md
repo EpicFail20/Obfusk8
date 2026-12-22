@@ -32,7 +32,7 @@ Une seule inscription d'application (détail : [`extension-oidc.md`](./extension
 | URI de redirection, plateforme Web | `https://<APP_DOMAIN>/oauth2/callback` |
 | URI de redirection, plateforme « Single-page application » | `https://<identifiant de l'extension>.chromiumapp.org/`, une par navigateur ; exacte, **sans joker** |
 | API exposée | portée `access_as_user` ; `requestedAccessTokenVersion: 2` |
-| Réclamations | `email` ; groupes de sécurité (GUID) |
+| Réclamations | `email` ; groupes de sécurité (GUID), **seuls les groupes affectés à l'application** (licence P1 ; sans elle, rôles d'application : [`preparation-pilote.md`](./preparation-pilote.md) §2) |
 | Secret du client | dans `secrets/oauth2_client_secret.txt` seulement |
 
 Dans `oauth2-proxy/oauth2-proxy.cfg` : `provider = "entra-id"`, `oidc_issuer_url = "https://login.microsoftonline.com/<tenant>/v2.0"`,

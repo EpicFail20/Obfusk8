@@ -16,7 +16,7 @@ Edge and Chrome, possibly Firefox ESR. Keycloak and the test accounts stay in th
 | To decide or check | Why | Blocking |
 |---|---|---|
 | Register the application in Entra ID, **a single registration** for the server and the extension (4, 24) | In Entra ID, an agent's identifier changes from one application to another: two registrations would give two pseudonyms per agent, hence two quotas and two trails | **Yes** |
-| Version 2 tokens; verified e-mail; allowed group as a GUID; **only the groups assigned to the application** emitted (`groupMembershipClaims: "ApplicationGroup"`); synchronized clock (NTP) on the server (5) | The server checks which client obtained the token (`EXTENSION_ALLOWED_AZP`); an account without e-mail is refused. Beyond 200 groups, Entra ID removes the groups from the token (overage): the allowed group and the audit group (`AUDIT_ADMIN_GROUPS`) would no longer be in it. This setting requires at least a P1 licence and does not follow indirect membership: assign both groups to the application, agents as direct members. A drifting clock makes valid tokens refused (issue and expiry times) | **Yes** |
+| Version 2 tokens; verified e-mail; allowed group as a GUID; **only the groups assigned to the application** emitted (`groupMembershipClaims: "ApplicationGroup"`); synchronized clock (NTP) on the server (5) | The server checks which client obtained the token (`EXTENSION_ALLOWED_AZP`); an account without e-mail is refused. Beyond 200 groups, Entra ID removes the groups from the token (overage): the allowed group and the audit group (`AUDIT_ADMIN_GROUPS`) would no longer be in it. **Condition: an Entra ID P1 or P2 licence** (assigning groups to an application); without it, fallback below. This setting does not follow indirect membership: assign both groups to the application, agents as direct members. A drifting clock makes valid tokens refused (issue and expiry times) | **Yes** |
 | Outbound access reserved to oauth2-proxy, to the identity provider only (4) | The rest of the stack has no Internet access; this network is not designed yet | **Yes** |
 | The organization's certificate (7) | The lab's is only trusted by the test VM | **Yes** |
 | Machine: at least 4 vCPU and 8 GB; number of agents (11, 17) | Documents waiting for review are kept in memory; `MAX_PENDING_JOBS` depends on it | **Yes** |
@@ -30,6 +30,21 @@ Edge and Chrome, possibly Firefox ESR. Keycloak and the test accounts stay in th
 | Shared workstations: shorter idle timeout, automatic lock (22, 32), `prompt=login` (23) | The default timeout is 60 min | Depends on the fleet |
 | Firefox (33, 34): manual test under ESR, signing, Gemini and Copilot in forced mode | Secondary target, validated by automated tests only; a redacted document is blocked on Gemini and Copilot | If the pilot includes it |
 | Backups: audit log, configuration, secrets (9) | No automatic backup is provided | No |
+
+**Without a P1 licence: proposed fallback, to validate in the lab and then on the organization's tenant.** **App roles** instead of
+groups: two roles in the registration (for example `Obfusk8.Utilisateur` and `Obfusk8.Audit`), assigned **user by user**; Entra ID
+emits them in the `roles` claim of the ID token and of the access token. oauth2-proxy: `oidc_groups_claim = "roles"`,
+`allowed_groups = ["Obfusk8.Utilisateur"]`; server: `AUDIT_ADMIN_GROUPS=Obfusk8.Audit`. Emit **no** groups claim
+(`groupMembershipClaims` empty). The control is not loosened: exact match, refusal by default, an agent without the role does not get
+in.
+- **Checked** (Microsoft Learn and oauth2-proxy v7.15.6 code, on 2026-12-22): assigning **groups** requires P1 or P2; `roles` is emitted
+  in both tokens; oauth2-proxy fills the session's groups from the claim named by `oidc_groups_claim` (default `groups`) and compares
+  `allowed_groups` with them. On a groups overage, the `entra-id` provider queries Microsoft Graph: without outbound access to Graph,
+  sign-in fails (refusal, never opening). Do not open that outbound access.
+- **Inferred, not checked**: assigning **users** to a role without P1 (the pages do not list it among the P1 prerequisites); that the
+  `X-Auth-Request-Groups` header also follows `oidc_groups_claim` (its definition names `groups`), a condition for `/api/audit`; the
+  extension's token flow with `roles`.
+- **Cost**: each agent is assigned by hand (or by script), without groups; to plan in the arrival and departure procedure.
 
 ## 3. Data protection officer
 
@@ -46,8 +61,10 @@ Edge and Chrome, possibly Firefox ESR. Keycloak and the test accounts stay in th
 - **successful sign-in**: one `[AuthSuccess]` line (client address, request id, time), then one line per request (address, request id,
   time, host, method, path, status, size, duration). **No identifier of the agent**;
 - **refused sign-in**: group not allowed, one `[AuthFailure]` line without identity; refusal by the identity provider, the cause in the
-  standard log (`access_denied`, `sign_in_refused`), without identity. **Exception**: an unverified e-mail; the error message then quotes
-  the e-mail ("email in id_token (…) isn't verified"; observed empty for an account without e-mail);
+  standard log (`access_denied`, `sign_in_refused`), without identity. **Exception, reproduced on 2026-12-22** (temporary Keycloak
+  account, fictitious unverified e-mail, deleted afterwards): sign-in refused, and the standard log writes **the e-mail in clear**, one
+  line ("Error redeeming code during OAuth2 callback: email not verified: email in id_token (<e-mail>) isn't verified"); no
+  `[AuthFailure]` line in this case. An account without e-mail gives the same line, with empty brackets;
 - **refused token** (extension): invalid signature, expired or missing token: the cause only. Refused audience or unverified e-mail: the
   standard log's message repeats the token's claims, **e-mail, `sub` and groups** (EXT-70, accepted risk).
 
