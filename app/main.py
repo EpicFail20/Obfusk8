@@ -1581,10 +1581,13 @@ def _analyze_normalized(
         entities = name_hints.trim_roles(analyzed, entities)
     if name_hints_on and "PERSON" not in set(theme.get("excluded_entity_types", []) if theme else []):
         allowed = set(theme.get("allow_list", []) if theme else [])
+        # A name the NER already found as such is not added twice: the PDF flow turns each entity into
+        # rectangles of its own (the text API merged the duplicates later, D-091).
+        found = {(e["start"], e["end"]) for e in entities if e.get("entity_type") == "PERSON"}
         entities = entities + [
             {"entity_type": "PERSON", "start": start, "end": end, "score": NAME_HINT_SCORE}
             for start, end in name_hints.cue_names(analyzed)
-            if analyzed[start:end] not in allowed
+            if analyzed[start:end] not in allowed and (start, end) not in found
         ]
     remapped = []
     for entity in entities:

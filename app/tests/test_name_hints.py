@@ -199,7 +199,7 @@ def test_flux_documents_avec_indices_par_defaut(monkeypatch):
     seen: list[str] = []
     monkeypatch.setattr(main, "_analyze_text", _capitalized_pairs(seen))
     text = "salut, tu peux relancer jean dupont ?"
-    assert {text[e["start"] : e["end"]] for e in main._analyze_normalized(text)} == {"jean dupont"}
+    assert [text[e["start"] : e["end"]] for e in main._analyze_normalized(text)] == ["jean dupont"]
     assert main._detect_text_blocks([(0, text)]) != []
 
 
@@ -424,4 +424,4 @@ def test_mot_de_fonction_non_rogne_sans_indices(monkeypatch) -> None:  # type: i
     monkeypatch.setattr(main, "_analyze_text", _fixed_ner([("kiné Hugo", "PERSON")]))
     text = "le kiné Hugo a appelé"
     assert [text[e["start"] : e["end"]] for e in main._analyze_normalized(text, name_hints_on=False)] == ["kiné Hugo"]
-    assert {text[e["start"] : e["end"]] for e in main._analyze_normalized(text)} == {"Hugo"}
+    assert [text[e["start"] : e["end"]] for e in main._analyze_normalized(text)] == ["Hugo"]
