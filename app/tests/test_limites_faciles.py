@@ -312,3 +312,113 @@ def test_libelle_valeur_rien_de_perdu(no_ner: None, build: Any, name: str) -> No
     final = _final_text(_cycle(build(KEY_VALUE), name))
     assert "Dupont" not in final and "Lyon" not in final
     assert "consultation" in final
+
+
+# --- point 5, EXT-85: faint text, TIFF and JPEG 2000 metadata --------------------------------
+
+CANARY = "QZCANARIQZ"  # a word no recognizer knows: only the hidden-content rules can remove it
+
+
+def _page_with(color: tuple[float, float, float], under: tuple[float, float, float] | None = None) -> bytes:
+    doc: Any = pymupdf.open()  # type: ignore[no-untyped-call]
+    page = doc.new_page()
+    page.insert_text((50, 60), "Compte rendu fictif de consultation, sans valeur.", fontsize=11)
+    if under is not None:
+        page.draw_rect((45, 90, 300, 120), color=under, fill=under)
+    page.insert_text((50, 110), f"Annotation {CANARY}", fontsize=11, color=color)
+    raw: bytes = doc.tobytes()
+    doc.close()
+    return raw
+
+
+@pytest.mark.parametrize(
+    "color,under",
+    [
+        ((1, 1, 1), None),  # white on white
+        ((0.95, 0.95, 0.95), None),  # very light grey on white: almost invisible
+        ((0.2, 0.4, 0.6), (0.2, 0.4, 0.6)),  # the colour of the shape under it
+    ],
+)
+def test_texte_invisible_ou_presque_absent_du_fichier_final(
+    no_ner: None, color: tuple[float, float, float], under: tuple[float, float, float] | None
+) -> None:
+    final = _final_text(_cycle(_page_with(color, under), "f.pdf"))
+    assert CANARY not in final, "the page must be rebuilt from what it shows"
+
+
+@pytest.mark.parametrize(
+    "color,under",
+    [((0, 0, 0), None), ((1, 1, 1), (0, 0, 0)), ((0.8, 0.8, 0.8), None)],  # black; white on black; readable light grey
+)
+def test_texte_visible_garde_sa_couche_de_texte(
+    no_ner: None, color: tuple[float, float, float], under: tuple[float, float, float] | None
+) -> None:
+    final = _final_text(_cycle(_page_with(color, under), "f.pdf"))
+    assert CANARY in final and "Compte rendu fictif" in final
+
+
+def _tiff_docx() -> bytes:
+    from PIL import Image
+
+    first, second = Image.new("RGB", (40, 20), (200, 30, 30)), Image.new("RGB", (40, 20), (30, 30, 200))
+    tiff = io.BytesIO()
+    first.save(tiff, format="TIFF", save_all=True, append_images=[second], tiffinfo={270: CANARY, 305: CANARY})
+    document: Any = docx.Document()
+    document.add_paragraph("Compte rendu fictif")
+    document.add_picture(io.BytesIO(tiff.getvalue()))
+    out = io.BytesIO()
+    document.save(out)
+    return out.getvalue()
+
+
+def test_tiff_sans_metadonnees_et_seulement_la_page_affichee(no_ner: None) -> None:
+    from PIL import Image
+
+    final: Any = docx.Document(str(_cycle(_tiff_docx(), "f.docx")))
+    (blob,) = [part.blob for part in main._collect_docx_image_parts(final)]
+    assert CANARY.encode() not in blob
+    with Image.open(io.BytesIO(blob)) as image:
+        assert getattr(image, "n_frames", 1) == 1
+        assert image.convert("RGB").getpixel((5, 5)) == (200, 30, 30), "the displayed page, pixels unchanged"
+
+
+def _jp2_with_xml() -> bytes:
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (32, 32), (90, 120, 150)).save(buffer, format="JPEG2000")
+    jp2 = buffer.getvalue()
+    xml = f"<x>{CANARY}</x>".encode()
+    box = (8 + len(xml)).to_bytes(4, "big") + b"xml " + xml
+    signature_and_ftyp = 12 + int.from_bytes(jp2[12:16], "big")
+    return jp2[:signature_and_ftyp] + box + jp2[signature_and_ftyp:]
+
+
+def test_jpeg2000_d_un_pdf_sans_boite_de_metadonnees(no_ner: None) -> None:
+    from PIL import Image
+
+    jp2 = _jp2_with_xml()
+    doc: Any = pymupdf.open()  # type: ignore[no-untyped-call]
+    page = doc.new_page()
+    page.insert_text((50, 60), "Compte rendu fictif de consultation, sans valeur.", fontsize=11)
+    page.insert_image((50, 100, 150, 200), stream=jp2)
+    raw: bytes = doc.tobytes()
+    xrefs = [x[0] for x in page.get_images()]
+    filters = [doc.xref_get_key(x, "Filter")[1] for x in xrefs]
+    doc.close()
+    assert filters == ["/JPXDecode"], f"the test needs a JPX image kept as such, got {filters}"
+    final: Any = pymupdf.open(_cycle(raw, "f.pdf"))  # type: ignore[no-untyped-call]
+    (xref,) = [x[0] for x in final[0].get_images()]
+    stream = final.xref_stream_raw(xref)
+    assert CANARY.encode() not in stream
+    with Image.open(io.BytesIO(stream)) as image:
+        assert image.size == (32, 32)
+
+
+def test_jpeg2000_brut_commentaire_retire() -> None:
+    import hidden_content
+
+    comment = b"\xff\x64" + (4 + len(CANARY)).to_bytes(2, "big") + b"\x00\x01" + CANARY.encode()
+    siz = b"\xff\x51\x00\x04\x00\x00"
+    codestream = b"\xff\x4f" + siz + comment + b"\xff\x90\x00\x0aTILEDATA"
+    assert hidden_content.strip_j2k(codestream) == b"\xff\x4f" + siz + b"\xff\x90\x00\x0aTILEDATA"

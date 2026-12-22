@@ -36,7 +36,7 @@ import io
 import re
 import zlib
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, cast
 
 import pymupdf
 from docx.document import Document as WordDocument
@@ -58,6 +58,13 @@ _INVISIBLE_RENDER_MODE = 3
 _CROP_TOLERANCE_PT = 1.5
 # Share of a text span under an opaque shape from which it counts as covered.
 _COVERED_SHARE = 0.8
+# EXT-85 (D-091): text the reader cannot see although it is drawn — in the
+# colour of the background, or nearly (very light grey on white). Contrast
+# ratio (WCAG formula) between the lightest and the darkest pixel of a span,
+# in a rendering of the page: white on white is 1.0, #F2F2F2 on white 1.12,
+# #CCCCCC on white (a light but readable watermark) 1.6, black on white 21.
+_FAINT_CONTRAST = 1.5
+_FAINT_ZOOM = 2.0
 _ACTUAL_TEXT = re.compile(rb"/(?:ActualText|Alt|E)\s*(?:\((?:\\.|[^\\()])*\)|<[0-9A-Fa-f\s]*>)", re.DOTALL)
 
 
@@ -72,6 +79,31 @@ def _share_inside(inner: Any, outer: Any) -> float:
     common = pymupdf.Rect(inner) & outer  # type: ignore[no-untyped-call]
     area = inner.width * inner.height
     return float(common.width * common.height / area) if area > 0 and not common.is_empty else 0.0
+
+
+def _luminance(value: int) -> float:
+    channel = value / 255
+    return channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4  # noqa: PLR2004 - sRGB
+
+
+def _faint_text(page: Any, spans: list[dict[str, Any]]) -> bool:
+    """A span with visible characters whose rendered box has (almost) no
+    contrast: its text is drawn in the colour of what is under it."""
+    visible = [s for s in spans if any(chr(c[0]).strip() for c in s["chars"])]
+    if not visible:
+        return False
+    zoom = pymupdf.Matrix(_FAINT_ZOOM, _FAINT_ZOOM)  # type: ignore[no-untyped-call]
+    pixmap = page.get_pixmap(matrix=zoom, colorspace=pymupdf.csGRAY, alpha=False)
+    image = Image.frombytes("L", (pixmap.width, pixmap.height), pixmap.samples)
+    for span in visible:
+        box = (pymupdf.Rect(span["bbox"]) & page.rect) * zoom  # type: ignore[no-untyped-call]
+        if box.is_empty or box.width < 1 or box.height < 1:
+            continue
+        extrema = image.crop((int(box.x0), int(box.y0), int(box.x1) + 1, int(box.y1) + 1)).getextrema()
+        darkest, lightest = cast(tuple[int, int], extrema)  # one band ("L"): (min, max)
+        if (_luminance(lightest) + 0.05) / (_luminance(darkest) + 0.05) < _FAINT_CONTRAST:
+            return True
+    return False
 
 
 def _hides_text(page: Any) -> bool:
@@ -94,7 +126,7 @@ def _hides_text(page: Any) -> bool:
             return True
         if any(seq > span["seqno"] and _share_inside(box, rect) >= _COVERED_SHARE for seq, rect in covers):
             return True
-    return False
+    return _faint_text(page, spans)
 
 
 def _crops_image(page: Any) -> bool:
@@ -149,6 +181,63 @@ def strip_jpeg(data: bytes) -> bytes:
     return bytes(out + data[pos:])
 
 
+_JP2_SIGNATURE = b"\x00\x00\x00\x0cjP  \r\n\x87\n"
+_J2K_START = b"\xff\x4f\xff\x51"  # SOC, SIZ: a raw codestream
+# Boxes a JP2 file needs to be displayed (ISO/IEC 15444-1, annex I); any other
+# top-level box (XML, UUID, UUID info, intellectual property...) goes.
+_JP2_KEPT_BOXES = frozenset({b"jP  ", b"ftyp", b"jp2h", b"jp2c"})
+
+
+def strip_j2k(data: bytes) -> bytes:
+    """A JPEG 2000 codestream without the comments (COM, 0xFF64) of its main
+    header; every other marker segment kept, the tiles untouched."""
+    if not data.startswith(_J2K_START):
+        return data
+    out, pos = bytearray(data[:2]), 2
+    while pos + 4 <= len(data) and data[pos] == 0xFF:  # noqa: PLR2004 - marker prefix
+        marker = data[pos + 1]
+        if marker == 0x90:  # noqa: PLR2004 - start of tile: the rest is image data
+            break
+        end = pos + 2 + int.from_bytes(data[pos + 2 : pos + 4], "big")
+        if marker != 0x64:  # noqa: PLR2004 - COM
+            out += data[pos:end]
+        pos = end
+    return bytes(out + data[pos:])
+
+
+def strip_jp2(data: bytes) -> bytes:
+    """A JP2 file with only the boxes its display needs (EXT-85, D-091), its
+    codestream without comments; a raw codestream without comments."""
+    if data.startswith(_J2K_START):
+        return strip_j2k(data)
+    if not data.startswith(_JP2_SIGNATURE):
+        return data
+    out, pos = bytearray(), 0
+    while pos + 8 <= len(data):
+        length, kind, header = int.from_bytes(data[pos : pos + 4], "big"), data[pos + 4 : pos + 8], 8
+        if length == 1:
+            length, header = int.from_bytes(data[pos + 8 : pos + 16], "big"), 16
+        end = len(data) if length == 0 else pos + length
+        if kind == b"jp2c":
+            body = strip_j2k(data[pos + header : end])
+            out += (8 + len(body)).to_bytes(4, "big") + kind + body
+        elif kind in _JP2_KEPT_BOXES:
+            out += data[pos:end]
+        pos = end
+    return bytes(out)
+
+
+def _strip_pdf_jpx(doc: Any, xref: int) -> None:
+    """A JPXDecode image of a PDF: its metadata boxes and comments removed (EXT-85)."""
+    if re.findall(r"/(\w+)", doc.xref_get_key(xref, "Filter")[1]) != ["JPXDecode"]:
+        return
+    raw = doc.xref_stream_raw(xref)
+    clean = strip_jp2(raw)
+    if clean != raw:
+        doc.update_stream(xref, clean, new=1, compress=0)
+        doc.xref_set_key(xref, "Filter", "/JPXDecode")
+
+
 def _strip_pdf_jpeg(doc: Any, xref: int) -> None:
     names = re.findall(r"/(\w+)", doc.xref_get_key(xref, "Filter")[1])
     raw = doc.xref_stream_raw(xref)
@@ -186,6 +275,7 @@ def strip_pdf(doc: Any) -> None:
         subtype = doc.xref_get_key(xref, "Subtype")[1]
         if subtype == "/Image":
             _strip_pdf_jpeg(doc, xref)
+            _strip_pdf_jpx(doc, xref)
         elif subtype in ("/Form", "null"):
             stream = doc.xref_stream(xref)
             if stream and b"BDC" in stream and (clean := _ACTUAL_TEXT.sub(b"", stream)) != stream:
@@ -359,9 +449,27 @@ def unread_paragraphs(root: Any, seen: set[Any], part: Any) -> Iterator[Paragrap
             yield Paragraph(element, part)
 
 
+def strip_tiff(blob: bytes) -> bytes:
+    """A TIFF as a new file holding only the page a document displays (the
+    first) and its pixels: no tag beyond what the image needs (description,
+    author, software, dates, EXIF, XMP, IPTC...), no other page (EXT-85,
+    D-091). Lossless (LZW); a palette image becomes RGB(A)."""
+    with Image.open(io.BytesIO(blob)) as image:
+        image.seek(0)
+        frame = image.convert("RGBA" if "transparency" in image.info else "RGB") if image.mode == "P" else image.copy()
+    clean = Image.frombytes(frame.mode, frame.size, frame.tobytes())
+    out = io.BytesIO()
+    clean.save(out, format="TIFF", compression="tiff_lzw")
+    return out.getvalue()
+
+
 def _strip_image(blob: bytes) -> bytes:
     if blob[:2] == b"\xff\xd8":
         return strip_jpeg(blob)
+    if blob[:4] in (b"II*\x00", b"MM\x00*"):
+        return strip_tiff(blob)
+    if blob.startswith((_JP2_SIGNATURE, _J2K_START)):
+        return strip_jp2(blob)
     if blob[:8] != b"\x89PNG\r\n\x1a\n":
         return blob
     out, pos = bytearray(blob[:8]), 8
