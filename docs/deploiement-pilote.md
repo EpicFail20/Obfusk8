@@ -70,13 +70,15 @@ Construction : `tools/run.sh build-prod config/<établissement>.json` (dépôt d
 
 | Navigateur | Installation | Réglages par stratégie |
 |---|---|---|
-| **Edge** | `ExtensionInstallForcelist`, boutique Edge Add-ons ou hébergement interne | `ExtensionSettings`, puis `3rdparty` |
-| **Chrome** | `ExtensionInstallForcelist`, Chrome Web Store ou hébergement interne | Idem |
+| **Edge** | `ExtensionInstallForcelist`, **hébergement interne** : paquet signé avec la clé de l'établissement, manifeste de mise à jour interne | `ExtensionSettings`, puis `3rdparty` |
+| **Chrome** | Idem | Idem |
 | **Firefox ESR** (si retenu) | `policies.json` : `ExtensionSettings`, UUID fixé, `xpinstall.signatures.required` à `false` si le paquet n'est pas signé | `3rdparty` |
 
 Réglages : `enforcementMode` (`guided`, `warned`, `forced`), `enforcementSites`, `idleMinutes` (à raccourcir sur un poste partagé). Une
 stratégie ne peut que durcir. Pour Firefox, ajouter `moz-extension://<UUID fixé>` à `EXTENSION_ALLOWED_ORIGINS` et l'URI de retour calculée
-([`extension-oidc.md`](./extension-oidc.md) §5). Test manuel obligatoire avant ouverture : Edge, et Firefox s'il est retenu.
+([`extension-oidc.md`](./extension-oidc.md) §5). **Clé de signature** (Edge et Chrome) : elle fixe l'identifiant de l'extension
+(`EXTENSION_ALLOWED_ORIGINS`, URI de redirection d'Entra ID) ; la garder hors du serveur et la sauvegarder, sa perte change l'identifiant.
+Test manuel obligatoire avant ouverture : Edge, et Firefox s'il est retenu.
 
 ## 6. Contrôles avant ouverture
 
@@ -111,4 +113,4 @@ for s in app presidio-analyzer traefik oauth2-proxy docker-socket-proxy; do
 docker compose -f docker-compose.yml -f docker-compose.rollback-<date>.yml up -d
 ```
 
-État des vulnérabilités au jour de la livraison : [`DEPENDENCIES.md`](./DEPENDENCIES.md), dernier contrôle le **2026-12-21**.
+État des vulnérabilités au jour de la livraison : [`DEPENDENCIES.md`](./DEPENDENCIES.md), dernier contrôle le **2026-12-22**.

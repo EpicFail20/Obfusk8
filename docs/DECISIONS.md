@@ -1662,4 +1662,23 @@ corrigeable (EXT-87, D-085 point 2).
 4. **Fusion** : côté serveur, `final/7-cloture` vers `feat/text-api` en avance rapide ; **`main` n'est pas touchée avant le pentest**.
    Côté extension, vers `main`.
 5. **D-085, classement du §9 du dossier pilote, EXT-85** : relus par l'humain avec les documents du lot 7. **EXT-85 : limites acceptées
-   (🟡) le 2026-12-22.** D-085 et le §9 : validation en attente.
+   (🟡) le 2026-12-22.** §9 : validé le 2026-12-22 (D-087). D-085 : validation en attente.
+
+## D-087 — Corrections du dossier de préparation du pilote (décision humaine du 2026-12-22)
+
+**Contexte** : relecture humaine du dossier du lot 7 (`docs/preparation-pilote.md`).
+
+1. **Distribution de l'extension** (Edge, Chrome) : **hébergement interne**, paquet signé avec la clé de l'établissement, manifeste de
+   mise à jour interne, installation forcée ; plus de boutique. Nouvelle ligne DSI bloquante : garde et sauvegarde de la clé de signature,
+   qui fixe l'identifiant listé dans `EXTENSION_ALLOWED_ORIGINS` (et l'URI de redirection d'Entra ID).
+2. **Entra ID** : n'émettre que les groupes affectés à l'application (débordement au-delà de 200 groupes) ; horloge synchronisée (NTP).
+3. **Journaux d'oauth2-proxy** : §3 (EXT-70) et §4 (EXT-67) rendus cohérents ; ce qui est journalisé pour une connexion réussie, une
+   connexion refusée et un jeton refusé, relu sur le journal du laboratoire.
+4. **Licence** : AGPL-3.0, décision d'origine. `LICENSE` repris d'`origin/main`, conforme au texte officiel ; EXT-05 proposé en ✅. Le
+   juridique ne garde que les conditions d'usage des services d'IA (entraînement sur les données, lieu d'hébergement).
+5. **Formation** : marqueurs à laisser intacts ; « Nouveau prompt » et « Tout effacer et se déconnecter » ; photo floue et image sans
+   texte. Écart signalé : seule une **page de PDF** floue est refusée (D-071) ; une **image** floue ou sans texte demande une
+   confirmation (D-073). Le dossier décrit le comportement réel.
+6. **Dates** : dossier daté de sa dernière mise à jour ; dates du dossier, du guide et de `DEPENDENCIES.md` alignées sur le 2026-12-22.
+7. **Classement du §9** : validé.
+8. Version anglaise du dossier créée (`docs/pilot-preparation.md`) : elle n'existait pas.

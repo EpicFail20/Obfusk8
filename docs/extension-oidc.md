@@ -137,7 +137,7 @@ Configuration attendue de cette inscription :
 - **Plateforme Web** (oauth2-proxy, client confidentiel) : URI de redirection `https://<APP_DOMAIN>/oauth2/callback`, secret dans
   `secrets/oauth2_client_secret.txt` (jamais dans l'extension).
 - **Plateforme « Single-page application »** (extension, sans secret, PKCE) : une URI de redirection
-  `https://<identifiant de l'extension>.chromiumapp.org/` par identifiant publié (Chrome Web Store, Edge Add-ons) ; l'échange du code
+  `https://<identifiant de l'extension>.chromiumapp.org/` par identifiant d'extension (hébergement interne, identifiant fixé par la clé de signature de l'établissement) ; l'échange du code
   par CORS depuis la page de l'extension suppose cette plateforme (supposé, à valider).
 - **Exposer une API** : URI d'ID d'application (par exemple `api://<identifiant client>`) et une portée déléguée `access_as_user` ;
   jetons d'accès en version 2 (`requestedAccessTokenVersion: 2` dans le manifeste) : `aud` = **identifiant client (GUID)** de

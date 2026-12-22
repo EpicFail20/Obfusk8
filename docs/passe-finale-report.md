@@ -242,3 +242,32 @@ millisecondes du démarrage hors capture : acceptés.
 EXT-85 : limites acceptées (🟡) le 2026-12-22.
 
 **Reste** : relecture humaine de D-085 et du §9 du dossier pilote ; contrôle des DOCX dans Word.
+
+## Lot 7 ter — Corrections du dossier de préparation du pilote (décision humaine du 2026-12-22, D-087)
+
+**Fait** : distribution de l'extension par hébergement interne et garde de la clé de signature (dossier, guide FR/EN,
+`extension-oidc` FR/EN) ; groupes affectés à l'application et NTP (Entra ID) ; journaux d'oauth2-proxy décrits par cas, §3 et §4
+cohérents ; `LICENSE` repris d'`origin/main` ; juridique réduit aux conditions des services d'IA ; formation complétée ; dates alignées
+sur le 2026-12-22 ; §9 validé ; **version anglaise du dossier créée** (`docs/pilot-preparation.md`), elle n'existait pas.
+
+**Observé** :
+- `LICENSE` d'`origin/main` identique, octet pour octet, au texte officiel de l'AGPL-3.0 (gnu.org et copie Debian, même SHA-256) ;
+  120 en-têtes « or any later version », 2 SPDX `AGPL-3.0-or-later` ; extension cohérente (même `LICENSE`, 88 en-têtes SPDX) ;
+- journal d'oauth2-proxy du laboratoire (2 050 lignes) : 6 lignes avec un courriel, toutes dans le journal standard (4 audiences
+  refusées, 2 courriels non vérifiés d'un jeton) ; lignes `[AuthSuccess]` et `[AuthFailure]` sans identité ; journal de Traefik :
+  0 courriel ;
+- Entra ID (Microsoft Learn, lu le 2026-12-22) : 200 groupes au plus dans un JWT ; « Groups assigned to the application »
+  (`ApplicationGroup`) évite le débordement, exige une licence P1, sans appartenance indirecte.
+
+**Écarts signalés** :
+- photo floue : seule une page de PDF est refusée (D-071) ; une image (JPEG, PNG) floue demande une confirmation (D-073). Le dossier
+  décrit le comportement réel ;
+- la phrase sur le courriel non vérifié lors d'une connexion est déduite du format de la ligne observée (vide pour un compte sans
+  courriel) : non reproduite avec un courriel non vérifié ;
+- dépôt de l'extension, non modifié : `docs/configuration.md` et `.en.md` parlent encore d'« identifiant attribué par la boutique », et
+  aucun outil ne produit le paquet signé (CRX) ni le manifeste de mise à jour ;
+- sans en-tête de licence : `app/branding.py`, `app/run-tests.sh`, `generate-secrets.sh`, `benchmarks/collect_stack_info.sh`,
+  `traefik/generate-lab-cert.sh` (et des fichiers de configuration) ; le paragraphe « Licence » de `README.md` est en anglais.
+- `origin/main` porte aussi `7a7908e` (icône `docs/obfusk8-icon-256.png`), absent de la branche.
+
+**Reste** : EXT-05 proposé en ✅ (à valider) ; D-085 ; DOCX dans Word.

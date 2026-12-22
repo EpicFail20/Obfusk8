@@ -71,13 +71,15 @@ refuses the `session` mode and an issuer without HTTPS.
 
 | Browser | Installation | Settings by policy |
 |---|---|---|
-| **Edge** | `ExtensionInstallForcelist`, Edge Add-ons store or internal hosting | `ExtensionSettings`, then `3rdparty` |
-| **Chrome** | `ExtensionInstallForcelist`, Chrome Web Store or internal hosting | Same |
+| **Edge** | `ExtensionInstallForcelist`, **internal hosting**: package signed with the organization's key, internal update manifest | `ExtensionSettings`, then `3rdparty` |
+| **Chrome** | Same | Same |
 | **Firefox ESR** (if chosen) | `policies.json`: `ExtensionSettings`, fixed UUID, `xpinstall.signatures.required` set to `false` when the package is not signed | `3rdparty` |
 
 Settings: `enforcementMode` (`guided`, `warned`, `forced`), `enforcementSites`, `idleMinutes` (shorter on a shared workstation). A policy
 can only make things stricter. For Firefox, add `moz-extension://<fixed UUID>` to `EXTENSION_ALLOWED_ORIGINS` and the computed redirect URI
-([`extension-oidc.en.md`](./extension-oidc.en.md) §5). A manual test is mandatory before opening: Edge, and Firefox if chosen.
+([`extension-oidc.en.md`](./extension-oidc.en.md) §5). **Signing key** (Edge and Chrome): it sets the extension identifier
+(`EXTENSION_ALLOWED_ORIGINS`, Entra ID redirect URI); keep it off the server and back it up, losing it changes the identifier.
+A manual test is mandatory before opening: Edge, and Firefox if chosen.
 
 ## 6. Checks before opening
 
@@ -119,4 +121,4 @@ docker compose -f docker-compose.yml -f docker-compose.rollback-<date>.yml up -d
 **Roles** (proposal): the maintainer watches, prepares and tests updates; the IT department deploys them, backs up, and maintains the host,
 the certificates and the firewall; the CISO decides on any remaining vulnerability and leads incidents.
 
-**State of the vulnerabilities on delivery day**: [`DEPENDENCIES.md`](./DEPENDENCIES.md) (in French), last check on **2026-12-21**.
+**State of the vulnerabilities on delivery day**: [`DEPENDENCIES.md`](./DEPENDENCIES.md) (in French), last check on **2026-12-22**.

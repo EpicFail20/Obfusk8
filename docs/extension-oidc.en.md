@@ -132,7 +132,7 @@ single registration, the cookie (oauth2-proxy's ID token) and the extension's to
 - **Web platform** (oauth2-proxy, confidential client): redirect URI `https://<APP_DOMAIN>/oauth2/callback`, secret in
   `secrets/oauth2_client_secret.txt` (never in the extension).
 - **"Single-page application" platform** (extension, no secret, PKCE): one redirect URI `https://<extension identifier>.chromiumapp.org/`
-  per published identifier (Chrome Web Store, Edge Add-ons); redeeming the code through CORS from the extension's page assumes this
+  per extension identifier (internal hosting, identifier set by the organization's signing key); redeeming the code through CORS from the extension's page assumes this
   platform (assumed, to validate).
 - **Expose an API**: Application ID URI (e.g. `api://<client id>`) and a delegated scope `access_as_user`; version 2 access tokens
   (`requestedAccessTokenVersion: 2` in the manifest): `aud` = the registration's **client id (GUID)**.

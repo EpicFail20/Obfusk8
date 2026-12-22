@@ -1,7 +1,8 @@
 # Dossier de préparation du pilote
 
-État au 2026-12-21, fin de la passe finale du prototype. Ce dossier reprend D-045 (`docs/DECISIONS.md`) **par interlocuteur** : ce qu'il faut
-décider ou vérifier, et pourquoi. Le numéro entre parenthèses est celui de D-045. Installation : [`deploiement-pilote.md`](./deploiement-pilote.md).
+État au 2026-12-22 (dernière mise à jour), fin de la passe finale du prototype. Ce dossier reprend D-045 (`docs/DECISIONS.md`)
+**par interlocuteur** : ce qu'il faut décider ou vérifier, et pourquoi. Le numéro entre parenthèses est celui de D-045. Installation : [`deploiement-pilote.md`](./deploiement-pilote.md).
+Version anglaise : [`pilot-preparation.md`](./pilot-preparation.md).
 
 **Règle** : aucune donnée réelle avant le pentest et la levée des points marqués **Bloquant**.
 
@@ -15,13 +16,14 @@ pour Edge et Chrome, éventuellement Firefox ESR. Keycloak et les comptes de tes
 | À décider ou à vérifier | Pourquoi | Bloquant |
 |---|---|---|
 | Inscrire l'application dans Entra ID, **une seule inscription** pour le serveur et l'extension (4, 24) | Chez Entra ID, l'identifiant d'un agent change d'une application à l'autre : deux inscriptions donneraient deux pseudonymes par agent, donc deux quotas et deux traces | **Oui** |
-| Jetons en version 2 ; courriel vérifié ; groupe autorisé en GUID (5) | Le serveur vérifie quel client a obtenu le jeton (`EXTENSION_ALLOWED_AZP`) ; un compte sans courriel est refusé | **Oui** |
+| Jetons en version 2 ; courriel vérifié ; groupe autorisé en GUID ; **seuls les groupes affectés à l'application** émis (`groupMembershipClaims: "ApplicationGroup"`) ; horloge synchronisée (NTP) sur le serveur (5) | Le serveur vérifie quel client a obtenu le jeton (`EXTENSION_ALLOWED_AZP`) ; un compte sans courriel est refusé. Au-delà de 200 groupes, Entra ID retire les groupes du jeton (débordement) : le groupe autorisé et celui de l'audit (`AUDIT_ADMIN_GROUPS`) n'y figureraient plus. Ce réglage exige au moins une licence P1 et ne suit pas l'appartenance indirecte : affecter les deux groupes à l'application, agents membres directs. Une horloge décalée fait refuser des jetons valides (dates d'émission et d'expiration) | **Oui** |
 | Accès sortant réservé à oauth2-proxy, vers le seul fournisseur d'identité (4) | Le reste de la pile n'a aucun accès à Internet ; ce réseau n'est pas encore conçu | **Oui** |
 | Certificat de l'établissement (7) | Celui du laboratoire n'est reconnu que par la VM de test | **Oui** |
 | Machine : 4 vCPU et 8 Go au minimum ; nombre d'agents (11, 17) | Les documents en attente de révision sont gardés en mémoire ; `MAX_PENDING_JOBS` en dépend | **Oui** |
 | **Test manuel sous Edge** (jamais fait) : parcours complet, mode forcé | Edge est la cible principale, avec Chrome ; seul Chromium a été testé à la main | **Oui** |
 | Verrouillage du poste (`Win + L`) signalé à l'extension sous Windows (27) | Il efface le travail et la connexion ; sous Linux et Firefox, seul le délai d'inactivité agit | **Oui** |
-| Distribution de l'extension : identifiant attribué par la boutique, liste `EXTENSION_ALLOWED_ORIGINS` | Le serveur n'accepte que des extensions listées exactement | **Oui** |
+| Distribution de l'extension par **hébergement interne** : paquet signé avec la clé de l'établissement, manifeste de mise à jour interne, installation forcée (`ExtensionInstallForcelist`) ; identifiant listé dans `EXTENSION_ALLOWED_ORIGINS` | Le serveur n'accepte que des extensions listées exactement | **Oui** |
+| **Garde et sauvegarde de la clé de signature de l'extension** | Elle fixe l'identifiant de l'extension, listé dans `EXTENSION_ALLOWED_ORIGINS` et dans l'URI de redirection d'Entra ID (`<identifiant>.chromiumapp.org`). La perdre change l'identifiant : nouvelle installation sur tous les postes, configuration du serveur et d'Entra ID à refaire | **Oui** |
 | Renouvellement silencieux du jeton pendant une journée (26) | Non vérifié avec Entra ID | Non |
 | L'installation forcée empêche-t-elle l'agent de retirer l'accès à un site ? (35) | Sinon le contrôle s'arrête sur ce site ; l'extension le signale et le journalise | Non |
 | Presse-papiers : historique et synchronisation désactivés (20) | Un texte restauré puis copié y resterait | Non |
@@ -35,10 +37,23 @@ pour Edge et Chrome, éventuellement Firefox ESR. Keycloak et les comptes de tes
 |---|---|---|
 | Analyse d'impact et base légale du pilote | Données de santé ; hors de la portée du projet | **Oui** |
 | Journal des événements de sécurité : durée (30 jours par défaut), accès, information (36) | Il rattache des contournements à un agent. Note proposée : [`note-agents-evenements.md`](./note-agents-evenements.md) | **Oui** |
-| Conservation des journaux et de l'audit (25) | Les journaux d'oauth2-proxy peuvent contenir le courriel d'un jeton refusé (EXT-70) | **Oui** |
+| Conservation des journaux et de l'audit (25) | Les journaux d'oauth2-proxy contiennent encore l'identité dans quelques refus (ci-dessous, EXT-70) | **Oui** |
 | Audit des documents : consultation réservée au groupe d'administrateurs `AUDIT_ADMIN_GROUPS` (D-086), fermée si aucun groupe n'est désigné | Désigner ce groupe (qui consulte l'audit, et pourquoi) | **Oui** |
 | Limites de détection à dire aux agents (8, section 6) | Une valeur non détectée part si l'agent ne la voit pas | **Oui** |
 | Visages, signatures, tampons : non détectés (31) | Une image sans texte n'est générée qu'après confirmation de l'agent | À discuter |
+
+**Ce que journalise oauth2-proxy** (gabarits d'EXT-67 ; journal du laboratoire relu le 2026-12-22, 2 050 lignes) :
+- **connexion réussie** : une ligne `[AuthSuccess]` (adresse du client, identifiant de requête, heure), puis une ligne par requête
+  (adresse, identifiant de requête, heure, hôte, méthode, chemin, statut, taille, durée). **Aucun identifiant de l'agent** ;
+- **connexion refusée** : groupe non autorisé, une ligne `[AuthFailure]` sans identité ; refus du fournisseur d'identité, la cause dans
+  le journal standard (`access_denied`, `sign_in_refused`), sans identité. **Exception** : un courriel non vérifié ; le message
+  d'erreur cite alors le courriel (« email in id_token (…) isn't verified » ; observé vide pour un compte sans courriel) ;
+- **jeton refusé** (extension) : signature invalide, jeton expiré ou absent : la cause seule. Audience refusée ou courriel non vérifié :
+  le message du journal standard reprend les réclamations du jeton, **courriel, `sub` et groupes** (EXT-70, risque accepté).
+
+Un identifiant n'apparaît donc plus que dans le **journal standard** d'oauth2-proxy, pour ces refus ; jamais dans les lignes
+d'authentification et de requête, ni dans le journal d'accès de Traefik. Le couper ferait perdre les erreurs de démarrage et de
+découverte. La traçabilité nominative des connexions réussies est chez le fournisseur d'identité.
 
 ## 4. RSSI
 
@@ -47,13 +62,13 @@ pour Edge et Chrome, éventuellement Firefox ESR. Keycloak et les comptes de tes
 | **Pentest externe** (6) : [`perimetre-pentest.md`](./perimetre-pentest.md) | Exigé avant toute donnée réelle | **Oui** |
 | Valider les risques acceptés (🟡, section 7) et ceux sans correctif | État daté dans `DEPENDENCIES.md` | **Oui** |
 | Secrets neufs (16) | Ceux du laboratoire ont été exposés dans des sessions de travail | **Oui** |
-| Traçabilité des connexions chez le fournisseur d'identité (25) | Les journaux d'oauth2-proxy ne gardent plus d'identifiant direct | Non |
+| Traçabilité des connexions chez le fournisseur d'identité (25) | oauth2-proxy n'écrit aucun identifiant pour une connexion réussie ; seul son journal standard en garde pour certains refus (§3, EXT-70) | Non |
 | Supervision : destination des alertes, antivirus ICAP (10) | Désactivés par défaut | Non |
 
 ## 5. Juridique, référents et mainteneur
 
-- **Juridique** : licence à clarifier avant toute distribution (14, EXT-05 : en-têtes AGPL-3.0, fichier `LICENSE` en GPL-3.0) ; conditions
-  d'usage des services d'IA autorisés.
+- **Juridique** : conditions d'usage des services d'IA autorisés, dont l'utilisation des données pour l'entraînement des modèles et le
+  lieu d'hébergement. La licence est réglée : AGPL-3.0 (14, EXT-05).
 - **Référents** : liste des sites d'IA autorisés et mode retenu (guidé, averti, forcé) ; essai des marqueurs `⟦TYPE_N⟧` sur chacun (EXT-E-05,
   vérifié avec ChatGPT seulement) ; recueil des manques de détection par **cas reconstitués**, jamais réels (D-084).
 - **Mainteneur** : `ENABLE_DOCUMENTS_API` activée ou non (30) ; images construites depuis une branche poussée, condensats notés (12) ;
@@ -69,8 +84,15 @@ pour Edge et Chrome, éventuellement Firefox ESR. Keycloak et les comptes de tes
 - un CSV où une seule colonne porte un titre reconnu ;
 - une écriture manuscrite, un visage, une signature.
 
-À dire aussi : « Tout effacer » en fin de tâche ; un graphique ou un SmartArt est retiré du document, sauf si l'agent décide de le garder ;
-un formulaire PDF devient du texte simple ; ce que le journal des événements enregistre.
+À dire aussi :
+- les marqueurs `⟦TYPE_N⟧` sont à **laisser intacts** dans la réponse de l'IA : un marqueur modifié n'est pas restauré ;
+- « Nouveau prompt » efface la correspondance mais **garde la connexion** ; « Tout effacer et se déconnecter » **met fin à la session**
+  de l'extension (« … partout » ferme aussi la session web d'obfusk8 et celle du fournisseur d'identité) ;
+- une page de PDF floue (photo ou scan) est **refusée** : reprendre la photo nette, à plat, éclairée, ou utiliser un scanner. Une image
+  (JPEG, PNG) sans texte lisible, floue comprise, demande une **confirmation** de l'agent avant d'être générée (D-073) ;
+- « Tout effacer et se déconnecter » en fin de tâche ;
+- un graphique ou un SmartArt est retiré du document, sauf si l'agent décide de le garder ; un formulaire PDF devient du texte simple ;
+- ce que le journal des événements enregistre.
 
 ## 7. Risques acceptés à relire
 
@@ -125,8 +147,8 @@ livrées ; Traefik et oauth2-proxy : sans version publiée qui corrige (EXT-72, 
 
 ## 9. Constats encore ouverts (⏳), classés
 
-Revue du 2026-12-21 de tous les constats ouverts des deux dépôts. Les autres sont cités plus haut (EXT-05, EXT-72, EXT-73, EXT-85,
-EXT-E-02, EXT-E-05, EXT-E-17, EXT-E-27). Classement proposé, à valider.
+Revue du 2026-12-21 de tous les constats ouverts des deux dépôts. Les autres sont cités plus haut (EXT-72, EXT-73, EXT-E-02, EXT-E-05,
+EXT-E-17, EXT-E-27 ; EXT-85 accepté, §7 ; EXT-05 réglé, §5). **Classement validé le 2026-12-22.**
 
 | Classe | Constats | Ce qu'il faut faire |
 |---|---|---|
