@@ -4813,6 +4813,18 @@ def _handle_detect_image(raw, theme, selected_theme, job_id, filename_hash, user
     return _build_pixel_review_page(job_id, len(clusters), pages_html, image_check=unreadable)
 
 
+def _check_docx_image_count(document: WordDocument) -> None:
+    """EXT-89: only the first MAX_DOCX_IMAGES images are offered for redaction;
+    the others, never shown, would leave unreviewed. Refused at the analysis,
+    like any other limit."""
+    image_count = len(_collect_docx_image_parts(document))
+    if image_count > MAX_DOCX_IMAGES:
+        raise HTTPException(
+            status_code=400,
+            detail=STRINGS["docx_too_many_images"].format(count=image_count, max_images=MAX_DOCX_IMAGES),
+        )
+
+
 def _handle_detect_docx(raw, theme, selected_theme, job_id, filename_hash, user_sub, size_mb, render=True):
     try:
         document = WordDocument(io.BytesIO(raw))
@@ -4829,6 +4841,7 @@ def _handle_detect_docx(raw, theme, selected_theme, job_id, filename_hash, user_
                     count=len(blocks), max_paragraphs=MAX_DOCX_PARAGRAPHS
                 ),
             )
+        _check_docx_image_count(document)
         block_texts = ["".join(run.text for run in p.runs) for _, p, _ in blocks]
         # EXT-83 (D-084): the text of each chart or SmartArt is analyzed with the document, names propagated both
         # ways; its detections are not zones to redact, they decide what keeping the object requires.
@@ -5211,6 +5224,56 @@ def _apply_selected_redactions(doc: fitz.Document, detections: list[dict], exclu
     return summary
 
 
+class _RedactionIncomplete(Exception):
+    """A redaction the reviewer asked for, already checked, that could still not
+    be applied: the generation stops (EXT-89), it never goes on without it."""
+
+
+def _checked_manual_zones(job: dict, raw: str) -> list[dict]:
+    """The manual zones of the finalize form, each checked against the job's
+    pages BEFORE the job leaves the queue (EXT-89, D-092): a zone that cannot
+    be applied blocks the generation with a message naming it, instead of
+    being skipped. Preview pixels, like the review page sends them."""
+    try:
+        zones = json.loads(raw)
+    except (json.JSONDecodeError, TypeError, ValueError, RecursionError) as exc:
+        # RecursionError: a deeply nested array ("[[[[...") of ~200 KB exceeds the decoder's depth.
+        raise HTTPException(status_code=400, detail=STRINGS["manual_zones_unreadable"]) from exc
+    if not isinstance(zones, list):
+        raise HTTPException(status_code=400, detail=STRINGS["manual_zones_unreadable"])
+    if len(zones) > MAX_MANUAL_ZONES:
+        raise HTTPException(
+            status_code=400,
+            detail=STRINGS["too_many_manual_zones"].format(count=len(zones), max_zones=MAX_MANUAL_ZONES),
+        )
+    if not zones:
+        return []
+    if job.get("kind", "pdf") not in ("pdf", "image"):
+        raise HTTPException(status_code=400, detail=STRINGS["manual_zones_not_supported"])
+    review = job.get("review", {})
+    zoom, pages = review.get("zoom", PREVIEW_ZOOM), review.get("pages", [])
+    checked = []
+    for index, zone in enumerate(zones, 1):
+        page = zone.get("page") if isinstance(zone, dict) else None
+        rect = zone.get("rect") if isinstance(zone, dict) else None
+        valid = (
+            type(page) is int
+            and 0 <= page < len(pages)
+            and _is_rect(rect)
+            and all(type(v) in (int, float) and math.isfinite(v) for v in rect)
+        )
+        if valid:
+            width, height = pages[page][0] * zoom, pages[page][1] * zoom
+            x0, x1 = sorted((rect[0], rect[2]))
+            y0, y1 = sorted((rect[1], rect[3]))
+            valid = min(x1, width) - max(x0, 0) > 0 and min(y1, height) - max(y0, 0) > 0
+        if not valid:
+            raise HTTPException(status_code=400, detail=STRINGS["manual_zone_invalid"].format(index=index))
+        # Drawn from right to left or bottom to top: ordered, else the rectangle would be empty for PyMuPDF.
+        checked.append({"page": page, "rect": [float(x0), float(y0), float(x1), float(y1)]})
+    return checked
+
+
 def _apply_manual_redactions(doc: fitz.Document, manual_zones: list[dict]) -> int:
     """
     Applies redaction on zones manually drawn by the user
@@ -5220,16 +5283,12 @@ def _apply_manual_redactions(doc: fitz.Document, manual_zones: list[dict]) -> in
     """
     count = 0
     by_page: dict[int, list] = {}
-    for zone in manual_zones[:200]:  # anti-abuse guardrail
-        page_index = zone.get("page")
-        rect = zone.get("rect")
-        if not isinstance(page_index, int) or not rect or len(rect) != 4:
-            continue
-        by_page.setdefault(page_index, []).append(rect)
+    # Every zone, already checked by _checked_manual_zones (EXT-89: the former
+    # manual_zones[:200] dropped zones 201 to MAX_MANUAL_ZONES in silence).
+    for zone in manual_zones:
+        by_page.setdefault(zone["page"], []).append(zone["rect"])
 
     for page_index, rects in by_page.items():
-        if page_index < 0 or page_index >= len(doc):
-            continue
         page = doc[page_index]
         page_bounds = page.rect
         for x0, y0, x1, y1 in rects:
@@ -5241,7 +5300,7 @@ def _apply_manual_redactions(doc: fitz.Document, manual_zones: list[dict]) -> in
             )
             pdf_rect.intersect(page_bounds)
             if pdf_rect.is_empty:
-                continue
+                raise _RedactionIncomplete
             page.add_redact_annot(pdf_rect, fill=(0, 0, 0))
             count += 1
         page.apply_redactions()
@@ -5320,18 +5379,18 @@ def _finalize_pdf_job(job: dict, job_id: str, excluded_set: set, manual_zones_da
         summary = _apply_selected_redactions(
             doc, [d for d in job["detections"] if d["page"] not in image_pages], excluded_set
         )
-        text_zones = [
-            zone for zone in manual_zones_data[:200] if not (isinstance(zone, dict) and zone.get("page") in image_pages)
-        ]
+        text_zones = [zone for zone in manual_zones_data if zone["page"] not in image_pages]
         manual_count = _apply_manual_redactions(doc, text_zones)
         image_summary, image_manual = _rasterize_image_pages(
             doc,
             image_pages,
             _shown_zone_rects(job["detections"], job.get("clusters", {})),
             excluded_set,
-            manual_zones_data[:200],
+            manual_zones_data,
         )
         manual_count += image_manual
+        if manual_count != len(manual_zones_data):
+            raise _RedactionIncomplete
         for entity_type, count in image_summary.items():
             summary[entity_type] = summary.get(entity_type, 0) + count
         if manual_count:
@@ -5465,17 +5524,14 @@ def _apply_manual_image_redactions(
     count = 0
     fill = _black_fill_for_mode(mode)
     width, height = size
-    for zone in manual_zones[:MAX_MANUAL_ZONES]:
-        page_index = zone.get("page")
-        rect = zone.get("rect")
-        if page_index != 0 or not rect or len(rect) != 4:
-            continue
+    for zone in manual_zones:  # checked by _checked_manual_zones (EXT-89)
+        rect = zone["rect"]
         x0, x1 = sorted((rect[0], rect[2]))
         y0, y1 = sorted((rect[1], rect[3]))
         x0, y0 = max(0.0, x0), max(0.0, y0)
         x1, y1 = min(float(width), x1), min(float(height), y1)
         if x1 - x0 <= 0 or y1 - y0 <= 0:
-            continue
+            raise _RedactionIncomplete
         draw.rectangle([x0, y0, x1, y1], fill=fill)
         count += 1
     return count
@@ -5531,6 +5587,8 @@ def _finalize_image_job(job: dict, job_id: str, excluded_set: set, manual_zones_
             draw, img.mode, _shown_zone_rects(job["detections"], job.get("clusters", {})), excluded_set
         )
         manual_count = _apply_manual_image_redactions(draw, img.mode, img.size, manual_zones_data)
+        if manual_count != len(manual_zones_data):
+            raise _RedactionIncomplete
         if manual_count:
             summary["MANUEL"] = summary.get("MANUEL", 0) + manual_count
 
@@ -5578,6 +5636,8 @@ def _finalize_docx_job(
 
         # The objects after the images: a picture inside a kept object can be masked too.
         image_count = _apply_docx_image_redactions(document, redacted_image_ids)
+        if image_count != len(redacted_image_ids):
+            raise _RedactionIncomplete
         docx_objects.apply_choices(document, note_parts, kept_objects or set())
         _save_note_parts(note_parts)
         if image_count:
@@ -5714,47 +5774,15 @@ def _finalize_document_sync(
     # missing tick costs a click, not the job.
     if _get_pending_job_for(job_id, request).get("unreadable_image") and not image_checked:
         raise HTTPException(status_code=400, detail=STRINGS["image_check_required"])
-    kept_objects = _checked_kept_objects(_get_pending_job_for(job_id, request), kept_object_ids, confirmed_object_ids)
-    job = _get_pending_job_for(job_id, request, pop=True)
-    objects = job.get("review", {}).get("objects", [])
-    removed_objects = [item for item in objects if item["index"] not in kept_objects]
-
+    pending = _get_pending_job_for(job_id, request)
+    kept_objects = _checked_kept_objects(pending, kept_object_ids, confirmed_object_ids)
     excluded_cluster_ids = {i for i in excluded_ids.split(",") if i}
-
-    # excluded_ids received from the browser are CLUSTER ids (a
-    # visible zone can group several overlapping detections) — they must be
-    # expanded to all underlying detection ids before applying
-    # redaction, otherwise an invisible detection left "hidden behind"
-    # another one at the same spot would keep being redacted despite the click.
-    excluded_set = set()
-    for cluster_id in excluded_cluster_ids:
-        excluded_set.update(job["clusters"].get(cluster_id, []))
-
     redacted_image_id_set = {i for i in redacted_image_ids.split(",") if i}
-
-    try:
-        manual_zones_data = json.loads(manual_zones)
-        if not isinstance(manual_zones_data, list):
-            manual_zones_data = []
-    except json.JSONDecodeError, TypeError, ValueError, RecursionError:
-        # RecursionError: a deeply nested JSON array ("[[[[...")
-        # of barely ~200 KB (so UNDER Starlette's multipart part size
-        # limit, 1 MB) exceeds the `json` decoder's recursion
-        # depth. Not covered by JSONDecodeError, it used to propagate
-        # up to an uncontrolled generic 500 (leaking a Starlette
-        # traceback). Treated as an ordinary malformed input:
-        # no manual zone, the rest of finalization proceeds.
-        manual_zones_data = []
-
     # These form fields do not go through the MAX_UPLOAD_MB check
     # (which only applies to the original file) — we explicitly cap
     # their size to prevent a buggy or malicious client from causing
     # disproportionate CPU/memory consumption during parsing/application.
-    if len(manual_zones_data) > MAX_MANUAL_ZONES:
-        raise HTTPException(
-            status_code=400,
-            detail=STRINGS["too_many_manual_zones"].format(count=len(manual_zones_data), max_zones=MAX_MANUAL_ZONES),
-        )
+    # EXT-89: every check, and every refusal, BEFORE the job leaves the queue.
     if len(excluded_cluster_ids) > MAX_EXCLUDED_IDS:
         raise HTTPException(
             status_code=400,
@@ -5767,21 +5795,44 @@ def _finalize_document_sync(
                 count=len(redacted_image_id_set), max_images=MAX_DOCX_IMAGES
             ),
         )
+    manual_zones_data = _checked_manual_zones(pending, manual_zones)
+    offered_images = {image["id"] for image in pending.get("review", {}).get("images", [])}
+    if not redacted_image_id_set <= offered_images:
+        raise HTTPException(status_code=400, detail=STRINGS["selected_image_unknown"])
+
+    job = _get_pending_job_for(job_id, request, pop=True)
+    objects = job.get("review", {}).get("objects", [])
+    removed_objects = [item for item in objects if item["index"] not in kept_objects]
+
+    # excluded_ids received from the browser are CLUSTER ids (a
+    # visible zone can group several overlapping detections) — they must be
+    # expanded to all underlying detection ids before applying
+    # redaction, otherwise an invisible detection left "hidden behind"
+    # another one at the same spot would keep being redacted despite the click.
+    # An unknown id excludes nothing: more is redacted, never less.
+    excluded_set = set()
+    for cluster_id in excluded_cluster_ids:
+        excluded_set.update(job["clusters"].get(cluster_id, []))
 
     kind = job.get("kind", "pdf")
     theme = job["theme"]
-    if kind == "pdf":
-        summary, output_path, manual_count = _finalize_pdf_job(job, job_id, excluded_set, manual_zones_data)
-    elif kind == "docx":
-        summary, output_path, manual_count = _finalize_docx_job(
-            job, job_id, excluded_set, redacted_image_id_set, kept_objects
-        )
-    elif kind == "csv":
-        summary, output_path, manual_count = _finalize_csv_job(job, job_id, excluded_set)
-    elif kind == "image":
-        summary, output_path, manual_count = _finalize_image_job(job, job_id, excluded_set, manual_zones_data)
-    else:  # pragma: no cover - defensive, should never happen
-        raise HTTPException(status_code=400, detail=STRINGS["unknown_document_type"])
+    try:
+        if kind == "pdf":
+            summary, output_path, manual_count = _finalize_pdf_job(job, job_id, excluded_set, manual_zones_data)
+        elif kind == "docx":
+            summary, output_path, manual_count = _finalize_docx_job(
+                job, job_id, excluded_set, redacted_image_id_set, kept_objects
+            )
+        elif kind == "csv":
+            summary, output_path, manual_count = _finalize_csv_job(job, job_id, excluded_set)
+        elif kind == "image":
+            summary, output_path, manual_count = _finalize_image_job(job, job_id, excluded_set, manual_zones_data)
+        else:  # pragma: no cover - defensive, should never happen
+            raise HTTPException(status_code=400, detail=STRINGS["unknown_document_type"])
+    except _RedactionIncomplete as exc:
+        # A checked request that could still not be applied: nothing leaves (EXT-89).
+        log.error("Job %s (%s) : un masquage demandé n'a pas été appliqué, rien n'est généré", job_id, kind)
+        raise HTTPException(status_code=500, detail=STRINGS["redaction_incomplete"]) from exc
 
     # D-073: counted per zone shown (the per-kind summaries count detections,
     # and a word read twice by the OCR was counted twice); manual zones and

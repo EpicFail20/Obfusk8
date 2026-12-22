@@ -169,5 +169,11 @@
   "documents_api_invalid_theme": "Thème inconnu de ce serveur : choisissez un thème de la liste.",
   "documents_api_image_unavailable": "Aperçu indisponible pour cette image (format ou taille) ; elle peut tout de même être masquée.",
   "documents_api_body_too_large": "Révision trop volumineuse pour être envoyée.",
-  "documents_api_not_supported": "Cette action n'est pas disponible pour ce type de document."
+  "documents_api_not_supported": "Cette action n'est pas disponible pour ce type de document.",
+  "manual_zone_invalid": "La zone manuelle n° {index} est invalide (page inexistante, hors de la page ou mal formée) : rien n'est généré. Retirez-la ou redessinez-la, puis générez à nouveau.",
+  "manual_zones_unreadable": "Les zones manuelles n'ont pas pu être lues : rien n'est généré. Rechargez la page de révision et redessinez les zones.",
+  "manual_zones_not_supported": "Ce format ne prend pas de zones dessinées : rien n'est généré.",
+  "selected_image_unknown": "Une image choisie pour le masquage n'existe pas dans ce document : rien n'est généré. Rechargez la page de révision.",
+  "docx_too_many_images": "Le document contient {count} images ; au plus {max_images} peuvent être proposées au masquage. Découpez le document.",
+  "redaction_incomplete": "Un masquage demandé n'a pas pu être appliqué : rien n'est généré. Recommencez la révision ; si le problème persiste, signalez-le avec l'identifiant de la requête."
 }

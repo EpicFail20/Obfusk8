@@ -555,7 +555,8 @@ def test_api_documents_sert_les_pages_signalees() -> None:
 def test_page_reconstruite_sans_annotation_lien_ni_champ() -> None:
     """An annotation, a link or a form field of an image page can carry text
     (a note with the patient's name): the rebuilt page keeps none of them. A
-    manual zone off the page burns nothing and counts for nothing."""
+    manual zone off the page used to burn nothing and count for nothing; since
+    D-092 (EXT-89) it blocks the generation, the job staying in the queue."""
     doc: Any = pymupdf.open(stream=_scanned_pdf(1), filetype="pdf")
     page = doc[0]
     page.add_text_annot((50, 50), f"Note : {NAME}")
@@ -570,7 +571,10 @@ def test_page_reconstruite_sans_annotation_lien_ni_champ() -> None:
     page.add_widget(widget)
     job_id, job = _detect(doc.tobytes())
     off_page = {"page": 0, "rect": [v * main.PREVIEW_ZOOM for v in (700.0, 900.0, 800.0, 950.0)]}
-    final: Any = pymupdf.open(stream=_finalize(job_id, [off_page]), filetype="pdf")
+    with pytest.raises(HTTPException) as caught:
+        _finalize(job_id, [off_page])
+    assert caught.value.status_code == 400 and job_id in main.PENDING_JOBS
+    final: Any = pymupdf.open(stream=_finalize(job_id), filetype="pdf")
     rebuilt = final[0]
     assert rebuilt.first_annot is None
     assert not list(rebuilt.widgets())

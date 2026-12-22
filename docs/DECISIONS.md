@@ -149,6 +149,8 @@ Historique des phases : [`historique.md`](historique.md).
 | [D-078](archives/DECISIONS-detail.md#d-078--passe-finale-du-prototype--plan-validé--décision-humaine-du-2026-12-20) | En vigueur | Passe finale du prototype : sept lots empilés, accords donnés d'avance. |
 | [D-088](archives/DECISIONS-detail.md#d-088--branches-crochets-git-licence-journaux-entra-id-sans-p1-distribution-interne-décisions-humaines-du-2026-12-22) | En vigueur | Branches et crochets git (avance rapide seulement), licence, journaux, Entra ID sans P1, distribution interne. |
 | [D-090](#d-090--rationalisation-de-la-documentation--décision-humaine-du-2026-12-22) | En vigueur | Rationalisation de la documentation (2026-12-22) : registres courts, archives, D-045 porté par le dossier du pilote. |
+| [D-091](#d-091--limites-connues-faciles-à-lever-avant-le-pilote--décision-humaine-du-2026-12-22) | En vigueur | Exception à D-083 : avant le pilote, lever les limites faciles, mesurables et sérieuses (EXT-42, indices de noms des documents, EXT-41, EXT-40, une partie d'EXT-85). |
+| [D-092](#d-092--une-zone-demandée-et-non-appliquée-bloque-la-génération--masquage-manuel-des-docx-et-csv--décision-humaine-du-2026-12-22) | En vigueur | Une zone demandée et non appliquée bloque la génération, jamais ignorée (EXT-89) ; masquage manuel des DOCX et CSV avant le pilote (lot `feat/masquage-manuel`). |
 
 ## Texte complet des décisions depuis le 2026-12-22
 
@@ -176,3 +178,40 @@ Historique des phases : [`historique.md`](historique.md).
   racine de `docs/` (illisible) ; tout traduire (coût de maintenance sans lecteur).
 - **Conséquences** : `CLAUDE.md` raccourcis, renvoyant à `architecture.md`, aux registres et aux guides ; les liens des archives sont
   vérifiés comme les autres.
+
+### D-091 — Limites connues faciles à lever avant le pilote — décision humaine du 2026-12-22
+
+- **Contexte** : la passe de détection est reportée après le pilote (D-083). Exception : les limites connues **faciles** à lever
+  (moins d'une demi-journée chacune), **mesurables** avec les bancs existants et dont l'oubli a des **conséquences sérieuses**.
+  Garde-fous : corpus principal ≥ 0,953, secrets 21/21, zones sans perte, 8 cas web ; coût en fausses alertes mesuré ; API texte
+  inchangée au-delà de ce qui est mesuré. Étude : compte rendu de la phase (`archives/comptes-rendus/limites-faciles-report.md`).
+- **Décision** (sélection validée, dans cet ordre) :
+  1. **EXT-42** : reconnaisseurs de secrets dans tous les flux (D-028 réalisée) ; un secret masqué en partie compte comme non couvert ;
+     jeton coupé par un retour à la ligne dans un PDF vérifié après le point 3, sinon recherche sur le bloc sans retours à la ligne si
+     cela tient dans l'estimation.
+  2. **Indices de noms dans le flux documents** (D-065) ; fausses alertes par page mesurées sur des documents de 10 pages et plus.
+  3. **EXT-41** : retours à la ligne internes à un bloc PDF joints pour l'analyse ; test sur le fichier final, cellules de tableau
+     voisines comprises.
+  4. **EXT-40** : un seul en-tête reconnu dans un CSV ou un tableau DOCX : les deux lectures appliquées.
+  5. **EXT-85** en partie : texte de la couleur du fond et texte presque invisible (gris très clair sur blanc) ; métadonnées TIFF
+     (TIFF à plusieurs pages : seule la page affichée reste) et JPEG 2000. EXT-85 reste 🟡, réduit à l'EMF et au masque de transparence.
+- **Écartés** : EXT-32 après le pilote (remesuré après le point 2, pour le dossier) ; images de moins de 7 mm inchangées ; ajout d'un
+  terme à masquer hors de ce lot (D-092).
+- **Règle de conduite** : un commit par point, tests d'abord, mesure avant et après ; garde-fou en baisse ou estimation nettement
+  dépassée : retour arrière pour ce point, consigné.
+
+### D-092 — Une zone demandée et non appliquée bloque la génération ; masquage manuel des DOCX et CSV — décision humaine du 2026-12-22
+
+- **Contexte** : `_apply_manual_redactions` gardait `manual_zones[:200]` alors que `MAX_MANUAL_ZONES` vaut 500 : les zones 201 à 500
+  d'un PDF étaient ignorées en silence (EXT-89).
+- **Décision** :
+  1. **Règle générale** : une zone (ou une image) que l'agent a demandé de masquer et qui n'est pas appliquée **bloque la génération
+     avec un message** ; elle n'est jamais ignorée. Les refus ont lieu avant que le travail quitte la file (l'agent corrige et
+     génère à nouveau). Correctif d'EXT-89, reproduit d'abord par un test sur le fichier final ; autres troncatures et poursuites
+     silencieuses du même genre cherchées et corrigées (web et API).
+  2. **Masquage manuel des DOCX et CSV avant le pilote**, lot séparé `feat/masquage-manuel`, après `feat/limites-faciles` : l'agent
+     sélectionne un texte dans la page de révision ; toutes ses occurrences dans le document sont masquées, leur nombre affiché,
+     annulation possible ; web et extension. Le terme n'apparaît ni dans les journaux ni dans l'audit (nombre seulement). **Accord
+     donné** pour le changement du contrat d'API. Les PDF et les images gardent le rectangle ; l'ajout d'un terme pour eux reste au
+     backlog. Estimation et plan court présentés avant la mise en œuvre.
+

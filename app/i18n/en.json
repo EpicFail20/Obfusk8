@@ -169,5 +169,11 @@
   "documents_api_invalid_theme": "Theme unknown to this server: choose a theme from the list.",
   "documents_api_image_unavailable": "No preview for this image (format or size); it can still be masked.",
   "documents_api_body_too_large": "Review too large to be sent.",
-  "documents_api_not_supported": "This action is not available for this type of document."
+  "documents_api_not_supported": "This action is not available for this type of document.",
+  "manual_zone_invalid": "Manual zone no. {index} is invalid (no such page, outside the page or malformed): nothing is generated. Remove or redraw it, then generate again.",
+  "manual_zones_unreadable": "The manual zones could not be read: nothing is generated. Reload the review page and draw the zones again.",
+  "manual_zones_not_supported": "This format does not take drawn zones: nothing is generated.",
+  "selected_image_unknown": "An image chosen for redaction does not exist in this document: nothing is generated. Reload the review page.",
+  "docx_too_many_images": "The document holds {count} images; at most {max_images} can be offered for redaction. Split the document.",
+  "redaction_incomplete": "A requested redaction could not be applied: nothing is generated. Review again; if the problem persists, report it with the request identifier."
 }

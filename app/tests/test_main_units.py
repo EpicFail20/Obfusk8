@@ -1064,52 +1064,33 @@ def _seed_csv_job(job_id: str, theme: str = "") -> None:
         }
 
 
-def test_finalize_manual_zones_json_profondement_imbrique_ne_fait_pas_planter():
+@pytest.mark.parametrize("zones", ["[" * 200000, "{pas du json"])
+def test_finalize_manual_zones_json_illisible_bloque_sans_perdre_le_travail(zones):
     """
-    A deeply nested JSON array ("[[[[...") of barely ~200 KB (so BELOW
-    Starlette's multipart-part limit of 1 MB) exceeds the `json` decoder's
-    recursion depth — a RecursionError, not covered by
-    `json.JSONDecodeError`, which propagated up to an uncontrolled generic
-    500. Must now be treated as an ordinary malformed input: no manual
-    zone, finalization completed successfully.
+    A deeply nested JSON array ("[[[[...") of barely ~200 KB exceeds the `json`
+    decoder's recursion depth (RecursionError, formerly an uncontrolled 500);
+    an ordinary invalid JSON was then treated as "no zone" and the document
+    generated without the zones the reviewer drew. Since D-092 (EXT-89) both
+    are a 400 with a message, and the job stays in the queue: the reviewer
+    reloads and generates again. (The former test asserted the tolerance,
+    which was the silent loss of the zones.)
     """
-    deep = "[" * 200000
     job_id = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"
     _seed_csv_job(job_id)
     try:
-        resp = _drive(
-            main.finalize_document(
-                _FakeRequest(doc_headers()),
-                job_id=job_id,
-                excluded_ids="",
-                manual_zones=deep,
-                redacted_image_ids="",
-                response_format="json",
+        with pytest.raises(HTTPException) as caught:
+            _drive(
+                main.finalize_document(
+                    _FakeRequest(doc_headers()),
+                    job_id=job_id,
+                    excluded_ids="",
+                    manual_zones=zones,
+                    redacted_image_ids="",
+                    response_format="json",
+                )
             )
-        )
-        assert resp.status_code == 200
-    finally:
-        main.PENDING_JOBS.pop(job_id, None)
-
-
-def test_finalize_manual_zones_json_invalide_ordinaire_reste_tolere():
-    """Regression check: a simply invalid JSON is still treated as 'no
-    zone', without failing — the new `except` does not tighten this
-    already-in-place behavior."""
-    job_id = "0011223344556677889900aabbccddee"
-    _seed_csv_job(job_id)
-    try:
-        resp = _drive(
-            main.finalize_document(
-                _FakeRequest(doc_headers()),
-                job_id=job_id,
-                excluded_ids="",
-                manual_zones="{pas du json",
-                redacted_image_ids="",
-                response_format="json",
-            )
-        )
-        assert resp.status_code == 200
+        assert caught.value.status_code == 400
+        assert job_id in main.PENDING_JOBS
     finally:
         main.PENDING_JOBS.pop(job_id, None)
 

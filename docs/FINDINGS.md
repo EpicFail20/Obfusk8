@@ -10,7 +10,7 @@ chaque constat, avec ses preuves et l'historique de sa correction, est dans [`ar
 (état du 2026-12-22). Un constat nouveau s'ajoute ci-dessous au format complet ; une fois résolu, sa ligne complète est ajoutée à la fin de
 l'archive et une ligne courte au tableau des résolus.
 
-État au 2026-12-22 : 15 ouverts, 6 risques acceptés, 67 résolus.
+État au 2026-12-22 : 15 ouverts, 6 risques acceptés, 68 résolus.
 
 ## Constats ouverts (⏳)
 
@@ -114,3 +114,4 @@ l'archive et une ligne courte au tableau des résolus.
 | EXT-86 | La veille automatique ne voyait pas des failles HIGH corrigeables dans les images livrées. | Phase « option 2 » (jeton OIDC de l'extension) | [détail](archives/FINDINGS-detail.md#phase--option-2--jeton-oidc-de-lextension) |
 | EXT-87 | FastAPI 0.141.1 : traitement quadratique des paramètres d'URL, d'en-tête et de formulaire (CVE-2026-155328, HIGH). | Phase « option 2 » (jeton OIDC de l'extension) | [détail](archives/FINDINGS-detail.md#phase--option-2--jeton-oidc-de-lextension) |
 | EXT-88 | `/api/audit` lisible par tout agent connecté. | Phase « option 2 » (jeton OIDC de l'extension) | [détail](archives/FINDINGS-detail.md#phase--option-2--jeton-oidc-de-lextension) |
+| EXT-89 | Masquages demandés ignorés en silence (zones au-delà de 200, zones invalides, images DOCX) | (ajouté le 2026-12-22, fin de l'archive) | [détail](archives/FINDINGS-detail.md) |
