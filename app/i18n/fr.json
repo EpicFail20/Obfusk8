@@ -141,6 +141,7 @@
   "file_not_found_purged": "Fichier introuvable ou déjà purgé",
   "output_format_unrecognized": "Format de fichier de sortie non reconnu",
   "audit_log_unavailable": "Journal d'audit temporairement indisponible",
+  "audit_forbidden": "Consultation du journal d'audit réservée aux administrateurs.",
 
   "theme_none_option": "Aucun (détection générique uniquement)",
   "home_page_title": "Obfusk8 - Anonymiseur de documents",

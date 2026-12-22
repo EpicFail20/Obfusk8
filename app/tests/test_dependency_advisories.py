@@ -66,9 +66,13 @@ def test_fastapi_aucune_route_ne_declare_de_parametre_d_url_ou_d_en_tete() -> No
     assert declared == {}
 
 
-def test_consultation_de_l_audit_parametre_n() -> None:
+def test_consultation_de_l_audit_parametre_n(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(main, "AUDIT_ADMIN_GROUPS", frozenset({"/SG-Admins"}))
+
     def read(query: bytes) -> int:
-        return main.read_audit_log(Request({"type": "http", "headers": [], "query_string": query})).status_code
+        # Since D-086 the route answers an administrator only (test_audit_access.py).
+        headers = [(b"x-auth-request-user", b"sub-admin"), (b"x-auth-request-groups", b"/SG-Admins")]
+        return main.read_audit_log(Request({"type": "http", "headers": headers, "query_string": query})).status_code
 
     assert [read(b""), read(b"n=3")] == [200, 200]
     with pytest.raises(HTTPException) as refused:

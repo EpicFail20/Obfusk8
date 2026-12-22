@@ -1,0 +1,17 @@
+# ---------------------------------------------------------------------------
+# Rollback of lot 7 of the final pass (D-086: audit consultation reserved to
+# AUDIT_ADMIN_GROUPS, FastAPI 0.163.2 and opentelemetry-api). Runs `app` on
+# the image in service before the lot, kept under a local tag (never pushed,
+# never pulled):
+#   docker compose -f docker-compose.yml -f docker-compose.rollback-final7.yml up -d --no-deps app
+# Back to the current image: docker compose up -d --no-deps app
+#
+# Beware: that image has no access control on GET /api/audit (every
+# signed-in agent reads it again) and FastAPI 0.141.1 (CVE-2026-155328,
+# mitigated by D-085). The Traefik labels of the lot (router app-audit,
+# X-Auth-Request-Groups) stay: harmless for the old image.
+# ---------------------------------------------------------------------------
+services:
+  app:
+    image: obfusk8-local:avant-final7-app
+    pull_policy: never

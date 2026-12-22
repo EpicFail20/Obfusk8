@@ -384,7 +384,12 @@ services:
       - "traefik.docker.network=obfusk8_app-internal"
       - "traefik.http.middlewares.oidc-auth.forwardauth.address=http://oauth2-proxy:4180/oauth2/auth"
       - "traefik.http.middlewares.oidc-auth.forwardauth.trustForwardHeader=true"
-      - "traefik.http.middlewares.oidc-auth.forwardauth.authResponseHeaders=X-Auth-Request-User,X-Auth-Request-Email"
+      # X-Auth-Request-Groups (D-086): the groups of the session, read by
+      # GET /api/audit (AUDIT_ADMIN_GROUPS). Listing it here is what makes it
+      # trustworthy: forwardAuth deletes a client-supplied copy of every
+      # header of this list, then sets the one oauth2-proxy answered
+      # (forged header refused, benchmarks/e2e/e2e_audit_access.py).
+      - "traefik.http.middlewares.oidc-auth.forwardauth.authResponseHeaders=X-Auth-Request-User,X-Auth-Request-Email,X-Auth-Request-Groups"
       # Traefik 3.7 warns at startup if the auth server's response size
       # is not bounded (unbounded in-memory read).
       # oauth2-proxy responds empty (202) or with a small page (401); 1 MB is
@@ -547,6 +552,11 @@ services:
       # BY THE DPO, with the access to the journal and the agents' information).
       - ENABLE_SECURITY_EVENTS=${ENABLE_SECURITY_EVENTS:-false}
       - SECURITY_EVENTS_RETENTION_DAYS=${SECURITY_EVENTS_RETENTION_DAYS:-30}
+      # Groups allowed to read the audit log, GET /api/audit (D-086,
+      # app/audit_access.py), comma-separated, compared exactly with the
+      # groups oauth2-proxy passes (Keycloak: full path "/SG-…"; Entra ID:
+      # group object id). Empty (default) = the route answers 403 to everyone.
+      - AUDIT_ADMIN_GROUPS=${AUDIT_ADMIN_GROUPS:-}
       # MAX_TEXT_CHARS: measured on this VM (analyzer alone): 0.71 s at
       # 20000 characters, 2.7 s at 50000 — the analyzer has ONE worker shared
       # with the document flow. If changed, recompute the text-bodylimit
@@ -782,6 +792,25 @@ services:
       - "traefik.http.routers.app-docs.priority=110"
       - "traefik.http.routers.app-docs.middlewares=oidc-auth,docs-ratelimit,docs-bodylimit,gateway-secret@file"
       - "traefik.http.routers.app-docs.service=app"
+      # Dedicated router for GET /api/audit (D-086): the route answers 403 to
+      # an agent outside AUDIT_ADMIN_GROUPS, so it must not sit behind the
+      # default router's oauth2-errors, which turns a 403 into the sign-in
+      # page and signs the agent out (EXT-57); doc-auth-errors redirects on
+      # 401 only. 30 a minute and per user (an administrator reads it by
+      # hand); a body of 4 KiB at most (bodiless route, same as
+      # cancel-bodylimit; the application also applies MAX_REQUEST_BODY_BYTES).
+      - "traefik.http.routers.app-audit.rule=Host(`${APP_DOMAIN}`) && Path(`/api/audit`)"
+      - "traefik.http.routers.app-audit.entrypoints=websecure"
+      - "traefik.http.routers.app-audit.tls=true"
+      - "traefik.http.routers.app-audit.priority=110"
+      - "traefik.http.routers.app-audit.middlewares=doc-auth-errors,strip-authorization,oidc-auth,audit-ratelimit,audit-bodylimit,gateway-secret@file"
+      - "traefik.http.routers.app-audit.service=app"
+      - "traefik.http.middlewares.audit-ratelimit.ratelimit.average=30"
+      - "traefik.http.middlewares.audit-ratelimit.ratelimit.period=1m"
+      - "traefik.http.middlewares.audit-ratelimit.ratelimit.burst=10"
+      - "traefik.http.middlewares.audit-ratelimit.ratelimit.sourcecriterion.requestheadername=X-Auth-Request-User"
+      - "traefik.http.middlewares.audit-bodylimit.buffering.maxRequestBodyBytes=4096"
+      - "traefik.http.middlewares.audit-bodylimit.buffering.memRequestBodyBytes=4096"
       # Dedicated router for the extension's security events (passe finale lot
       # 4): a few events an hour at most; 30 a minute and per user, a body of
       # 1 KiB (the application refuses more than 512 bytes).

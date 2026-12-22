@@ -141,6 +141,7 @@
   "file_not_found_purged": "File not found or already purged",
   "output_format_unrecognized": "Unrecognized output file format",
   "audit_log_unavailable": "Audit log temporarily unavailable",
+  "audit_forbidden": "Audit log consultation is reserved to administrators.",
 
   "theme_none_option": "None (generic detection only)",
   "home_page_title": "Obfusk8 - Document Anonymizer",

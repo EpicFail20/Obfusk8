@@ -79,6 +79,7 @@ import documents_api
 import page_reading
 import document_worker
 import docx_objects
+import audit_access
 import events_api
 import hidden_content
 import pdf_pages
@@ -6088,13 +6089,31 @@ def download(job_id: str, request: Request):
     )
 
 
+# Administrator groups allowed to read the audit log (decision of 2026-12-22,
+# D-086, app/audit_access.py). Empty (the default) = GET /api/audit closed to
+# everyone. An invalid value fails startup.
+AUDIT_ADMIN_GROUPS = audit_access.admin_groups_from_env(os.environ)
+
+
 @app.get("/api/audit")
 def read_audit_log(request: Request):
     """
     Audit log consultation (the last n entries, 50 by default).
     Never contains document content or a cleartext file name —
     only who, when, which theme, how many elements redacted.
+
+    Reserved to the members of AUDIT_ADMIN_GROUPS (D-086): every signed-in
+    agent used to read the metadata of everyone's documents. Any other
+    caller gets a 403 and sees nothing. The route has its own Traefik router
+    without oauth2-errors (docker-compose.yml, app-audit): behind it, this 403
+    would have been turned into a sign-out (EXT-57).
     """
+    _document_user(request)  # 403 without identity (EXT-47), before the groups
+    if not audit_access.is_audit_admin(request.headers.get(audit_access.GROUPS_HEADER, ""), AUDIT_ADMIN_GROUPS):
+        # Neither the identity nor the groups: the refusal itself is enough to
+        # notice an agent trying (correlation by Traefik's access log).
+        log.warning("Audit log consultation refused: caller outside AUDIT_ADMIN_GROUPS")
+        raise HTTPException(status_code=403, detail=STRINGS["audit_forbidden"])
     # Read here, not declared as a parameter: FastAPI < 0.163.2 handles declared query parameters in quadratic
     # time (CVE-2026-155328, D-085). Measured: 1 s of the single worker for a 60 KB URL.
     try:

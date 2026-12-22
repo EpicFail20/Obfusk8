@@ -76,6 +76,7 @@ COPY page_reading.py ./
 # A document's processing in a child process stopped at its hard deadline (EXT-75, passe finale lot 2).
 COPY document_worker.py ./
 COPY events_api.py ./
+COPY audit_access.py ./
 COPY hidden_content.py ./
 COPY docx_objects.py ./
 # Unicode normalization before detection (phase 2, D-014).
