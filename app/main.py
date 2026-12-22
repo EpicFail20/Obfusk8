@@ -3428,6 +3428,14 @@ def _docx_table_structural_entities(
                             add_detection(detections, block_id, entity_type)
             continue  # table already handled by pattern 1
 
+        # EXT-40 (D-091): a single recognized header heads a column or is the
+        # first label of a label: value table: both readings apply (pattern 2 below).
+        if len(header_matches) == 1 and len(rows) >= 2:
+            ((header_col, header_type),) = header_matches.items()
+            for row_idx, cols in rows.items():
+                for block_id in cols.get(header_col, []) if row_idx else []:
+                    add_detection(detections, block_id, header_type)
+
         # --- Pattern 2: label: value, ONE OR SEVERAL pairs per row ---
         # A row can contain several fields side by side (e.g. "Name: X
         # Date: Y" in a single table row) — we scan the row in
@@ -3497,6 +3505,16 @@ def _csv_structural_entities(rows: list[list[str]], column_keywords: dict[str, s
                 if entity_type:
                     add_detection(detections, row_idx, col_idx, cell, entity_type)
         return detections
+
+    # EXT-40 (D-091): a single recognized header ("nom;note") may head a
+    # column, or be the first label of a "label;value" file: both readings
+    # apply, so that neither loses a value (the labels of a key/value file are
+    # then offered too, an over-masking seen at review).
+    if len(header_matches) == 1 and len(rows) >= 2:
+        ((col_idx, entity_type),) = header_matches.items()
+        for row_idx in range(1, len(rows)):
+            if col_idx < len(rows[row_idx]):
+                add_detection(detections, row_idx, col_idx, rows[row_idx][col_idx], entity_type)
 
     for row_idx, row in enumerate(rows):
         current_entity_type: str | None = None

@@ -264,3 +264,52 @@ def test_analyse_seule_jointe_positions_identiques(phone_analyzer: list[str]) ->
     page_text = pymupdf.open(stream=raw, filetype="pdf")[0].get_text()  # type: ignore[no-untyped-call]
     joined = [text for text in phone_analyzer if len(text) == len(page_text)]
     assert joined and PHONE in joined[0] and "\n" in joined[0], "line breaks between blocks are kept"
+
+
+# --- point 4, EXT-40: a single recognized header in a CSV or a DOCX table --------------------
+
+
+@pytest.fixture
+def no_ner(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The NER finds nothing: only the table structure can mask."""
+    monkeypatch.setattr(main, "_analyze_text", lambda text, theme=None, **kwargs: [])
+    monkeypatch.setattr(main, "_schedule_cleanup", lambda path, delay=0: None)
+    yield
+    for path in main.WORKDIR.glob("*-anonymise.*"):
+        path.unlink(missing_ok=True)
+    with main._PENDING_JOBS_LOCK:
+        main.PENDING_JOBS.clear()
+
+
+ROWS = [["nom", "note"], ["Camille Martin", "suivi"], ["Jean Durand", "contrôle"]]
+KEY_VALUE = [["Nom", "Dupont"], ["Ville", "Lyon"], ["Motif", "consultation"]]
+
+
+def _rows_csv(rows: list[list[str]]) -> bytes:
+    out = io.StringIO()
+    csv.writer(out, delimiter=";").writerows(rows)
+    return out.getvalue().encode("utf-8")
+
+
+def _rows_docx(rows: list[list[str]]) -> bytes:
+    document: Any = docx.Document()
+    table = document.add_table(rows=len(rows), cols=2)
+    for row, values in zip(table.rows, rows, strict=True):
+        row.cells[0].text, row.cells[1].text = values
+    out = io.BytesIO()
+    document.save(out)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("build,name", [(_rows_csv, "f.csv"), (_rows_docx, "f.docx")])
+def test_une_seule_colonne_reconnue_masquee(no_ner: None, build: Any, name: str) -> None:
+    final = _final_text(_cycle(build(ROWS), name))
+    assert "Camille Martin" not in final and "Jean Durand" not in final
+    assert "suivi" in final and "contrôle" in final
+
+
+@pytest.mark.parametrize("build,name", [(_rows_csv, "f.csv"), (_rows_docx, "f.docx")])
+def test_libelle_valeur_rien_de_perdu(no_ner: None, build: Any, name: str) -> None:
+    final = _final_text(_cycle(build(KEY_VALUE), name))
+    assert "Dupont" not in final and "Lyon" not in final
+    assert "consultation" in final

@@ -238,7 +238,9 @@ def _docx(with_image: bool = True) -> bytes:
     return buffer.getvalue()
 
 
-CSV = f"nom,commentaire\n{NAME},rien\n😀 {NAME},fin\n".encode()
+# Header not a column keyword: the zones come from the analyzer, whose UTF-16 positions are checked (with a single
+# recognized header, the whole column is masked since EXT-40, test_limites_faciles.py).
+CSV = f"personne,commentaire\n{NAME},rien\n😀 {NAME},fin\n".encode()
 
 
 def _audit_lines() -> list[dict[str, Any]]:
