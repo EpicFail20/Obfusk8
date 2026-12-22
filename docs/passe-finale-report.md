@@ -271,3 +271,25 @@ sur le 2026-12-22 ; §9 validé ; **version anglaise du dossier créée** (`docs
 - `origin/main` porte aussi `7a7908e` (icône `docs/obfusk8-icon-256.png`), absent de la branche.
 
 **Reste** : EXT-05 proposé en ✅ (à valider) ; D-085 ; DOCX dans Word.
+
+## Décisions du 2026-12-22, suite (D-088 ; serveur `chore/decisions-2026-12-22`, extension `feat/distribution-interne`)
+
+**Fait** : `final/*` supprimées (toutes fusionnées) ; crochets git dans les deux dépôts ; EXT-05 ✅ (en-têtes, README, icône `7a7908e`
+reprise) ; courriel non vérifié reproduit ; condition P1 et repli par rôles d'application ; distribution interne de l'extension (outil,
+tests, guide FR/EN).
+
+**Observé** :
+- crochets : aucun n'existait (cause des trois commits sur `feat/text-api`). Sur `main` et `feat/text-api` (serveur), `main`
+  (extension) : `commit`, `commit --no-verify`, `cherry-pick`, `revert`, `rebase`, `merge --no-ff` refusés ; `merge --ff-only` permis.
+  `core.hooksPath=tools/git-hooks` écarté : sur une branche sans ces fichiers, aucun crochet ne s'exécutait ; installés dans `.git/hooks`
+  (`tools/git-hooks/install.sh`) ;
+- image `app` reconstruite avec le cache : seul `branding.py` diffère ; suite serveur 1 162, verte ;
+- courriel non vérifié : connexion refusée, une ligne du journal standard d'oauth2-proxy avec le courriel en clair, pas de
+  `[AuthFailure]` ; compte temporaire supprimé ;
+- Entra ID sans P1 : affectation de groupes exige P1 ou P2 ; oauth2-proxy v7.15.6 remplit les groupes de la session depuis
+  `oidc_groups_claim` et refuse la connexion si l'appel à Graph d'un débordement échoue ;
+- distribution interne : voir `docs/phase-distribution-interne-report.md` de l'extension (installation réelle par la stratégie dans
+  Chromium, paquet altéré refusé).
+
+**Supposé, non vérifié** : affectation d'utilisateurs à un rôle sans P1 ; `X-Auth-Request-Groups` alimenté par `oidc_groups_claim` ;
+installation sous Windows et Edge (test manuel d'Edge).
