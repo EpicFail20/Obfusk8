@@ -253,9 +253,14 @@ STOP = frozenset(
 # typed). The list: the care, medical, technical and administrative staff of a
 # ward, masculine and feminine, singular and plural, with and without accents
 # (typed both ways); "patient" and "docteur" were already function words.
+# "as" is the usual abbreviation of aide-soignant·e (staff lists: "AS Anaïs
+# Mercier, poste 8542"): the NER missed the name after it, in every Unicode
+# variant of the quality corpus (EXT-90). As a cue it only adds a listed given
+# name right after it ("tu as marie au téléphone" masks "marie": a false
+# positive, never a lost name).
 _ROLE_TEXT = (
     "infirmière infirmières infirmier infirmiers ide ibode iade puéricultrice puéricultrices puériculteur "
-    "aide-soignante aide-soignantes aide-soignant aide-soignants aides-soignantes aides-soignants "
+    "aide-soignante aide-soignantes aide-soignant aide-soignants aides-soignantes aides-soignants as "
     "auxiliaire auxiliaires ash brancardier brancardiers brancardière brancardières "
     "docteur docteure docteurs docteures médecin médecins interne internes externe externes "
     "chirurgien chirurgiens chirurgienne chirurgiennes anesthésiste anesthésistes urgentiste urgentistes "

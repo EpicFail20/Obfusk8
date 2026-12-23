@@ -130,6 +130,8 @@ def _spans(text: str) -> list[str]:
         ("merci pour le retour.\ncordialement,\nNATHAN", ["NATHAN"]),
         ("dis à jean\u00a0dupont que c'est ok", ["jean\u00a0dupont"]),
         ("merci marie-claire dubois-lefort", ["marie-claire dubois-lefort"]),
+        ("poste 3772 ; AS Anaïs Mercier – poste 8542", ["Anaïs Mercier"]),  # aide-soignant·e, EXT-90
+        ("l'as anaïs mercier est de garde", ["anaïs mercier"]),
     ],
 )
 def test_cue_names_trouve_le_nom(text, expected):

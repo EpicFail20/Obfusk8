@@ -199,6 +199,8 @@ Historique des phases : [`historique.md`](historique.md).
   terme à masquer hors de ce lot (D-092).
 - **Règle de conduite** : un commit par point, tests d'abord, mesure avant et après ; garde-fou en baisse ou estimation nettement
   dépassée : retour arrière pour ce point, consigné.
+- **Validation** : lot `feat/limites-faciles` validé et fusionné le 2026-12-23 (décision humaine). Le long jeton coupé par un retour
+  à la ligne dans un PDF reste une limite connue, avec EXT-32, pour après le pilote.
 
 ### D-092 — Une zone demandée et non appliquée bloque la génération ; masquage manuel des DOCX et CSV — décision humaine du 2026-12-22
 
@@ -214,4 +216,17 @@ Historique des phases : [`historique.md`](historique.md).
      annulation possible ; web et extension. Le terme n'apparaît ni dans les journaux ni dans l'audit (nombre seulement). **Accord
      donné** pour le changement du contrat d'API. Les PDF et les images gardent le rectangle ; l'ajout d'un terme pour eux reste au
      backlog. Estimation et plan court présentés avant la mise en œuvre.
+  3. **Plan validé le 2026-12-23** (environ 3 jours), avec ces précisions :
+     - d'abord, les 3 noms encore exposés en variantes Unicode : défaut corrigé s'il vient de la mise en œuvre (une demi-journée au
+       plus), sinon consigné (EXT-90) ;
+     - **une seule logique de recherche, côté serveur** : les occurrences montrées à l'agent sont exactement celles masquées dans le
+       fichier final ; le terme passe dans le corps de la requête, jamais dans l'URL ;
+     - correspondance par `text_normalization` (espaces insécables, caractères invisibles, accents décomposés), sans tenir compte
+       de la casse ni des accents ; mots entiers par défaut (« Ali » ne masque pas « qualité ») ; `_`, `-`, l'apostrophe et la
+       ponctuation sont des limites de mot ;
+     - révision : chaque occurrence surlignée ; l'agent peut en décocher une ou annuler le terme entier ;
+     - terme présent dans un graphique ou un SmartArt conservé : confirmation d'EXT-83 ; rappel à l'agent que les images du
+       document ne sont pas couvertes ;
+     - les termes disparaissent avec le reste (D-015) : rien sur disque, ni dans la console, les journaux ou les messages d'erreur ;
+     - erreur 500 `redaction_incomplete` : l'agent voit un message clair et ne perd pas son travail de révision.
 

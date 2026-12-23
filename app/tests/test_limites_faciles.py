@@ -201,6 +201,46 @@ def test_nom_en_minuscules_absent_du_fichier_final(payloads: list[dict[str, Any]
     assert LOWER_NAME not in final.lower()
 
 
+# The three PERSON values still exposed on the document bench at the close of D-091: the same
+# name after the abbreviation "AS" (aide-soignant·e), typed with a narrow no-break space, a
+# zero-width space or decomposed accents. Normalization already gives the analyzer the same
+# text as the base variant, which was missed too: the NER does not see the name and "AS" was
+# not a role cue (EXT-90).
+AS_VARIANTS = {
+    "base": "AS Anaïs Mercier",
+    "espaces_insecables": "AS Anaïs\u202fMercier",
+    "largeur_nulle": "AS Anaïs \u200bMercier",
+    "nfd": "AS Anai\u0308s Mercier",
+}
+
+
+DEJAVU = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+
+
+def _pdf_embedded(lines: list[str]) -> bytes:
+    """Like a real document, the font is embedded and has every glyph (the base-14 Helvetica of
+    _pdf cannot encode U+202F, U+200B or a combining accent: PyMuPDF writes a dot instead, and
+    the document then holds another text)."""
+    doc: Any = pymupdf.open()  # type: ignore[no-untyped-call]
+    page = doc.new_page()
+    page.insert_font(fontname="dejavu", fontfile=DEJAVU)
+    for i, line in enumerate(lines):
+        page.insert_text((40, 60 + 24 * i), line, fontname="dejavu", fontsize=7)
+    raw: bytes = doc.tobytes()
+    doc.close()
+    return raw
+
+
+@pytest.mark.parametrize("variant", sorted(AS_VARIANTS))
+@pytest.mark.parametrize("build,name", [(_pdf_embedded, "f.pdf"), (_docx, "f.docx"), (_csv, "f.csv")])
+def test_nom_apres_as_absent_du_fichier_final(
+    payloads: list[dict[str, Any]], build: Any, name: str, variant: str
+) -> None:
+    line = f"Équipe de jour : Médecin Paul Blanc – poste 3772 ; {AS_VARIANTS[variant]} – poste 8542"
+    final = _final_text(_cycle(build([line]), name))
+    assert "Mercier" not in final, variant
+
+
 # --- point 3, EXT-41: a value cut by a line break inside a PDF text block --------------------
 
 PHONE = "06 39 98 12 34"  # fiction range (Arcep 2019-0954)

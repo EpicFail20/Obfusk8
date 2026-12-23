@@ -10,7 +10,7 @@ chaque constat, avec ses preuves et l'historique de sa correction, est dans [`ar
 (état du 2026-12-22). Un constat nouveau s'ajoute ci-dessous au format complet ; une fois résolu, sa ligne complète est ajoutée à la fin de
 l'archive et une ligne courte au tableau des résolus.
 
-État au 2026-12-22 : 12 ouverts, 6 risques acceptés, 71 résolus.
+État au 2026-12-23 : 12 ouverts, 6 risques acceptés, 72 résolus.
 
 ## Constats ouverts (⏳)
 
@@ -112,6 +112,7 @@ l'archive et une ligne courte au tableau des résolus.
 | EXT-87 | FastAPI 0.141.1 : traitement quadratique des paramètres d'URL, d'en-tête et de formulaire (CVE-2026-155328, HIGH). | Phase « option 2 » (jeton OIDC de l'extension) | [détail](archives/FINDINGS-detail.md#phase--option-2--jeton-oidc-de-lextension) |
 | EXT-88 | `/api/audit` lisible par tout agent connecté. | Phase « option 2 » (jeton OIDC de l'extension) | [détail](archives/FINDINGS-detail.md#phase--option-2--jeton-oidc-de-lextension) |
 | EXT-89 | Masquages demandés ignorés en silence (zones au-delà de 200, zones invalides, images DOCX) | (ajouté le 2026-12-22, fin de l'archive) | [détail](archives/FINDINGS-detail.md) |
+| EXT-90 | Nom après l'abréviation « AS » (aide-soignant·e) manqué, dans toutes ses variantes Unicode | (ajouté le 2026-12-23, fin de l'archive) | [détail](archives/FINDINGS-detail.md) |
 | EXT-40 | CSV : une seule colonne reconnue n'est pas masquée structurellement. | (résolu le 2026-12-22, fin de l'archive) | [détail](archives/FINDINGS-detail.md) |
 | EXT-41 | PDF : une valeur coupée par un retour à la ligne échappe au reconnaisseur de téléphone. | (résolu le 2026-12-22, fin de l'archive) | [détail](archives/FINDINGS-detail.md) |
 | EXT-42 | Les reconnaisseurs de secrets ne s'appliquent pas au flux documents. | (résolu le 2026-12-22, fin de l'archive) | [détail](archives/FINDINGS-detail.md) |
