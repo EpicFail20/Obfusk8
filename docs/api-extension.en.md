@@ -173,16 +173,20 @@ expired `job_id` **or one belonging to another user** gets the same 404 (`Job no
 response: `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'`, an
 `X-Request-ID` header. Errors: JSON `{"detail": …, "request_id": …}`, translated message (`UI_LANG`); errors of the document flow keep
 their status and message (413 size, 400 type or unreadable file, 429 per-user quota with `Retry-After`, 503 global cap; 400 for a
-PDF whose estimated cost exceeds `MAX_PDF_ANALYSIS_CHARS`, EXT-75, D-069, or one of whose scanned pages could not be read by the OCR
+PDF whose estimated cost exceeds `MAX_PDF_ANALYSIS_CHARS` (400,000 by default, about 120 dense pages or 50 scanned pages, with the
+proposal to split it), EXT-75, D-069, D-093, or one of whose scanned pages could not be read by the OCR
 or was read too poorly, D-071, the message naming the page; 400 for an image read too poorly and for a PDF over the time limit, with the proposal to split it, D-072).
 
 **`POST /api/v1/documents`** — `multipart/form-data`: `file` (required) and `theme` (optional; a theme key from
 `GET /api/v1/version`, else 422). Any other field: 400. Size `MAX_UPLOAD_MB`, antivirus, type from the content, quota **shared with the
 web interface** (`MAX_PENDING_JOBS_PER_USER`, `MAX_PENDING_JOBS`). **Background analysis** (passe finale, lot 2): size, identity and quota
 are checked at once (refusal in the upload's answer); otherwise **202** `{"job_id": "<32 hex>", "state": "analysing"}`, and the analysis
-(antivirus, type, detection) runs in a child process stopped at the deadline (`MAX_DETECTION_SECONDS`, 90 s, plus
-`DETECTION_KILL_MARGIN_SECONDS`, 10 s). The client asks `GET /api/v1/documents/{job_id}` (the extension: every second):
-`{"job_id", "state": "analysing"}` while it runs, then the review below (200), or the analysis's refusal, **once**, with its status
+(antivirus, type, detection) runs in a child process stopped at the deadline (`MAX_DETECTION_SECONDS`, 300 s, plus
+`DETECTION_KILL_MARGIN_SECONDS`, 10 s; D-093). Analyses take their turn (`MAX_CONCURRENT_ANALYSES` at once, one per user at most). The
+client asks `GET /api/v1/documents/{job_id}` (the extension: every second): `{"job_id", "state": "analysing"}` while it runs (with
+`?progress=1`, D-093: `{"job_id", "state": "analysing", "progress": {"queued": <boolean>, "page": <integer>, "pages": <integer>}}`,
+`queued` true while the analysis waits for its turn, `page` of `pages` the page of a PDF under analysis, 0 and 0 while unknown; without
+the parameter, exactly the two fields), then the review below (200), or the analysis's refusal, **once**, with its status
 and message (400 unreadable or too long document, 503 antivirus…), after which the job is unknown (404). `DELETE` during the analysis
 cancels it (process stopped, place freed, audit `cancellation`). Review:
 
@@ -209,7 +213,7 @@ cancels it (process stopped, place freed, audit `cancellation`). Review:
 - This data contains the document's text: keep it in the page's memory only, never in any storage.
 
 **`GET /api/v1/documents/{job_id}`** — the analysis's state (`{"job_id", "state": "analysing"}`), then the same review while the job
-is pending (`JOB_REVIEW_TTL_SECONDS`, 15 min).
+is pending (`JOB_REVIEW_TTL_SECONDS`, 60 min, D-093). `?progress=1`: see `POST` above.
 - **DOCX, objects** (D-084): `objects`, charts, SmartArt and other graphic objects: `index`, `kind` (`chart`, `smartart`, `other`),
   `location` (block label), `page` (**estimated**, `null` outside the body), `text`, `zones` (detections in that text: `start`, `end`,
   `start_utf16`, `end_utf16`, `entity_types`). Absent from an earlier server. **An object is removed unless the client keeps it.**

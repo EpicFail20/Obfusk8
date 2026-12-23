@@ -118,6 +118,10 @@ Also tell them:
 - the `⟦TYPE_N⟧` markers must be **left intact** in the AI's answer: a modified marker is not restored;
 - "Nouveau prompt" (new prompt) erases the mapping but **keeps the sign-in**; "Tout effacer et se déconnecter" (clear everything and
   sign out) **ends the extension's session** ("… partout", everywhere, also closes the obfusk8 web session and the identity provider's);
+- **long documents** (D-093): a PDF of at most 120 pages and 50 MB, about 120 pages of dense text or 50 scanned pages; beyond that, or
+  if the analysis takes more than 5 minutes, it is **refused** with a message suggesting to **split** it (never a partial result).
+  The waiting page and the Documents tab show the page under analysis ("page 34 of 80") or the wait for another document; the
+  analysis can be cancelled at any time. A review not generated is lost after one hour: generate before;
 - a blurry PDF page (photo or scan) is **refused**: take the photo again, sharp, flat and well lit, or use a scanner. An image (JPEG,
   PNG) without readable text, blurry included, requires the agent's **confirmation** before being generated (D-073);
 - "Tout effacer et se déconnecter" at the end of a task;

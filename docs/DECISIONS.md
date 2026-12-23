@@ -91,6 +91,7 @@ Flux décrits dans [`architecture.md`](architecture.md#3-flux).
 | [D-080](archives/DECISIONS-detail.md#d-080--passe-finale-lot-3--images-insérées-dans-les-pages-texte--choix-proposés-2026-12-21-à-valider) | En vigueur (validée le 2026-12-21) | Lot 3 : images insérées des pages texte lues dans leur région affichée. |
 | [D-082](archives/DECISIONS-detail.md#d-082--contenu-caché-des-fichiers-finaux-ext-81-à-ext-84--validé-par-lhumain-le-2026-12-21-changements-visibles-compris) | En vigueur | Contenu caché des fichiers finaux retiré par listes blanches (EXT-81 à EXT-84). |
 | [D-084](archives/DECISIONS-detail.md#d-084--graphiques-et-smartart-des-docx-retirés-sauf-choix-de-lagent-ext-83--jeu-indépendant--lot-6--décisions-humaines-du-2026-12-21) | En vigueur | Graphiques et SmartArt des DOCX retirés sauf choix de l'agent (EXT-83) ; jeu indépendant ; lot 6. |
+| [D-093](#d-093--documents-longs--plafond-relevé-en-corrigeant-la-cause--décision-humaine-du-2026-12-23-mise-en-œuvre-à-valider) | En vigueur (mise en œuvre à valider) | Documents longs : localisation et regroupement sans travail répété, analyses en file avec progression, plafonds relevés (100 pages denses, 50 numérisées). |
 
 ## Extension (côté serveur)
 
@@ -249,4 +250,40 @@ Historique des phases : [`historique.md`](historique.md).
        épinglée, piloté par le protocole DevTools, sans dépendance).
      Aucun chiffre de détection n'est présenté comme une garantie dans le dossier du pilote : mesuré sur un corpus synthétique ayant
      servi à régler les règles.
+
+### D-093 — Documents longs : plafond relevé en corrigeant la cause — décision humaine du 2026-12-23, mise en œuvre à valider
+
+- **Contexte** : le plafond de 60 000 caractères (environ 21 pages denses ou 13 pages numérisées) est trop restrictif pour un usage
+  hospitalier. **Décision humaine (2026-12-23)** : exception au gel des fonctionnalités ; le lot `perf/pdf-longs` relève le plafond en
+  corrigeant la cause, sans changer la détection ; cibles : 100 pages de texte dense et 50 pages numérisées, sans bloquer les autres
+  agents. Le profil (compte rendu `perf-pdf-longs-report.md`) situe le temps dans notre code, pas dans l'analyseur : rectangles des
+  détections reconstruits pour chaque nom, variante et page (passe 2), détections identiques multipliées (k² pour une valeur écrite
+  k fois sur une page), toutes les paires d'une page comparées au regroupement, une page de texte refaite à chaque `search_for`.
+- **Décision (mise en œuvre)** :
+  1. **Même résultat, sans travail répété** : page de texte réutilisée (drapeaux de `search_for`), rectangles placés indexés par page,
+     filtre exact avant le test de couverture, regroupement par bandes ; une détection par page, rectangle, type et clé de groupe,
+     les copies comptées dans son poids (`weight`), lu par `_zone_summary` (décompte par zone de l'audit inchangé). Aucun appel à
+     `search_for` écarté. Zones, membres, groupes et statuts identiques sur les 33 cas du banc `pdf_long_bench.py` (comparaison sans
+     l'ordre, qui changeait déjà d'une exécution à l'autre, EXT-92).
+  2. **Analyses en file hors du fil documents** : chacune attend sur son propre fil ; `MAX_CONCURRENT_ANALYSES` (1 par défaut, une par
+     agent au plus) ; progression « page X sur Y » et attente affichées sur la page web et dans l'extension (`?progress=1`, champ
+     ajouté seulement sur demande : une extension qui ne le demande pas reçoit la réponse d'avant) ; annulation inchangée.
+  3. **Plafonds** (accord donné d'avance pour `docker-compose.yml` et les `env.*.example`) : coût d'un PDF 400 000 caractères, page
+     numérisée 8 000 (50 au plus), `MAX_DETECTION_SECONDS` 300, `MAX_PDF_PAGES` 120, `MAX_UPLOAD_MB` 50 (Traefik 52 Mo),
+     `JOB_REVIEW_TTL_SECONDS` 3 600 ; service `app` à 2 CPU et 2 Go ; `OMP_THREAD_LIMIT=1` (EXT-91). Le refus à l'entrée et le refus à
+     l'échéance proposent de découper le document ; jamais de résultat partiel (le processus fils est tué, aucun travail n'est gardé).
+  4. Inchangés après vérification : `FILE_TTL_SECONDS` (180 s après la génération, qui prend 14 s pour 100 pages denses),
+     `MAX_MANUAL_ZONES` (500) et `MAX_EXCLUDED_IDS` (2 000), dont le corps de génération de l'API (79 Kio au pire, calculé) tient dans le plafond de 128 Kio, délais de
+     l'extension (aucun délai global pendant l'analyse ; identifiant gardé 15 min, au-delà de 310 s).
+- **Alternatives écartées** : lecture OCR de plusieurs pages en parallèle dans une même analyse (mesurée : ×0,99 sur 1 CPU, ×1,99 sur
+  2 ; le second CPU sert mieux deux analyses d'agents différents, sans complexité de plus) ; priorité aux documents courts (la taille
+  n'est connue qu'une fois le PDF ouvert, dans le fils ; une analyse par agent et deux à la fois suffisent, mesuré) ; plafond compté en
+  valeurs détectées (après correctif, le coût suit le texte et les pages numérisées) ; cache des recherches répétées (10 % seulement de
+  répétitions exactes) ; écarter une recherche quand le texte extrait ne contient pas le nom (pas de preuve d'équivalence : césures,
+  ligatures).
+- **Conséquences** : dense 100 pages en 44 s et 50 pages numérisées en 134 s à travers la chaîne ; finalisation d'un dense de 100
+  pages en 13,6 s, encore sur le fil documents (EXT-93). Mémoire de l'app au plus 404 Mio mesurés.
+- **À valider par l'humain** : `MAX_CONCURRENT_ANALYSES` reste à 1 par défaut (règle du drapeau désactivé, CLAUDE.md §3), 2 recommandé
+  au pilote ; la détection pondérée change le nombre de détections écrit dans le journal (`%d détection(s)`), pas les zones ni l'audit ;
+  `OMP_THREAD_LIMIT=1`.
 

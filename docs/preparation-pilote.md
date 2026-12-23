@@ -119,6 +119,10 @@ de vrais documents, le taux est inconnu et sans doute plus bas. Cas connus où u
 - les marqueurs `⟦TYPE_N⟧` sont à **laisser intacts** dans la réponse de l'IA : un marqueur modifié n'est pas restauré ;
 - « Nouveau prompt » efface la correspondance mais **garde la connexion** ; « Tout effacer et se déconnecter » **met fin à la session**
   de l'extension (« … partout » ferme aussi la session web d'obfusk8 et celle du fournisseur d'identité) ;
+- **documents longs** (D-093) : un PDF de 120 pages et 50 Mo au plus, environ 120 pages de texte dense ou 50 pages numérisées ; au-delà,
+  ou si l'analyse dépasse 5 minutes, il est **refusé** avec un message qui propose de le **découper** (jamais de résultat partiel). La
+  page d'attente et l'onglet Documents affichent la page en cours (« page 34 sur 80 ») ou l'attente d'un autre document ; l'analyse
+  s'annule à tout moment. Une révision non générée est perdue au bout d'une heure : générer avant ;
 - une page de PDF floue (photo ou scan) est **refusée** : reprendre la photo nette, à plat, éclairée, ou utiliser un scanner. Une image
   (JPEG, PNG) sans texte lisible, floue comprise, demande une **confirmation** de l'agent avant d'être générée (D-073) ;
 - « Tout effacer et se déconnecter » en fin de tâche ;

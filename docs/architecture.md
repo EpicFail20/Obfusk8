@@ -62,8 +62,11 @@ Modules de `app/` : `main.py` (interface web, flux documents), `text_api.py` et 
    (403 sinon), quota de documents en attente par utilisateur (`MAX_PENDING_JOBS_PER_USER`, 429) et plafond commun (`MAX_PENDING_JOBS`,
    503) (D-048) ; antivirus ICAP s'il est configuré.
 2. **Détection**, dans un **processus fils** par document, tué à l'échéance (`MAX_DETECTION_SECONDS` + marge) ou à l'annulation (D-079).
-   PyMuPDF ne sert qu'un document à la fois, sur un fil dédié (D-019). Un PDF trop long est refusé à l'entrée par coût estimé
-   (`MAX_PDF_ANALYSIS_CHARS` 60 000, `PDF_OCR_PAGE_COST_CHARS` 4 500, EXT-75).
+   Les analyses attendent leur tour sur leurs propres fils, hors du fil documents : `MAX_CONCURRENT_ANALYSES` à la fois, une par agent ;
+   le fils signale la page en cours, affichée par la page d'attente et l'extension (`?progress=1`) (D-093). Dans le processus `app`,
+   PyMuPDF ne sert que sur le fil documents (aperçus, génération, D-019). Un PDF trop long est refusé à l'entrée par coût estimé
+   (`MAX_PDF_ANALYSIS_CHARS` 400 000, `PDF_OCR_PAGE_COST_CHARS` 8 000, EXT-75, D-093). Localisation des zones : une page de texte par
+   page, une détection par rectangle (copies comptées dans son poids), regroupement par bandes ; banc `pdf_long_bench.py`.
    - Une page sans texte exploitable, ou couverte à 50 % ou plus par des images, est **lue par l'OCR** à 300 dpi et reconstruite en image
      sans couche de texte (D-069). Lecture orientée, redressée et doublée ; une lecture insuffisante (moins de 80 de confiance ou de 80 %
      de mots reconnus) refuse le document en nommant la page (D-071).
@@ -156,7 +159,7 @@ améliorée après le pilote (D-083).
 | Contrôle d'origine | Flux documents : `https://${APP_DOMAIN}` ; API v1 : liste blanche exacte | `test_document_availability.py`, `test_text_api_origin.py`, `e2e_availability.py` | D-048, D-055, D-074 |
 | Jeton de l'extension | Audience exacte, `azp` vérifié, `Authorization` retiré des routes web | `test_text_api_bearer.py`, `e2e_extension_oidc.py` (mode `tokens`, référence d'audience) | D-057, D-076, D-077 |
 | Identité = `sub`, documents par propriétaire | `_document_user`, `_request_user`, `_RESULT_OWNERS` | `test_identity_sub.py`, `test_download_owner.py` | D-057, EXT-76 |
-| Anti-épuisement | Quotas, file bornée, processus fils tué à l'échéance, coût d'entrée d'un PDF | `test_document_child_process.py`, `test_document_worker.py`, `e2e_text_api.py`, `e2e_documents_api.py long` | D-048, D-079, EXT-75 |
+| Anti-épuisement | Quotas, file bornée, processus fils tué à l'échéance, coût d'entrée d'un PDF, analyses simultanées bornées (une par agent) | `test_document_child_process.py`, `test_document_worker.py`, `test_analysis_queue.py`, `e2e_text_api.py`, `e2e_documents_api.py long` et `concurrent`, `pdf_long_bench.py` | D-048, D-079, EXT-75, D-093 |
 | Aucun contenu dans les journaux | Métadonnées seulement (utilisateur, type, nombre, durée, identifiant de corrélation) ; jetons jamais journalisés | `test_audit_log.py`, `check_no_content_in_logs.py`, `check_no_identifier_in_logs.py`, `check_tokens_not_logged.py` | `CLAUDE.md` §5 |
 | Pages de révision web (JavaScript) | Génération par `fetch`, révision conservée après une erreur, termes ajoutés, clavier (D-092) | `benchmarks/e2e/web_review_page.sh` (vraies pages, Chromium, serveur simulé) | D-092 |
 | Fichier final sans fuite | Pixels noircis, texte retiré, contenu caché et métadonnées purgés | `test_pdf_pages.py`, `test_pdf_photos.py`, `test_hidden_content.py`, `test_docx_objects.py`, `check_final_document.py` (relecture par OCR orienté) | D-069, D-071, D-082 |

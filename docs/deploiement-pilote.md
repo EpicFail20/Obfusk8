@@ -59,7 +59,16 @@ ENABLE_MANUAL_TERMS=true      # obligatoire au pilote : sans lui, une valeur man
 ENABLE_SECURITY_EVENTS=true
 SECURITY_EVENTS_RETENTION_DAYS=<durée fixée par la DPO>
 AUDIT_ADMIN_GROUPS=<identifiant d'objet du groupe Entra ID autorisé à consulter l'audit ; vide = personne>
+MAX_CONCURRENT_ANALYSES=2     # recommandé : un long document d'un agent ne fait pas attendre l'analyse d'un autre (D-093)
 ```
+
+**Documents longs** (D-093). Valeurs par défaut de `docker-compose.yml`, réglables dans `.env` et décrites dans `env.fr.example` :
+PDF jusqu'à 120 pages et 50 Mo ; coût estimé `MAX_PDF_ANALYSIS_CHARS` 400 000 (environ 120 pages de texte dense, ou 50 pages
+numérisées) ; analyse arrêtée à `MAX_DETECTION_SECONDS` 300 s, sans résultat partiel ; révision gardée `JOB_REVIEW_TTL_SECONDS`
+3 600 s. Mesuré au laboratoire à travers la chaîne : 100 pages denses en 44 s, 50 pages numérisées en 134 s. Le service `app` a 2 CPU
+et 2 Go (les documents en attente restent en mémoire) ; sur une machine de 4 vCPU, l'analyseur garde ses 1,5 CPU. Garder
+`OMP_THREAD_LIMIT=1` (EXT-91 : sans lui, l'OCR d'une page peut dépasser son échéance). Un plafond relevé s'accompagne de la mémoire
+du service `app` (`MAX_PENDING_JOBS` × `MAX_UPLOAD_MB` au pire) et du label `upload-bodylimit` (`MAX_UPLOAD_MB` + 2 Mo).
 
 Ne **pas** définir `COMPOSE_PROFILES` : `lab` démarrerait Keycloak. **Certificats** : ceux de l'établissement, dans `traefik/certs/`, déclarés
 dans `traefik/dynamic/` à la place de `lab-tls.yml`.

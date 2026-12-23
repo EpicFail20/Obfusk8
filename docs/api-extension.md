@@ -174,16 +174,20 @@ lecture du corps. Un `job_id` mal formé, inconnu, expiré **ou appartenant à u
 (`Job introuvable ou expiré`), sans rien modifier. Toutes les réponses : `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
 `Content-Security-Policy: default-src 'none'`, en-tête `X-Request-ID`. Erreurs : JSON `{"detail": …, "request_id": …}`, message traduit
 (`UI_LANG`) ; les erreurs du flux documents gardent leur code et leur message (413 taille, 400 type ou fichier illisible, 429 quota par
-utilisateur avec `Retry-After`, 503 plafond global ; 400 pour un PDF dont le coût estimé dépasse `MAX_PDF_ANALYSIS_CHARS`, EXT-75,
-D-069, ou dont une page numérisée n'a pas pu être lue par l'OCR ou l'a été de façon insuffisante, D-071, le message nommant la page ; 400 pour une image lue de façon insuffisante et pour un PDF hors délai, avec la proposition de le découper, D-072).
+utilisateur avec `Retry-After`, 503 plafond global ; 400 pour un PDF dont le coût estimé dépasse `MAX_PDF_ANALYSIS_CHARS` (400 000 par
+défaut, environ 120 pages denses ou 50 pages numérisées, avec la proposition de le découper), EXT-75, D-069, D-093, ou dont une page numérisée n'a pas pu être lue par l'OCR ou l'a été de façon insuffisante, D-071, le message nommant la page ; 400 pour une image lue de façon insuffisante et pour un PDF hors délai, avec la proposition de le découper, D-072).
 
 **`POST /api/v1/documents`** — `multipart/form-data` : `file` (obligatoire) et `theme` (facultatif ; clé d'un thème de
 `GET /api/v1/version`, 422 sinon). Tout autre champ : 400. Taille `MAX_UPLOAD_MB`, antivirus, type déterminé par le contenu, quota
 **commun avec l'interface web** (`MAX_PENDING_JOBS_PER_USER`, `MAX_PENDING_JOBS`). **Analyse en arrière-plan** (passe finale, lot 2) :
 taille, identité et quota sont contrôlés tout de suite (refus dans la réponse au dépôt) ; sinon **202**
 `{"job_id": "<32 hex>", "state": "analysing"}`, et l'analyse (antivirus, type, détection) tourne dans un processus fils arrêté à
-l'échéance (`MAX_DETECTION_SECONDS`, 90 s, plus `DETECTION_KILL_MARGIN_SECONDS`, 10 s). Le client interroge
-`GET /api/v1/documents/{job_id}` (l'extension : chaque seconde) : `{"job_id", "state": "analysing"}` tant qu'elle tourne, puis la
+l'échéance (`MAX_DETECTION_SECONDS`, 300 s, plus `DETECTION_KILL_MARGIN_SECONDS`, 10 s ; D-093). Les analyses passent chacune à son tour
+(`MAX_CONCURRENT_ANALYSES` à la fois, une seule par utilisateur). Le client interroge
+`GET /api/v1/documents/{job_id}` (l'extension : chaque seconde) : `{"job_id", "state": "analysing"}` tant qu'elle tourne (avec
+`?progress=1`, D-093 : `{"job_id", "state": "analysing", "progress": {"queued": <booléen>, "page": <entier>, "pages": <entier>}}`,
+`queued` vrai tant que l'analyse attend son tour, `page` sur `pages` la page en cours d'un PDF, 0 et 0 tant qu'elle n'est pas connue ;
+sans ce paramètre, exactement les deux champs), puis la
 révision ci-dessous (200), ou le refus de l'analyse, **une fois**, avec son statut et son message (400 document illisible ou trop long,
 503 antivirus…), après quoi le travail est inconnu (404). `DELETE` pendant l'analyse l'annule (processus arrêté, place libérée,
 audit `cancellation`). Révision :
@@ -211,7 +215,7 @@ audit `cancellation`). Révision :
 - Ces données contiennent le texte du document : à garder en mémoire de la page seulement, jamais dans un stockage.
 
 **`GET /api/v1/documents/{job_id}`** — l'état de l'analyse (`{"job_id", "state": "analysing"}`), puis la même révision tant que le
-travail est en attente (`JOB_REVIEW_TTL_SECONDS`, 15 min).
+travail est en attente (`JOB_REVIEW_TTL_SECONDS`, 60 min, D-093). `?progress=1` : voir `POST` ci-dessus.
 - **DOCX, objets** (D-084) : `objects`, graphiques, SmartArt et autres objets graphiques : `index`, `kind` (`chart`, `smartart`, `other`),
   `location` (étiquette de bloc), `page` (**estimée**, `null` hors du corps), `text`, `zones` (détections de ce texte : `start`, `end`,
   `start_utf16`, `end_utf16`, `entity_types`). Absent d'un serveur antérieur. **Un objet est retiré sauf si le client le conserve.**

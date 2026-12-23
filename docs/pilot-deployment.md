@@ -60,7 +60,16 @@ ENABLE_MANUAL_TERMS=true      # required for the pilot: without it, a value miss
 ENABLE_SECURITY_EVENTS=true
 SECURITY_EVENTS_RETENTION_DAYS=<retention set by the DPO>
 AUDIT_ADMIN_GROUPS=<object id of the Entra ID group allowed to read the audit log; empty = nobody>
+MAX_CONCURRENT_ANALYSES=2     # recommended: one agent's long document does not delay another agent's analysis (D-093)
 ```
+
+**Long documents** (D-093). Defaults of `docker-compose.yml`, adjustable in `.env` and described in `env.en.example`: PDFs up to
+120 pages and 50 MB; estimated cost `MAX_PDF_ANALYSIS_CHARS` 400,000 (about 120 pages of dense text, or 50 scanned pages); analysis
+stopped at `MAX_DETECTION_SECONDS` 300 s, with no partial result; review kept `JOB_REVIEW_TTL_SECONDS` 3,600 s. Measured in the lab
+through the chain: 100 dense pages in 44 s, 50 scanned pages in 134 s. The `app` service has 2 CPUs and 2 GB (pending documents stay
+in memory); on a 4-vCPU machine the analyzer keeps its 1.5 CPUs. Keep `OMP_THREAD_LIMIT=1` (EXT-91: without it, the OCR of a page
+can go past its deadline). A raised ceiling goes with the `app` service's memory (`MAX_PENDING_JOBS` × `MAX_UPLOAD_MB` at worst) and
+the `upload-bodylimit` label (`MAX_UPLOAD_MB` + 2 MB).
 
 Do **not** set `COMPOSE_PROFILES`: `lab` would start Keycloak. **Certificates**: the organization's, in `traefik/certs/`, declared in
 `traefik/dynamic/` in place of `lab-tls.yml`.
