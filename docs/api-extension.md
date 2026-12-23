@@ -229,12 +229,13 @@ l'apostrophe et la ponctuation sont des limites). Réponse :
  "occurrences": [{"id": "<12 hex>", "block": 0, "start": 11, "end": 23, "start_utf16": 11, "end_utf16": 23}]}
 ```
 
-`occurrences` : celles des blocs que la révision montre ; `hidden` : celles au-delà de la coupe `MAX_REVIEW_ROWS`, masquées aussi ;
+`occurrences` : celles des blocs que la révision montre, `MAX_TERM_OCCURRENCES_SHOWN` (2 000) au plus ; `hidden` : les autres (au-delà de
+la coupe `MAX_REVIEW_ROWS` ou de ce nombre), masquées aussi : **aucun nombre d'occurrences n'est refusé** ;
 `count` = les deux ; `objects` : index des graphiques et SmartArt où le texte figure (non masqué dedans : les conserver demande la
 confirmation de D-084). **Ces occurrences sont exactement celles que la finalisation masque** : le serveur les garde avec le travail,
 le client ne renvoie que des identifiants. Le même texte une seconde fois rend le même `term_id`. Refus (400, message traduit, sans
-le texte) : texte de moins de deux lettres ou chiffres, de plus de `MAX_TERM_CHARS` caractères, introuvable, de plus de
-`MAX_TERM_OCCURRENCES` occurrences (jamais tronqué), plus de `MAX_MANUAL_TERMS` textes par document, PDF ou image. Drapeau désactivé :
+le texte) : texte de moins de deux lettres ou chiffres, de plus de `MAX_TERM_CHARS` caractères, introuvable, plus de
+`MAX_MANUAL_TERMS` textes par document, PDF ou image. Drapeau désactivé :
 404 comme un travail inconnu. Le texte n'est ni gardé (seulement ses positions) ni journalisé.
 
 **`GET …/pages/{n}`** — aperçu PNG (PDF) ou image d'origine (image) de la page `n`. **`GET …/images/{i}`** — image `i` d'un DOCX
@@ -370,7 +371,7 @@ Toutes déclarées dans `docker-compose.yml` et dans `env.fr.example` / `env.en.
 |---|---|---|
 | `ENABLE_EXTENSION_API` | `false` | Fonction nouvelle désactivée par défaut (`CLAUDE.md` §3). |
 | `ENABLE_DOCUMENTS_API` | `false` | Routes `/api/v1/documents` de l'onglet Documents (§2.4, D-068). Exige `ENABLE_EXTENSION_API` et `ENABLE_EXTENSION_OIDC` (sinon échec du démarrage). Jeton toujours exigé sur ces routes. Corps de finalisation plafonné à 128 Kio (`MAX_JSON_BODY_BYTES`, égal au label Traefik `docs-bodylimit`). |
-| `ENABLE_MANUAL_TERMS`, `MAX_MANUAL_TERMS`, `MAX_TERM_CHARS`, `MAX_TERM_OCCURRENCES` | `false`, `50`, `200`, `2000` | Recherche d'un texte ajouté par l'agent dans un DOCX ou un CSV (§2.4 `…/terms`, D-092) : drapeau (aussi la route web `/api/terms/{job_id}`, routeur Traefik `app-terms`, corps de 8 Kio au plus) ; textes par document ; longueur d'un texte ; occurrences au-delà desquelles la recherche est refusée, jamais tronquée. |
+| `ENABLE_MANUAL_TERMS`, `MAX_MANUAL_TERMS`, `MAX_TERM_CHARS`, `MAX_TERM_OCCURRENCES_SHOWN` | `false`, `50`, `200`, `2000` | Recherche d'un texte ajouté par l'agent dans un DOCX ou un CSV (§2.4 `…/terms`, D-092) : drapeau (aussi la route web `/api/terms/{job_id}`, routeur Traefik `app-terms`, corps de 8 Kio au plus) ; textes par document ; longueur d'un texte ; occurrences surlignées une à une (au-delà, masquées aussi et comptées, jamais refusées ; coût mesuré : `benchmarks/documents/manual_terms_cost.py`). |
 | `MAX_TEXT_CHARS` | `20000` | Mesuré le 2026-10-02 sur la VM (analyseur seul, sans thème, médiane de 5 appels) : 0,29 s à 10 000 caractères, **0,71 s à 20 000**, 2,7 s à 50 000 (croissance plus que linéaire). L'analyseur n'a qu'**un seul worker** partagé avec le flux documents : 20 000 caractères bornent à moins d'une seconde l'attente qu'une requête texte impose à un lot de document. Un prompt courant fait moins de 5 000 caractères. |
 | `MAX_TEXT_ANALYSIS_SECONDS` | `10` | Délai total d'une requête (attente dans la file comprise), et délai passé à l'appel HTTP vers Presidio. Environ 14 fois le temps mesuré au plafond de taille : couvre l'attente derrière un lot de document (8 000 caractères au plus, environ 0,25 s) sans laisser un client interactif suspendu. |
 | `MAX_TEXT_CONCURRENCY` | `1` | Nombre d'analyses de texte **en cours** à la fois. L'analyseur traite les requêtes une par une ; plus d'une analyse de texte en vol n'accélère rien et allonge l'attente des lots de documents. Avec 1, un lot de document attend au plus une analyse de texte (moins de 1 s au plafond). |

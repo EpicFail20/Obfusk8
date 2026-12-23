@@ -235,4 +235,18 @@ Historique des phases : [`historique.md`](historique.md).
      comme `app-cancel` : la page appelle la route par `fetch` et doit recevoir le vrai 401 ou 403, pas une redirection vers la
      connexion. Le contrat garde `api_version` 1.0 (D-041, avant la première publication). Compte rendu :
      `archives/comptes-rendus/masquage-manuel-report.md`.
+  5. **Lot validé le 2026-12-23, écarts compris** (décision humaine), avec quatre compléments avant la fusion, réalisés le même jour :
+     - `ENABLE_MANUAL_TERMS=true` fixé par le guide de déploiement du pilote (FR/EN) et vérifié dans les contrôles avant ouverture ;
+       le drapeau reste désactivé par défaut ;
+     - **aucun refus pour fréquence** : un nom peut revenir des centaines de fois et un document accepté à l'analyse n'est jamais
+       bloqué ; toutes les occurrences sont masquées, les `MAX_TERM_OCCURRENCES_SHOWN` (2 000) premières surlignées une à une
+       (stockage compact, index construit dans le processus fils de l'analyse ; coût mesuré, `manual_terms_cost.py`) ; conduite de
+       l'agent en cas de refus dans le dossier du pilote §6 ;
+     - **clavier** : zones détectées, zones des PDF et images, zones tracées et occurrences se prennent au clavier (focus visible,
+       Entrée ou Espace, état annoncé), web et extension ; restent à la souris le tracé d'un rectangle et le décochage séparé d'une
+       occurrence située dans une zone (elle suit la zone) : accessibilité (RGAA) ajoutée au dossier du pilote, à voir avec la DSI ;
+     - test du JavaScript des pages de révision versionné (`benchmarks/e2e/web_review_page.sh`, Chromium de l'image Playwright
+       épinglée, piloté par le protocole DevTools, sans dépendance).
+     Aucun chiffre de détection n'est présenté comme une garantie dans le dossier du pilote : mesuré sur un corpus synthétique ayant
+     servi à régler les règles.
 

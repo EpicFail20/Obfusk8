@@ -55,6 +55,7 @@ EXTENSION_ALLOWED_AZP=<identifiant client>
 EXTENSION_REQUIRE_BEARER=true
 EXTENSION_ALLOWED_ORIGINS=chrome-extension://<identifiant Chrome>,chrome-extension://<identifiant Edge>
 ENABLE_DOCUMENTS_API=<true ou false, selon la décision>
+ENABLE_MANUAL_TERMS=true      # obligatoire au pilote : sans lui, une valeur manquée dans un DOCX ou un CSV ne se rattrape pas (D-092)
 ENABLE_SECURITY_EVENTS=true
 SECURITY_EVENTS_RETENTION_DAYS=<durée fixée par la DPO>
 AUDIT_ADMIN_GROUPS=<identifiant d'objet du groupe Entra ID autorisé à consulter l'audit ; vide = personne>
@@ -105,11 +106,14 @@ grep -c '^COMPOSE_PROFILES' .env                           # 0
 grep -rn 'lab.local' .env oauth2-proxy traefik/dynamic     # aucune ligne
 ss -tlnp | grep -E ':(80|443|8080) '                       # 80 et 443, sur BIND_ADDRESS seulement
 docker compose exec app grep Seccomp: /proc/1/status       # 2 (profil bloquant)
+docker compose exec app printenv ENABLE_MANUAL_TERMS       # true
 openssl s_client -connect <APP_DOMAIN>:443 -servername <APP_DOMAIN> </dev/null 2>/dev/null | openssl x509 -noout -issuer -enddate
 ```
 
 - [ ] Un agent du groupe se connecte ; un compte hors du groupe est refusé.
 - [ ] Un document fictif est analysé, relu, téléchargé ; aucun mot du document dans `docker compose logs`.
+- [ ] Dans un DOCX fictif, un texte non détecté est sélectionné puis « Masquer partout » : le nombre d'occurrences s'affiche, et le
+      texte est absent du fichier téléchargé (interface web, et onglet Documents de l'extension s'il est ouvert).
 - [ ] L'extension se connecte, analyse un prompt ; un collage brut est bloqué en mode forcé.
 - [ ] `/metrics` et `/api/v1/version` refusés sans connexion depuis un poste.
 - [ ] Aucun compte de test dans le groupe autorisé ; aucun secret du laboratoire.

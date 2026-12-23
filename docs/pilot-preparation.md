@@ -52,6 +52,12 @@ in.
   extension's token flow with `roles`.
 - **Cost**: each agent is assigned by hand (or by script), without groups; to plan in the arrival and departure procedure.
 
+**Accessibility (RGAA), to discuss with the IT department.** Fixed on 2026-12-23: in the web review pages and the Documents tab, every
+detected zone, every occurrence of an added text and every drawn zone can be operated with the keyboard (visible focus, Enter or
+Space, state announced). **Still mouse-only**: drawing a rectangle on a PDF or an image, and unchecking on its own an occurrence that
+lies inside a detected zone (with the keyboard it follows the zone). No RGAA audit was made: to decide with the IT department (audit,
+or a waiver for the pilot and an adapted workstation for an agent who needs it).
+
 ## 3. Data protection officer
 
 | To decide or check | Why | Blocking |
@@ -99,7 +105,9 @@ sign-ins lies with the identity provider.
 
 ## 6. Agent training: known limits
 
-**Careful review is mandatory**: obfusk8 helps, it does not guarantee. Known cases where a value can slip through:
+**Careful review is mandatory**: obfusk8 helps, it does not guarantee. **No detection figure is a guarantee**: the project's figures
+(main corpus, secrets, document flow) are measured on a **synthetic corpus that was used to tune the rules**; on real documents the
+rate is unknown and probably lower. Known cases where a value can slip through:
 - a lone first name, without a hint ("xavier est absent");
 - names in a tight list (duty roster); a name of foreign origin, a text in English;
 - a long key or token on a **scanned page** or a photo (OCR misreads a random string of characters), or a long token split by a
@@ -116,7 +124,10 @@ Also tell them:
 - a chart or a SmartArt is removed from the document, unless the agent decides to keep it; a PDF form becomes plain text;
 - a missed value: in a PDF or an image, draw a rectangle; in a DOCX or a CSV, **select** it then "Redact everywhere" (D-092): every
   occurrence is redacted, capitals and accents included, as whole words; check the count shown; the images of a DOCX are not covered
-  (tick them separately);
+  (tick them separately). Beyond 2,000 occurrences, only the first ones are highlighted one by one, all are redacted. Possible
+  refusals: a selection of fewer than two letters or digits, or of more than 200 characters (select a shorter passage, the name alone
+  for instance); more than 50 texts added to the same document (cancel the useless ones); text not found (check the selection). A
+  refused text is **never** redacted: do not generate while it is still visible;
 - what the security events log records.
 
 ## 7. Accepted risks to review
@@ -146,7 +157,8 @@ are not enough: also read the projects' advisories (EXT-86).
 1. check the advisory, the fixed version and the digest **at the source**;
 2. tag the images in service and back up (audit log, `.env`, secrets);
 3. change the versions, rebuild, scan with trivy;
-4. **on a test machine**, replay the suites and benchmarks: corpus ≥ 0.953, secrets 21/21, document zones, tokens;
+4. **on a test machine**, replay the suites and benchmarks: corpus ≥ 0.953, secrets 21/21, document zones, tokens (regression
+   thresholds on the synthetic corpus, not a detection guarantee);
 5. go live, check the sign-in and a fictitious document;
 6. at the slightest deviation, go back to the tagged images (`docker-compose.rollback-*.yml` override);
 7. record it in `DEPENDENCIES.md`.

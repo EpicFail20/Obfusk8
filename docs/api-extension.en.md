@@ -226,11 +226,12 @@ case, accents and the kind of dash, **as whole words** (`_`, `-`, the apostrophe
  "occurrences": [{"id": "<12 hex>", "block": 0, "start": 11, "end": 23, "start_utf16": 11, "end_utf16": 23}]}
 ```
 
-`occurrences`: those of the blocks the review shows; `hidden`: those beyond the `MAX_REVIEW_ROWS` cut, masked too; `count` = both;
+`occurrences`: those of the blocks the review shows, `MAX_TERM_OCCURRENCES_SHOWN` (2,000) at most; `hidden`: the others (beyond the
+`MAX_REVIEW_ROWS` cut or that number), masked too: **no number of occurrences is refused**; `count` = both;
 `objects`: indexes of the charts and SmartArt where the text appears (not masked in them: keeping one takes the confirmation of
 D-084). **These occurrences are exactly those the finalization masks**: the server keeps them with the job, the client sends ids
 back only. The same text again gives the same `term_id`. Refusals (400, translated message, without the text): fewer than two letters
-or digits, more than `MAX_TERM_CHARS` characters, not found, more than `MAX_TERM_OCCURRENCES` occurrences (never truncated), more than
+or digits, more than `MAX_TERM_CHARS` characters, not found, more than
 `MAX_MANUAL_TERMS` texts per document, PDF or image. Flag off: 404 like an unknown job. The text is neither kept (only its positions)
 nor logged.
 
@@ -364,7 +365,7 @@ All declared in `docker-compose.yml` and in `env.fr.example` / `env.en.example`.
 |---|---|---|
 | `ENABLE_EXTENSION_API` | `false` | New feature disabled by default (`CLAUDE.md` §3). |
 | `ENABLE_DOCUMENTS_API` | `false` | `/api/v1/documents` routes of the Documents tab (§2.4, D-068). Requires `ENABLE_EXTENSION_API` and `ENABLE_EXTENSION_OIDC` (otherwise startup fails). Token always required on these routes. Finalization body capped at 128 KiB (`MAX_JSON_BODY_BYTES`, equal to the Traefik `docs-bodylimit` label). |
-| `ENABLE_MANUAL_TERMS`, `MAX_MANUAL_TERMS`, `MAX_TERM_CHARS`, `MAX_TERM_OCCURRENCES` | `false`, `50`, `200`, `2000` | Search of a text the agent adds to a DOCX or a CSV (§2.4 `…/terms`, D-092): flag (also the web route `/api/terms/{job_id}`, Traefik router `app-terms`, body of 8 KiB at most); texts per document; length of a text; occurrences beyond which the search is refused, never truncated. |
+| `ENABLE_MANUAL_TERMS`, `MAX_MANUAL_TERMS`, `MAX_TERM_CHARS`, `MAX_TERM_OCCURRENCES_SHOWN` | `false`, `50`, `200`, `2000` | Search of a text the agent adds to a DOCX or a CSV (§2.4 `…/terms`, D-092): flag (also the web route `/api/terms/{job_id}`, Traefik router `app-terms`, body of 8 KiB at most); texts per document; length of a text; occurrences highlighted one by one (beyond, masked too and counted, never refused; measured cost: `benchmarks/documents/manual_terms_cost.py`). |
 | `MAX_TEXT_CHARS` | `20000` | Measured on 2026-10-02 on the VM (analyzer alone, no theme, median of 5 calls): 0.29 s at 10,000 characters, **0.71 s at 20,000**, 2.7 s at 50,000 (worse than linear). The analyzer has **a single worker** shared with the document flow: 20,000 characters keep the wait a text request imposes on a document batch under one second. A typical prompt is under 5,000 characters. |
 | `MAX_TEXT_ANALYSIS_SECONDS` | `10` | Total time of a request (queue wait included), and the timeout of the HTTP call to Presidio. About 14 times the time measured at the size cap: covers waiting behind a document batch (at most 8,000 characters, about 0.25 s) without leaving an interactive client hanging. |
 | `MAX_TEXT_CONCURRENCY` | `1` | Number of text analyses **in progress** at once. The analyzer handles requests one at a time; more than one text analysis in flight speeds nothing up and lengthens the wait of document batches. With 1, a document batch waits for at most one text analysis (under 1 s at the cap). |

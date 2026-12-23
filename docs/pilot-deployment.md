@@ -56,6 +56,7 @@ EXTENSION_ALLOWED_AZP=<client id>
 EXTENSION_REQUIRE_BEARER=true
 EXTENSION_ALLOWED_ORIGINS=chrome-extension://<Chrome id>,chrome-extension://<Edge id>
 ENABLE_DOCUMENTS_API=<true or false, as decided>
+ENABLE_MANUAL_TERMS=true      # required for the pilot: without it, a value missed in a DOCX or a CSV cannot be caught (D-092)
 ENABLE_SECURITY_EVENTS=true
 SECURITY_EVENTS_RETENTION_DAYS=<retention set by the DPO>
 AUDIT_ADMIN_GROUPS=<object id of the Entra ID group allowed to read the audit log; empty = nobody>
@@ -106,11 +107,14 @@ grep -c '^COMPOSE_PROFILES' .env                           # 0
 grep -rn 'lab.local' .env oauth2-proxy traefik/dynamic     # no line
 ss -tlnp | grep -E ':(80|443|8080) '                       # 80 and 443, on BIND_ADDRESS only
 docker compose exec app grep Seccomp: /proc/1/status       # 2 (enforcing profile)
+docker compose exec app printenv ENABLE_MANUAL_TERMS       # true
 openssl s_client -connect <APP_DOMAIN>:443 -servername <APP_DOMAIN> </dev/null 2>/dev/null | openssl x509 -noout -issuer -enddate
 ```
 
 - [ ] An agent of the group signs in; an account outside the group is refused.
 - [ ] A fictitious document is analyzed, reviewed, downloaded; no word of it in `docker compose logs`.
+- [ ] In a fictitious DOCX, an undetected text is selected then "Redact everywhere": the number of occurrences shows, and the text
+      is absent from the downloaded file (web interface, and the extension's Documents tab if it is opened).
 - [ ] The extension signs in and analyzes a prompt; a raw paste is blocked in the forced mode.
 - [ ] `/metrics` and `/api/v1/version` refused without signing in, from a workstation.
 - [ ] No test account in the allowed group; no lab secret.

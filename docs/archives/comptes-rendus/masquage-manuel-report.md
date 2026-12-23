@@ -71,7 +71,7 @@ Constat EXT-90 ajouté, résolu.
 **Refus avant la sortie de file** (D-092), chacun avec un message traduit qui ne cite jamais le terme :
 - terme inconnu à la finalisation ;
 - terme trop court (moins de deux lettres ou chiffres), trop long (`MAX_TERM_CHARS`, 200) ou introuvable ;
-- trop d'occurrences (`MAX_TERM_OCCURRENCES`, 2 000 : refus, jamais de troncature) ;
+- ~~trop d'occurrences~~ : retiré par le complément 2 (§7), plus aucun refus pour fréquence ;
 - trop de termes (`MAX_MANUAL_TERMS`, 50) ;
 - document PDF ou image.
 
@@ -92,7 +92,7 @@ Constat EXT-90 ajouté, résolu.
   stocké et disparaît avec les effacements.
 
 **Drapeau** `ENABLE_MANUAL_TERMS`, désactivé par défaut. Il est déclaré dans `docker-compose.yml` et dans les deux `env.*.example`,
-avec `MAX_MANUAL_TERMS`, `MAX_TERM_CHARS` et `MAX_TERM_OCCURRENCES`. Il est activé dans le `.env` du laboratoire.
+avec `MAX_MANUAL_TERMS`, `MAX_TERM_CHARS` et `MAX_TERM_OCCURRENCES_SHOWN` (complément 2). Il est activé dans le `.env` du laboratoire.
 
 **Contrat** : `term_search` dans la révision, route `…/terms`, champs `manual_terms` et `excluded_term_occurrences` à la finalisation,
 500 avec travail conservé (FR et EN). `api_version` reste 1.0 (D-041).
@@ -183,3 +183,66 @@ avec `MAX_MANUAL_TERMS`, `MAX_TERM_CHARS` et `MAX_TERM_OCCURRENCES`. Il est acti
   - terme coûteux ;
   - terme dans un journal ;
   - requête depuis un autre site.
+
+## 7. Compléments demandés à la validation (2026-12-23)
+
+Lot validé, écarts compris ; quatre compléments sur la même branche, avant la fusion (D-092 point 5).
+
+**1. Activation.**
+- Le guide de déploiement du pilote (FR/EN) fixe `ENABLE_MANUAL_TERMS=true`.
+- Deux vérifications sont ajoutées aux contrôles avant ouverture : `printenv` dans le conteneur, et un essai sur un DOCX fictif (nombre
+  affiché, texte absent du fichier téléchargé).
+- Le drapeau reste désactivé par défaut.
+
+**2. Terme fréquent.**
+- Ancienne limite : 2 000 occurrences, au-delà la recherche était refusée. Un nom qui revient des centaines de fois dans un long dossier
+  pouvait donc bloquer un document accepté à l'analyse.
+- Nouvelle règle : **aucun refus pour fréquence**. Toutes les occurrences sont masquées. Les `MAX_TERM_OCCURRENCES_SHOWN` (2 000,
+  autant que `MAX_EXCLUDED_IDS`) premières sont surlignées une à une ; les autres sont comptées (« non surlignées, masquées aussi »).
+- Stockage compact : 12 octets par occurrence, identifiant calculé à partir du numéro du terme et du rang de l'occurrence.
+- L'index du document est construit **dans le processus fils de l'analyse**, plus à la première recherche : sur un CPU, il coûte plus
+  d'une seconde pour un long document, ce qui pénalisait le fil unique.
+
+Mesure (`benchmarks/documents/manual_terms_cost.py`, 1 CPU, 1 Go, au-delà de ce que l'analyse accepte en 90 s) :
+
+| Cas | Caractères | Occurrences | Index (fils) | Recherche (fil principal) | Gardé par terme | Réponse | Préparation de la génération |
+|---|---|---|---|---|---|---|---|
+| Le nom dans chaque paragraphe | 2,5 M | 23 584 | 1,19 s | 0,08 s | 276 Ko | 200 Ko | 0,02 s |
+| Pire cas : le nom seul répété | 2,47 M | 190 000 | 1,16 s | 0,16 s | 2,2 Mo | 203 Ko | 0,12 s |
+
+Ce que l'agent fait en cas de refus (dossier du pilote §6, FR/EN) :
+- moins de deux lettres ou chiffres, ou plus de 200 caractères : sélectionner un passage plus court, par exemple le nom seul ;
+- plus de 50 textes : annuler les textes inutiles ;
+- texte introuvable : vérifier la sélection.
+
+Un texte refusé n'est jamais masqué : ne pas générer tant qu'il reste visible.
+
+**3. Clavier.**
+- Constat : le défaut touchait aussi les détections ordinaires (`span` du texte, `div` des zones des PDF et images) et les zones tracées
+  de la page web. Toutes se prennent maintenant au clavier : focus visible, Entrée ou Espace, `role` et `aria-checked` qui annoncent
+  l'état ; une zone tracée est un bouton qu'Entrée retire.
+- Dans l'extension, les zones étaient déjà des boutons. Les occurrences hors zone deviennent des cases au clavier.
+- Une occurrence située dans une zone détectée n'a pas de focus propre : au clavier, elle suit la zone (dans les deux sens). À la
+  souris, elle reste décochable seule.
+- Reste à la souris : tracer un rectangle. Une section accessibilité (RGAA) est ajoutée au dossier du pilote (§2, DSI) : aucun audit
+  n'a été fait, la décision (audit, ou dérogation avec poste adapté) revient à la DSI.
+
+**4. Test du JavaScript versionné.**
+- `benchmarks/e2e/web_review_page.sh` rend les vraies pages (`render_review_pages.py`, image `app`), puis `web_review_page.mjs` les
+  exécute dans le Chromium de l'image Playwright déjà épinglée par l'extension.
+- Le pilotage passe par le protocole DevTools, avec le `WebSocket` intégré à Node : aucune dépendance. Le serveur est simulé au niveau
+  du réseau.
+- 37 vérifications (termes, erreur 500 et révision conservée, objets, clavier, page PDF).
+- Vérifié une fois en échec : sur le code d'avant les corrections clavier, les 14 vérifications clavier échouent et les autres passent.
+  Sur le code final : 0 échec.
+
+**Dossier du pilote.** Aucun chiffre de détection n'y est présenté comme une garantie. §6 et §8 précisent qu'ils sont mesurés sur un
+corpus synthétique ayant servi à régler les règles, et que le taux sur des documents réels est inconnu.
+
+**Suites rejouées (concernées seulement), observé :**
+- serveur : 352 tests concernés réussis (termes, API documents, objets, unités, zones, disponibilité, plafonds, hygiène, liens) ;
+- `web_review_page.sh` : 37/37 ;
+- `e2e_documents_api.py terms` sur la pile, image finale `obfusk8-local:mm-5` : 0 échec ; termes absents des journaux ;
+- extension : `check` 225/225, `browser` (onglet Documents) 18/18, avec le clavier ;
+- ruff et mypy propres sur le code touché ; `main.py` a le même nombre d'avertissements qu'avant le lot.
+

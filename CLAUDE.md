@@ -41,7 +41,7 @@ reconnaisseurs personnalisés, **révision humaine obligatoire**, fonctionnement
 
 **Flux documents** (`architecture.md` §3.1, §3.3) : le web et l'API documents de l'extension appellent les mêmes fonctions ; toute
 modification se vérifie sur les deux (`e2e_document_flow.py`, `e2e_documents_api.py`) et sur le **fichier final** (`check_final_document.py`,
-relecture par un OCR orienté). OCR et pages image : `pdf_pages.py`, `page_reading.py` (diagnostic : `benchmarks/e2e/ocr_page_diagnostic.py`).
+relecture par un OCR orienté). Le JavaScript des pages de révision se vérifie par `benchmarks/e2e/web_review_page.sh` (D-092). OCR et pages image : `pdf_pages.py`, `page_reading.py` (diagnostic : `benchmarks/e2e/ocr_page_diagnostic.py`).
 Seuils de coût d'entrée (`MAX_PDF_ANALYSIS_CHARS`, `PDF_OCR_PAGE_COST_CHARS`) à remesurer (`e2e_documents_api.py long`) si l'OCR, la
 localisation ou le regroupement change.
 

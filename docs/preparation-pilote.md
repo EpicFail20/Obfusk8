@@ -53,6 +53,12 @@ défaut, un agent sans rôle n'entre pas.
   le parcours du jeton de l'extension avec `roles`.
 - **Coût** : chaque agent est attribué à la main (ou par script), sans groupe ; à prévoir dans la procédure d'arrivée et de départ.
 
+**Accessibilité (RGAA), à voir avec la DSI.** Corrigé le 2026-12-23 : dans les pages de révision web et l'onglet Documents, chaque zone
+détectée, chaque occurrence d'un texte ajouté et chaque zone tracée se prend au clavier (focus visible, Entrée ou Espace, état
+annoncé). **Reste à la souris** : tracer un rectangle sur un PDF ou une image, et décocher séparément une occurrence située dans une
+zone détectée (au clavier, elle suit la zone). Aucun audit RGAA n'a été fait : à décider avec la DSI (audit, ou dérogation pour le
+pilote et poste adapté pour un agent qui en a besoin).
+
 ## 3. DPO
 
 | À décider ou à vérifier | Pourquoi | Bloquant |
@@ -100,7 +106,9 @@ découverte. La traçabilité nominative des connexions réussies est chez le fo
 
 ## 6. Formation des agents : limites connues
 
-**La relecture attentive est obligatoire** : obfusk8 aide, il ne garantit pas. Cas connus où une valeur peut échapper :
+**La relecture attentive est obligatoire** : obfusk8 aide, il ne garantit pas. **Aucun chiffre de détection n'est une garantie** : ceux
+du projet (corpus principal, secrets, flux documents) sont mesurés sur un **corpus synthétique qui a servi à régler les règles** ; sur
+de vrais documents, le taux est inconnu et sans doute plus bas. Cas connus où une valeur peut échapper :
 - un prénom seul, sans indice (« xavier est absent ») ;
 - des noms en liste serrée (tableau de garde) ; un nom de consonance étrangère, un texte en anglais ;
 - une clé ou un jeton longs sur une **page numérisée** ou une photo (l'OCR lit mal une suite aléatoire de caractères), ou un long
@@ -117,7 +125,11 @@ découverte. La traçabilité nominative des connexions réussies est chez le fo
 - un graphique ou un SmartArt est retiré du document, sauf si l'agent décide de le garder ; un formulaire PDF devient du texte simple ;
 - une valeur manquée : dans un PDF ou une image, tracer un rectangle ; dans un DOCX ou un CSV, la **sélectionner** puis « Masquer
   partout » (D-092) : toutes ses occurrences sont masquées, majuscules et accents compris, en mots entiers ; vérifier le nombre
-  affiché ; les images d'un DOCX ne sont pas couvertes (les cocher à part) ;
+  affiché ; les images d'un DOCX ne sont pas couvertes (les cocher à part). Au-delà de 2 000 occurrences, seules les premières sont
+  surlignées une à une, toutes sont masquées. Refus possibles : sélection de moins de deux lettres ou chiffres, ou de plus de 200
+  caractères (sélectionner un passage plus court, par exemple le nom seul) ; plus de 50 textes ajoutés au même document (annuler les
+  textes inutiles) ; texte introuvable (vérifier la sélection). Le terme refusé n'est **jamais** masqué : ne pas générer tant qu'il
+  reste visible ;
 - ce que le journal des événements enregistre.
 
 ## 7. Risques acceptés à relire
@@ -148,7 +160,8 @@ trivy et OSV ne suffisent pas : lire aussi les avis des projets (EXT-86).
 1. vérifier l'avis, la version corrigée et le condensat **à la source** ;
 2. étiqueter les images en service et sauvegarder (journal d'audit, `.env`, secrets) ;
 3. modifier les versions, reconstruire, analyser avec trivy ;
-4. **sur une machine de test**, rejouer les suites et les bancs : corpus ≥ 0,953, secrets 21/21, zones des documents, jetons ;
+4. **sur une machine de test**, rejouer les suites et les bancs : corpus ≥ 0,953, secrets 21/21, zones des documents, jetons (seuils de
+   non-régression sur le corpus synthétique, pas une garantie de détection) ;
 5. mettre en production, contrôler la connexion et un document fictif ;
 6. au moindre écart, revenir aux images étiquetées (surcharge `docker-compose.rollback-*.yml`) ;
 7. consigner dans `DEPENDENCIES.md`.
