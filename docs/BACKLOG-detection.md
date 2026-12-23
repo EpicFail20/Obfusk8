@@ -34,8 +34,9 @@ nouvelle dépendance ou revalidation seccomp).
 - **Fait le 2026-12-20 (passe finale, lot 2, D-079)** : analyse en arrière-plan et limite de temps réelle ; seuil relevé à 60 000. **Relèvement des seuils d'entrée des PDF** (D-070 point 2) : `MAX_PDF_ANALYSIS_CHARS` (45 000) et `PDF_OCR_PAGE_COST_CHARS` (4 500),
   soit 10 pages numérisées au plus, validés pour le prototype. Leur relèvement dépend de la limite de temps réellement appliquée
   (EXT-75, D-045 point 29, passe finale) et de l'analyse en arrière-plan ; à remesurer avec `e2e_documents_api.py long`.
-- **Ajout d'un terme à masquer pendant la révision** (D-061, extension D-018 ; D-068 point 6) : hors de la phase « Documents dans
-  l'extension », absent aussi de l'interface web.
+- **Ajout d'un terme à masquer pendant la révision** (D-061, extension D-018 ; D-068 point 6) : **fait pour les DOCX et CSV le
+  2026-12-23** (D-092, web et extension). Reste au backlog pour les PDF et les images (texte cherché sur la page, puis rectangles
+  calculés ; aujourd'hui, le rectangle tracé à la main).
 - **D-030** (version de la normalisation dans l'empreinte `detection_config`) : traité en phase 2 bis, étape G.
 - **EXT-19** (analyse toujours en français, noms anglais manqués) : changement de langue d'analyse, coût L (second modèle, mémoire de
   l'analyseur).

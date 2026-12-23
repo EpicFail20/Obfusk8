@@ -213,6 +213,26 @@ is pending (`JOB_REVIEW_TTL_SECONDS`, 15 min).
 - **DOCX, objects** (D-084): `objects`, charts, SmartArt and other graphic objects: `index`, `kind` (`chart`, `smartart`, `other`),
   `location` (block label), `page` (**estimated**, `null` outside the body), `text`, `zones` (detections in that text: `start`, `end`,
   `start_utf16`, `end_utf16`, `entity_types`). Absent from an earlier server. **An object is removed unless the client keeps it.**
+- **DOCX, CSV, terms** (D-092): `term_search`, `true` when the `…/terms` route below answers (`ENABLE_MANUAL_TERMS=true`), `false`
+  otherwise; absent from an earlier server. The client offers the "Redact everywhere" tool only when it is `true`.
+
+**`POST …/terms`** (D-092, DOCX and CSV) — strict `application/json`, `{"term": "<text selected by the agent>"}`: the text travels
+**in the body, never in the URL**. The server searches every occurrence in the whole document (body, tables, headers, footers, notes;
+charts and SmartArt apart), on the text normalized as for detection (invisible characters, special spaces, decomposed forms), ignoring
+case, accents and the kind of dash, **as whole words** (`_`, `-`, the apostrophe and punctuation are word limits). Answer:
+
+```json
+{"term_id": "<12 hex>", "count": 3, "hidden": 1, "objects": [0],
+ "occurrences": [{"id": "<12 hex>", "block": 0, "start": 11, "end": 23, "start_utf16": 11, "end_utf16": 23}]}
+```
+
+`occurrences`: those of the blocks the review shows; `hidden`: those beyond the `MAX_REVIEW_ROWS` cut, masked too; `count` = both;
+`objects`: indexes of the charts and SmartArt where the text appears (not masked in them: keeping one takes the confirmation of
+D-084). **These occurrences are exactly those the finalization masks**: the server keeps them with the job, the client sends ids
+back only. The same text again gives the same `term_id`. Refusals (400, translated message, without the text): fewer than two letters
+or digits, more than `MAX_TERM_CHARS` characters, not found, more than `MAX_TERM_OCCURRENCES` occurrences (never truncated), more than
+`MAX_MANUAL_TERMS` texts per document, PDF or image. Flag off: 404 like an unknown job. The text is neither kept (only its positions)
+nor logged.
 
 **`GET …/pages/{n}`** — PNG preview (PDF) or original image (image) of page `n`. **`GET …/images/{i}`** — image `i` of a DOCX (PNG,
 JPEG, GIF, BMP up to `MAX_DOCX_IMAGE_PREVIEW_BYTES`; otherwise 404 "no preview").
@@ -226,8 +246,11 @@ JPEG, GIF, BMP up to `MAX_DOCX_IMAGE_PREVIEW_BYTES`; otherwise 404 "no preview")
 Detected zones are **masked by default**; `excluded` lists those the agent unchecked. `manual_zones` (PDF and image only, else 400):
 rectangles in page units, `x0 < x1`, `y0 < y1`, finite, existing page. `redacted_images` (DOCX only): indexes of the images to replace by
 a black square. `kept_objects` and `confirmed_objects` (DOCX, optional, D-084): indexes of the objects to keep, and
-of those whose keeping the agent confirmed; 400 when a kept object holds a detection without being confirmed, or for an unknown index
-(the job is kept). The answer carries `removed_objects` (`kind`, `location`, `page`). `image_checked` (strict boolean, optional, D-073): the agent's confirmation, required when the review carries
+of those whose keeping the agent confirmed; 400 when a kept object holds a detection, or a text the agent added (D-092), without being
+confirmed, or for an unknown index (the job is kept). `manual_terms` and `excluded_term_occurrences` (DOCX, CSV, optional, D-092): the
+`term_id`s the agent kept and the occurrence `id`s they unchecked; an unknown `term_id` is refused (400, the job is kept), an unknown
+occurrence unchecks nothing. An accepted redaction that could not be applied gives 500 `redaction_incomplete`: nothing is generated
+and **the job goes back to the queue** (the agent keeps the review, retries or cancels). The answer carries `removed_objects` (`kind`, `location`, `page`). `image_checked` (strict boolean, optional, D-073): the agent's confirmation, required when the review carries
 `unreadable_image` (400 otherwise, the job is kept), ignored otherwise; a client sends it only when asked. Caps: `MAX_EXCLUDED_IDS`, `MAX_MANUAL_ZONES`, `MAX_DOCX_IMAGES` (400, same messages as the web interface). Response:
 `job_id`, `kind`, `filename` (`caviarde_<theme>_<8 chars>.<ext>`, the web interface's convention), `entities_found`,
 `total_redactions` (counted **per zone**, D-073), `manually_excluded`, `manually_added`, `expires_in_seconds` (`FILE_TTL_SECONDS`).
@@ -341,6 +364,7 @@ All declared in `docker-compose.yml` and in `env.fr.example` / `env.en.example`.
 |---|---|---|
 | `ENABLE_EXTENSION_API` | `false` | New feature disabled by default (`CLAUDE.md` §3). |
 | `ENABLE_DOCUMENTS_API` | `false` | `/api/v1/documents` routes of the Documents tab (§2.4, D-068). Requires `ENABLE_EXTENSION_API` and `ENABLE_EXTENSION_OIDC` (otherwise startup fails). Token always required on these routes. Finalization body capped at 128 KiB (`MAX_JSON_BODY_BYTES`, equal to the Traefik `docs-bodylimit` label). |
+| `ENABLE_MANUAL_TERMS`, `MAX_MANUAL_TERMS`, `MAX_TERM_CHARS`, `MAX_TERM_OCCURRENCES` | `false`, `50`, `200`, `2000` | Search of a text the agent adds to a DOCX or a CSV (§2.4 `…/terms`, D-092): flag (also the web route `/api/terms/{job_id}`, Traefik router `app-terms`, body of 8 KiB at most); texts per document; length of a text; occurrences beyond which the search is refused, never truncated. |
 | `MAX_TEXT_CHARS` | `20000` | Measured on 2026-10-02 on the VM (analyzer alone, no theme, median of 5 calls): 0.29 s at 10,000 characters, **0.71 s at 20,000**, 2.7 s at 50,000 (worse than linear). The analyzer has **a single worker** shared with the document flow: 20,000 characters keep the wait a text request imposes on a document batch under one second. A typical prompt is under 5,000 characters. |
 | `MAX_TEXT_ANALYSIS_SECONDS` | `10` | Total time of a request (queue wait included), and the timeout of the HTTP call to Presidio. About 14 times the time measured at the size cap: covers waiting behind a document batch (at most 8,000 characters, about 0.25 s) without leaving an interactive client hanging. |
 | `MAX_TEXT_CONCURRENCY` | `1` | Number of text analyses **in progress** at once. The analyzer handles requests one at a time; more than one text analysis in flight speeds nothing up and lengthens the wait of document batches. With 1, a document batch waits for at most one text analysis (under 1 s at the cap). |

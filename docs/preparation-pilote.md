@@ -105,8 +105,6 @@ découverte. La traçabilité nominative des connexions réussies est chez le fo
 - des noms en liste serrée (tableau de garde) ; un nom de consonance étrangère, un texte en anglais ;
 - une clé ou un jeton longs sur une **page numérisée** ou une photo (l'OCR lit mal une suite aléatoire de caractères), ou un long
   jeton coupé par un retour à la ligne dans un PDF ;
-- dans un DOCX ou un CSV, une valeur manquée ne se masque pas encore à la main (lot « masquage manuel », D-092) : la signaler et
-  ne pas utiliser le fichier ;
 - une écriture manuscrite, un visage, une signature.
 
 À dire aussi :
@@ -117,6 +115,9 @@ découverte. La traçabilité nominative des connexions réussies est chez le fo
   (JPEG, PNG) sans texte lisible, floue comprise, demande une **confirmation** de l'agent avant d'être générée (D-073) ;
 - « Tout effacer et se déconnecter » en fin de tâche ;
 - un graphique ou un SmartArt est retiré du document, sauf si l'agent décide de le garder ; un formulaire PDF devient du texte simple ;
+- une valeur manquée : dans un PDF ou une image, tracer un rectangle ; dans un DOCX ou un CSV, la **sélectionner** puis « Masquer
+  partout » (D-092) : toutes ses occurrences sont masquées, majuscules et accents compris, en mots entiers ; vérifier le nombre
+  affiché ; les images d'un DOCX ne sont pas couvertes (les cocher à part) ;
 - ce que le journal des événements enregistre.
 
 ## 7. Risques acceptés à relire

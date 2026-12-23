@@ -70,8 +70,14 @@ Modules de `app/` : `main.py` (interface web, flux documents), `text_api.py` et 
    - Les images insérées dans une page texte sont lues dans leur région affichée (D-080).
    - Une image déposée directement est lue de la même façon, orientation EXIF appliquée une fois au dépôt (D-072) ; sans texte lisible,
      elle n'est générée qu'après la confirmation explicite de l'agent (D-073).
-3. **Révision humaine** : chaque détection est acceptée, ignorée ou complétée ; aperçus par `/api/preview_image`.
-4. **Finalisation** (`/api/finalize`) : caviardage par `app` elle-même (pixels noircis, texte retiré), purge des métadonnées et du
+3. **Révision humaine** : chaque détection est acceptée, ignorée ou complétée ; aperçus par `/api/preview_image`. Valeur manquée :
+   rectangle sur un PDF ou une image ; dans un DOCX ou un CSV, texte sélectionné par l'agent et cherché par le serveur
+   (`/api/terms/{job}`, `manual_terms.py`, drapeau `ENABLE_MANUAL_TERMS`, D-092) : texte normalisé, sans casse ni accents, en mots
+   entiers ; les occurrences gardées avec le travail sont exactement celles masquées à la finalisation, le client ne renvoie que des
+   identifiants ; le terme n'est ni gardé ni journalisé.
+4. **Finalisation** (`/api/finalize`, par `fetch` depuis la page de révision : un refus ou une erreur s'affiche au-dessus de la
+   révision, laissée telle quelle) : une zone demandée et non applicable bloque la génération, jamais ignorée ; une zone acceptée
+   mais non appliquée donne 500 et le travail revient dans la file (D-092, EXT-89) ; caviardage par `app` elle-même (pixels noircis, texte retiré), purge des métadonnées et du
    **contenu caché** par listes blanches (pièces jointes, scripts, propriétés… D-082) ; graphiques et SmartArt des DOCX retirés sauf
    choix de l'agent (D-084).
 5. **Téléchargement** (`/api/download`) : servi **seulement à l'utilisateur qui a finalisé** (EXT-76) ; tout autre appelant reçoit la
@@ -96,7 +102,7 @@ noms (`name_hints.py`, D-064, D-065 ; tous les flux depuis D-091).
 `documents_api.py`, drapeau `ENABLE_DOCUMENTS_API` (exige l'API texte et le jeton OIDC), jeton toujours exigé (D-068). Elle appelle les
 **mêmes fonctions** que le flux web (détection sans rendu, révision, finalisation) : toute modification du flux documents vaut pour les
 deux accès. Résultats dans `WORKDIR/extension/`, hors de portée de `/api/download`, effacés au premier téléchargement. Routeurs
-`app-docs-upload` et `app-docs`.
+`app-docs-upload` et `app-docs` ; la recherche d'un terme (`…/terms`, D-092) passe par `app-docs`.
 
 ### 3.4 Événements de sécurité de l'extension (`/api/v1/events`)
 
@@ -145,7 +151,7 @@ améliorée après le pilote (D-083).
 | Mesure | Mise en œuvre | Vérification | Référence |
 |---|---|---|---|
 | Aucune route sans authentification | `oidc-auth` sur tous les routeurs ; `_GatewaySecretMiddleware` exige le secret injecté par Traefik | `e2e_auth_errors.py` ; secret de passerelle : `test_main_units.py` | audit 3.7 |
-| Un routeur par famille de routes exposées | Labels Traefik de `docker-compose.yml` (`app-upload`, `app-cancel`, `app-preview`, `app-analysis`, `app-text`, `app-docs-upload`, `app-docs`, `app-audit`, `app-events`, `app-metrics`) ; tout le reste tombe dans `app`, sans limite de débit | Revue de `docker-compose.yml` | `CLAUDE.md` §5 |
+| Un routeur par famille de routes exposées | Labels Traefik de `docker-compose.yml` (`app-upload`, `app-cancel`, `app-terms`, `app-preview`, `app-analysis`, `app-text`, `app-docs-upload`, `app-docs`, `app-audit`, `app-events`, `app-metrics`) ; tout le reste tombe dans `app`, sans limite de débit | Revue de `docker-compose.yml` | `CLAUDE.md` §5 |
 | Plafonds en double | Traefik **et** application (`MAX_REQUEST_BODY_BYTES`, plafond des routes v1) | `test_body_limit.py` | D-006 |
 | Contrôle d'origine | Flux documents : `https://${APP_DOMAIN}` ; API v1 : liste blanche exacte | `test_document_availability.py`, `test_text_api_origin.py`, `e2e_availability.py` | D-048, D-055, D-074 |
 | Jeton de l'extension | Audience exacte, `azp` vérifié, `Authorization` retiré des routes web | `test_text_api_bearer.py`, `e2e_extension_oidc.py` (mode `tokens`, référence d'audience) | D-057, D-076, D-077 |

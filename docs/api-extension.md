@@ -215,6 +215,27 @@ travail est en attente (`JOB_REVIEW_TTL_SECONDS`, 15 min).
 - **DOCX, objets** (D-084) : `objects`, graphiques, SmartArt et autres objets graphiques : `index`, `kind` (`chart`, `smartart`, `other`),
   `location` (étiquette de bloc), `page` (**estimée**, `null` hors du corps), `text`, `zones` (détections de ce texte : `start`, `end`,
   `start_utf16`, `end_utf16`, `entity_types`). Absent d'un serveur antérieur. **Un objet est retiré sauf si le client le conserve.**
+- **DOCX, CSV, termes** (D-092) : `term_search`, `true` quand la route `…/terms` ci-dessous répond (`ENABLE_MANUAL_TERMS=true`),
+  `false` sinon ; absent d'un serveur antérieur. Le client ne propose l'outil « Masquer partout » que s'il vaut `true`.
+
+**`POST …/terms`** (D-092, DOCX et CSV) — `application/json` strict, `{"term": "<texte sélectionné par l'agent>"}` : le texte voyage
+**dans le corps, jamais dans l'URL**. Le serveur cherche toutes ses occurrences dans le document entier (corps, tableaux, en-têtes,
+pieds de page, notes ; graphiques et SmartArt à part), sur le texte normalisé comme pour la détection (caractères invisibles, espaces
+spéciales, formes décomposées), sans tenir compte de la casse, des accents ni du type de tiret, **en mots entiers** (`_`, `-`,
+l'apostrophe et la ponctuation sont des limites). Réponse :
+
+```json
+{"term_id": "<12 hex>", "count": 3, "hidden": 1, "objects": [0],
+ "occurrences": [{"id": "<12 hex>", "block": 0, "start": 11, "end": 23, "start_utf16": 11, "end_utf16": 23}]}
+```
+
+`occurrences` : celles des blocs que la révision montre ; `hidden` : celles au-delà de la coupe `MAX_REVIEW_ROWS`, masquées aussi ;
+`count` = les deux ; `objects` : index des graphiques et SmartArt où le texte figure (non masqué dedans : les conserver demande la
+confirmation de D-084). **Ces occurrences sont exactement celles que la finalisation masque** : le serveur les garde avec le travail,
+le client ne renvoie que des identifiants. Le même texte une seconde fois rend le même `term_id`. Refus (400, message traduit, sans
+le texte) : texte de moins de deux lettres ou chiffres, de plus de `MAX_TERM_CHARS` caractères, introuvable, de plus de
+`MAX_TERM_OCCURRENCES` occurrences (jamais tronqué), plus de `MAX_MANUAL_TERMS` textes par document, PDF ou image. Drapeau désactivé :
+404 comme un travail inconnu. Le texte n'est ni gardé (seulement ses positions) ni journalisé.
 
 **`GET …/pages/{n}`** — aperçu PNG (PDF) ou image d'origine (image) de la page `n`. **`GET …/images/{i}`** — image `i` d'un DOCX
 (PNG, JPEG, GIF, BMP jusqu'à `MAX_DOCX_IMAGE_PREVIEW_BYTES` ; sinon 404 « aperçu indisponible »).
@@ -228,8 +249,12 @@ travail est en attente (`JOB_REVIEW_TTL_SECONDS`, 15 min).
 Les zones détectées sont **masquées par défaut** ; `excluded` liste celles que l'agent a décochées. `manual_zones` (PDF et image
 seulement, sinon 400) : rectangles en unités de page, `x0 < x1`, `y0 < y1`, finis, page existante. `redacted_images` (DOCX seulement) :
 index des images à remplacer par un carré noir. `kept_objects` et `confirmed_objects` (DOCX, facultatifs, D-084) : index des
-objets à conserver, et de ceux dont l'agent a confirmé la conservation ; 400 si un objet conservé porte une détection sans être
-confirmé, ou si l'index est inconnu (le travail est gardé). La réponse porte `removed_objects` (`kind`, `location`, `page`). `image_checked` (booléen strict, facultatif, D-073) : confirmation de l'agent, exigée
+objets à conserver, et de ceux dont l'agent a confirmé la conservation ; 400 si un objet conservé porte une détection, ou un texte
+ajouté par l'agent (D-092), sans être confirmé, ou si l'index est inconnu (le travail est gardé). `manual_terms` et
+`excluded_term_occurrences` (DOCX, CSV, facultatifs, D-092) : les `term_id` gardés par l'agent et les `id` d'occurrences qu'il a
+décochées ; un `term_id` inconnu est refusé (400, le travail est gardé), une occurrence inconnue ne décoche rien. Un masquage accepté
+qui n'a pas pu être appliqué donne 500 `redaction_incomplete` : rien n'est généré et **le travail revient dans la file** (l'agent garde
+sa révision, réessaie ou annule). La réponse porte `removed_objects` (`kind`, `location`, `page`). `image_checked` (booléen strict, facultatif, D-073) : confirmation de l'agent, exigée
 quand la révision porte `unreadable_image` (400 sinon, le travail est conservé), ignorée autrement ; un client ne l'envoie que si elle
 est demandée. Plafonds : `MAX_EXCLUDED_IDS`, `MAX_MANUAL_ZONES`, `MAX_DOCX_IMAGES` (400, mêmes messages
 que l'interface web). Réponse : `job_id`, `kind`, `filename` (`caviarde_<thème>_<8 car.>.<ext>`, convention de l'interface web),
@@ -345,6 +370,7 @@ Toutes déclarées dans `docker-compose.yml` et dans `env.fr.example` / `env.en.
 |---|---|---|
 | `ENABLE_EXTENSION_API` | `false` | Fonction nouvelle désactivée par défaut (`CLAUDE.md` §3). |
 | `ENABLE_DOCUMENTS_API` | `false` | Routes `/api/v1/documents` de l'onglet Documents (§2.4, D-068). Exige `ENABLE_EXTENSION_API` et `ENABLE_EXTENSION_OIDC` (sinon échec du démarrage). Jeton toujours exigé sur ces routes. Corps de finalisation plafonné à 128 Kio (`MAX_JSON_BODY_BYTES`, égal au label Traefik `docs-bodylimit`). |
+| `ENABLE_MANUAL_TERMS`, `MAX_MANUAL_TERMS`, `MAX_TERM_CHARS`, `MAX_TERM_OCCURRENCES` | `false`, `50`, `200`, `2000` | Recherche d'un texte ajouté par l'agent dans un DOCX ou un CSV (§2.4 `…/terms`, D-092) : drapeau (aussi la route web `/api/terms/{job_id}`, routeur Traefik `app-terms`, corps de 8 Kio au plus) ; textes par document ; longueur d'un texte ; occurrences au-delà desquelles la recherche est refusée, jamais tronquée. |
 | `MAX_TEXT_CHARS` | `20000` | Mesuré le 2026-10-02 sur la VM (analyseur seul, sans thème, médiane de 5 appels) : 0,29 s à 10 000 caractères, **0,71 s à 20 000**, 2,7 s à 50 000 (croissance plus que linéaire). L'analyseur n'a qu'**un seul worker** partagé avec le flux documents : 20 000 caractères bornent à moins d'une seconde l'attente qu'une requête texte impose à un lot de document. Un prompt courant fait moins de 5 000 caractères. |
 | `MAX_TEXT_ANALYSIS_SECONDS` | `10` | Délai total d'une requête (attente dans la file comprise), et délai passé à l'appel HTTP vers Presidio. Environ 14 fois le temps mesuré au plafond de taille : couvre l'attente derrière un lot de document (8 000 caractères au plus, environ 0,25 s) sans laisser un client interactif suspendu. |
 | `MAX_TEXT_CONCURRENCY` | `1` | Nombre d'analyses de texte **en cours** à la fois. L'analyseur traite les requêtes une par une ; plus d'une analyse de texte en vol n'accélère rien et allonge l'attente des lots de documents. Avec 1, un lot de document attend au plus une analyse de texte (moins de 1 s au plafond). |

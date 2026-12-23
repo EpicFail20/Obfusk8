@@ -229,4 +229,10 @@ Historique des phases : [`historique.md`](historique.md).
        document ne sont pas couvertes ;
      - les termes disparaissent avec le reste (D-015) : rien sur disque, ni dans la console, les journaux ou les messages d'erreur ;
      - erreur 500 `redaction_incomplete` : l'agent voit un message clair et ne perd pas son travail de révision.
+  4. **Réalisé le 2026-12-23** (lot `feat/masquage-manuel`, serveur et extension) : module `manual_terms.py` ; routes
+     `POST /api/terms/{job_id}` (routeur Traefik dédié `app-terms`, accord du 2026-12-23) et `POST /api/v1/documents/{job_id}/terms` ;
+     drapeau `ENABLE_MANUAL_TERMS`, désactivé par défaut. **Écart avec l'accord** : le routeur `app-terms` n'a pas `doc-auth-errors`,
+     comme `app-cancel` : la page appelle la route par `fetch` et doit recevoir le vrai 401 ou 403, pas une redirection vers la
+     connexion. Le contrat garde `api_version` 1.0 (D-041, avant la première publication). Compte rendu :
+     `archives/comptes-rendus/masquage-manuel-report.md`.
 

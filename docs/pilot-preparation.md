@@ -104,7 +104,6 @@ sign-ins lies with the identity provider.
 - names in a tight list (duty roster); a name of foreign origin, a text in English;
 - a long key or token on a **scanned page** or a photo (OCR misreads a random string of characters), or a long token split by a
   line break in a PDF;
-- in a DOCX or a CSV, a missed value cannot yet be masked by hand ("manual masking" lot, D-092): report it and do not use the file;
 - handwriting, a face, a signature.
 
 Also tell them:
@@ -115,6 +114,9 @@ Also tell them:
   PNG) without readable text, blurry included, requires the agent's **confirmation** before being generated (D-073);
 - "Tout effacer et se déconnecter" at the end of a task;
 - a chart or a SmartArt is removed from the document, unless the agent decides to keep it; a PDF form becomes plain text;
+- a missed value: in a PDF or an image, draw a rectangle; in a DOCX or a CSV, **select** it then "Redact everywhere" (D-092): every
+  occurrence is redacted, capitals and accents included, as whole words; check the count shown; the images of a DOCX are not covered
+  (tick them separately);
 - what the security events log records.
 
 ## 7. Accepted risks to review
