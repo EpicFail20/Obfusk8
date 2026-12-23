@@ -101,11 +101,12 @@ découverte. La traçabilité nominative des connexions réussies est chez le fo
 ## 6. Formation des agents : limites connues
 
 **La relecture attentive est obligatoire** : obfusk8 aide, il ne garantit pas. Cas connus où une valeur peut échapper :
-- un prénom seul, sans indice (« xavier est absent »), ou un nom en minuscules dans un **document** ;
+- un prénom seul, sans indice (« xavier est absent ») ;
 - des noms en liste serrée (tableau de garde) ; un nom de consonance étrangère, un texte en anglais ;
-- un numéro coupé par un retour à la ligne dans un PDF ;
-- un mot de passe ou une clé dans un document (détectés dans un prompt, pas dans un document) ;
-- un CSV où une seule colonne porte un titre reconnu ;
+- une clé ou un jeton longs sur une **page numérisée** ou une photo (l'OCR lit mal une suite aléatoire de caractères), ou un long
+  jeton coupé par un retour à la ligne dans un PDF ;
+- dans un DOCX ou un CSV, une valeur manquée ne se masque pas encore à la main (lot « masquage manuel », D-092) : la signaler et
+  ne pas utiliser le fichier ;
 - une écriture manuscrite, un visage, une signature.
 
 À dire aussi :
@@ -126,7 +127,7 @@ découverte. La traçabilité nominative des connexions réussies est chez le fo
 | EXT-59 | Plusieurs comptes peuvent saturer la file de documents | Quota par agent, plafond commun |
 | EXT-66 | Jeton destiné à oauth2-proxy accepté par l'API | Même utilisateur, mêmes droits ; inscription unique chez Entra ID |
 | EXT-70 | Identité d'un jeton refusé dans le journal d'oauth2-proxy | Accès restreint, conservation courte |
-| EXT-85 | Contenu caché non traité : texte de la couleur du fond et masque de transparence (PDF) ; métadonnées des images JPEG 2000, TIFF et EMF | Accepté le 2026-12-22 ; cité dans le périmètre du pentest |
+| EXT-85 | Contenu caché non traité : masque de transparence (PDF) ; métadonnées des images EMF (texte invisible, TIFF et JPEG 2000 traités le 2026-12-22, D-091) | Accepté le 2026-12-22 ; cité dans le périmètre du pentest |
 | EXT-E-01 | Texte restauré dans l'historique du presse-papiers | Copie volontaire, avertissement, stratégie de poste |
 | EXT-E-19 | Verrouillage non signalé par Firefox | Délai d'inactivité, avis affiché |
 | EXT-E-20 | Document caviardé bloqué sur Gemini et Copilot sous Firefox | Échec dans le sens sûr |
@@ -176,7 +177,7 @@ EXT-E-17, EXT-E-27 ; EXT-85 accepté, §7 ; EXT-05 réglé, §5). **Classement v
 
 | Classe | Constats | Ce qu'il faut faire |
 |---|---|---|
-| Limites de détection : révision humaine, formation (§6) | EXT-18 (filtre des noms propres), EXT-19 (analyse en français seulement), EXT-32 (noms dans une liste dense), EXT-40 (CSV à une colonne), EXT-41 (téléphone coupé en fin de ligne d'un PDF), EXT-42 (secrets non cherchés dans les documents) | Citées dans la formation ; traitées avec la détection, après le pilote (D-083) |
+| Limites de détection : révision humaine, formation (§6) | EXT-18 (filtre des noms propres), EXT-19 (analyse en français seulement), EXT-32 (noms dans une liste dense). EXT-40, EXT-41 et EXT-42 levés le 2026-12-22 (D-091) | Citées dans la formation ; traitées avec la détection, après le pilote (D-083) |
 | À décider avant le pilote | EXT-68 (identité sous Entra ID) | Choisir l'inscription d'application si l'établissement utilise Entra ID |
 | À vérifier au test manuel | EXT-E-14 (verrouillage de session sous Windows et Edge) | Sur un poste du pilote |
 | Exploitation | EXT-01 (images construites localement, non publiées), EXT-06 (nom du projet Compose et chemins fixes), EXT-25 (hôte sans swap) | Repris dans le guide de déploiement : nom `obfusk8`, chemins, dimensionnement de l'hôte |

@@ -49,7 +49,7 @@ localisation ou le regroupement change.
 des positions. Réutilise les thèmes et `ad_hoc_recognizers` (`app/themes/common.json`, `app/themes/<thème>.json`,
 `app/themes/extension/` pour `/api/v1/` seulement) ; un reconnaisseur réutilisé est repris par référence (`include_theme_recognizers`),
 jamais recopié. Motifs compilés par le module `regex` (`IGNORECASE | DOTALL | MULTILINE`) : teste-les avec la version de l'analyseur.
-Indices de noms (`name_hints.py`) : API texte seulement ; mesure avec `benchmarks/quality/ext46_bench.py` sous chaque thème, et sur le
+Indices de noms (`name_hints.py`) : tous les flux depuis D-091 ; mesure avec `benchmarks/quality/ext46_bench.py` sous chaque thème, et sur le
 vrai analyseur. Liste de prénoms sous Licence Ouverte 2.0, **jamais relicenciée en AGPL**.
 Toute modification de `text_api.pseudonymize` impose de rejouer la conformité de l'extension (`benchmarks/conformity/`, puis
 `tools/run.sh conformity` dans l'extension).

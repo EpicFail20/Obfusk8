@@ -88,8 +88,8 @@ UTF-16, sans score), `POST /api/v1/text/pseudonymize` (marqueurs `⟦TYPE_N⟧`)
 Contrôles, dans l'ordre : identité non vide (D-035) ; `Origin` exactement dans `EXTENSION_ALLOWED_ORIGINS` (`chrome-extension://<id>`,
 `moz-extension://<UUID fixé>`, D-074) ; client émetteur du jeton dans `EXTENSION_ALLOWED_AZP` (D-077) ; corps lu dans la route, borné
 à `12 × MAX_TEXT_CHARS + 4096` octets (D-006), validé strictement, erreurs génériques (D-009). Limitation de débit par utilisateur et
-file d'analyse bornée (`text_api.py`). Reconnaisseurs propres à l'API texte (secrets, carte, NIR) dans `app/themes/extension/` (D-015),
-indices de noms (`name_hints.py`, D-064, D-065).
+file d'analyse bornée (`text_api.py`). Reconnaisseurs de `app/themes/extension/` (secrets ; tous les flux depuis D-091), indices de
+noms (`name_hints.py`, D-064, D-065 ; tous les flux depuis D-091).
 
 ### 3.3 API documents de l'extension (`/api/v1/documents`)
 
@@ -119,8 +119,11 @@ contrôle est désactivé. Corps strict de trois champs (512 octets au plus), ja
 ## 4. Détection
 
 Presidio (NER spaCy, langue `fr`) et reconnaisseurs personnalisés envoyés à chaque requête (`ad_hoc_recognizers`) :
-`app/themes/common.json` pour tous les flux, un fichier par **thème** (médical, informatique, comptabilité), `app/themes/extension/`
-pour l'API texte. Seuil `DEFAULT_SCORE_THRESHOLD=0.4` sans thème ; chaque thème a les siens. Point d'entrée unique vers l'analyseur
+`app/themes/common.json` pour tous les flux, un fichier par **thème** (médical, informatique, comptabilité), et les secrets
+(`app/themes/extension/secrets.json`) pour tous les flux depuis D-091. **Indices de noms** (`name_hints.py`, D-064, D-065) dans tous les
+flux depuis D-091 : noms tapés en minuscules après un indice, mots de fonction. Documents : colonnes de tableau reconnues par leur
+en-tête ou leur libellé (secrets compris, un seul en-tête suffit, EXT-40) ; retours à la ligne d'un même bloc PDF joints pour l'analyse
+(EXT-41). Seuil `DEFAULT_SCORE_THRESHOLD=0.4` sans thème ; chaque thème a les siens. Point d'entrée unique vers l'analyseur
 (`main._analyze_normalized`) : normalisation Unicode (tirets, apostrophes, espaces insécables, largeur nulle, NFD) **avec table de
 correspondance des positions** (D-014). Propagation des valeurs exactes à toutes les occurrences (D-012). Chevauchements : zone masquée =
 union, type le plus spécifique (D-031). Limites connues et pistes : [`BACKLOG-detection.md`](BACKLOG-detection.md) ; la détection est

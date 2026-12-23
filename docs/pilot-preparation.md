@@ -100,11 +100,11 @@ sign-ins lies with the identity provider.
 ## 6. Agent training: known limits
 
 **Careful review is mandatory**: obfusk8 helps, it does not guarantee. Known cases where a value can slip through:
-- a lone first name, without a hint ("xavier est absent"), or a lowercase name in a **document**;
+- a lone first name, without a hint ("xavier est absent");
 - names in a tight list (duty roster); a name of foreign origin, a text in English;
-- a number split by a line break in a PDF;
-- a password or a key in a document (detected in a prompt, not in a document);
-- a CSV where a single column has a recognized title;
+- a long key or token on a **scanned page** or a photo (OCR misreads a random string of characters), or a long token split by a
+  line break in a PDF;
+- in a DOCX or a CSV, a missed value cannot yet be masked by hand ("manual masking" lot, D-092): report it and do not use the file;
 - handwriting, a face, a signature.
 
 Also tell them:
@@ -125,7 +125,7 @@ Also tell them:
 | EXT-59 | Several accounts can saturate the document queue | Per-agent quota, common ceiling |
 | EXT-66 | Token meant for oauth2-proxy accepted by the API | Same user, same rights; single Entra ID registration |
 | EXT-70 | Identity of a refused token in oauth2-proxy's log | Restricted access, short retention |
-| EXT-85 | Hidden content not handled: background-coloured text and transparency mask (PDF); metadata of JPEG 2000, TIFF and EMF images | Accepted on 2026-12-22; listed in the pentest scope |
+| EXT-85 | Hidden content not handled: transparency mask (PDF); metadata of EMF images (invisible text, TIFF and JPEG 2000 handled on 2026-12-22, D-091) | Accepted on 2026-12-22; listed in the pentest scope |
 | EXT-E-01 | Restored text in the clipboard history | Deliberate copy, warning, workstation policy |
 | EXT-E-19 | Lock not reported by Firefox | Idle timeout, notice shown |
 | EXT-E-20 | Redacted document blocked on Gemini and Copilot under Firefox | Fails on the safe side |
@@ -174,7 +174,7 @@ EXT-E-17, EXT-E-27; EXT-85 accepted, §7; EXT-05 settled, §5). **Classification
 
 | Class | Findings | What to do |
 |---|---|---|
-| Detection limits: human review, training (§6) | EXT-18 (proper-noun filter), EXT-19 (analysis in French only), EXT-32 (names in a dense list), EXT-40 (single-column CSV), EXT-41 (phone number split at the end of a PDF line), EXT-42 (secrets not searched in documents) | Listed in the training; handled with detection, after the pilot (D-083) |
+| Detection limits: human review, training (§6) | EXT-18 (proper-noun filter), EXT-19 (analysis in French only), EXT-32 (names in a dense list). EXT-40, EXT-41 and EXT-42 lifted on 2026-12-22 (D-091) | Listed in the training; handled with detection, after the pilot (D-083) |
 | To decide before the pilot | EXT-68 (identity under Entra ID) | Choose the application registration if the organization uses Entra ID |
 | To check in the manual test | EXT-E-14 (session lock under Windows and Edge) | On a pilot workstation |
 | Operations | EXT-01 (images built locally, not published), EXT-06 (Compose project name and fixed paths), EXT-25 (host without swap) | Covered in the deployment guide: name `obfusk8`, paths, host sizing |
