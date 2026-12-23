@@ -62,10 +62,12 @@ NO TOKEN IS EVER PRINTED (--fragments: see e2e_extension_oidc.py).
 
 Usage (throwaway client container of the app image, lab CA trusted):
   docker run --rm -e REQUESTS_CA_BUNDLE=/ca.crt -v ~/.obfusk8-lab-ca/ca.crt:/ca.crt:ro \\
-    -e BENCH_RESOLVE_ADDRESS=192.168.1.35 -e BENCH_ACCOUNTS_FILE=/accounts \\
+    -e BENCH_RESOLVE_ADDRESS=192.168.1.35 -e BENCH_ACCOUNTS_FILE=/accounts -e OMP_THREAD_LIMIT=1 \\
     -v ~/.obfusk8-test-accounts:/accounts:ro -v "$PWD:/repo:ro" -w /repo \\
     --entrypoint python ghcr.io/epicfail20/obfusk8-app:0.2.0-dev \\
     benchmarks/e2e/e2e_documents_api.py flow
+OMP_THREAD_LIMIT=1 (EXT-91): the final files are read again by Tesseract in this container; with one OpenMP
+thread per host CPU it can stall past the 120 s lifetime of the test tokens.
 """
 
 import argparse
@@ -380,9 +382,10 @@ def flow_scanned(token: str) -> None:
 
 
 def too_long(token: str, session: requests.Session) -> None:
-    """EXT-75: 14 scanned pages (14 x 4 500 > 60 000, D-079), refused before
-    any analysis by both accesses with the same message."""
-    document = scanned_pdf(14)
+    """EXT-75: 51 scanned pages (51 x 8 000 > 400 000, D-093; 14 x 4 500 >
+    60 000 before, D-079), refused before any analysis by both accesses with
+    the same message."""
+    document = scanned_pdf(51)
     started = time.monotonic()
     api = upload(token, document, "long-fictif.pdf")
     elapsed = time.monotonic() - started
