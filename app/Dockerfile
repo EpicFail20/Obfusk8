@@ -78,6 +78,8 @@ COPY document_worker.py ./
 COPY events_api.py ./
 COPY audit_access.py ./
 COPY hidden_content.py ./
+# Terms the reviewer adds to a DOCX or CSV, every occurrence masked (D-092).
+COPY manual_terms.py ./
 COPY docx_objects.py ./
 # Unicode normalization before detection (phase 2, D-014).
 COPY text_normalization.py ./
