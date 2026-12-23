@@ -1,0 +1,405 @@
+{
+ "generated_at": "2026-12-23T19:29:04+0000",
+ "prompts": 64,
+ "values": 285,
+ "variants": {
+  "base": 8,
+  "typographique": 8,
+  "espaces_insecables": 8,
+  "largeur_nulle": 8,
+  "nfd": 8,
+  "chiffres_espaces": 8,
+  "majuscules": 8,
+  "adresse_multiligne": 8
+ },
+ "results": {
+  "aucun": {
+   "docx": {
+    "masking": 1.0,
+    "totals": {
+     "covered": 285
+    },
+    "by_variant": {
+     "adresse_multiligne": {
+      "covered": 33
+     },
+     "base": {
+      "covered": 33
+     },
+     "chiffres_espaces": {
+      "covered": 32
+     },
+     "espaces_insecables": {
+      "covered": 38
+     },
+     "largeur_nulle": {
+      "covered": 38
+     },
+     "majuscules": {
+      "covered": 38
+     },
+     "nfd": {
+      "covered": 38
+     },
+     "typographique": {
+      "covered": 35
+     }
+    },
+    "by_type": {
+     "ADDRESS": {
+      "covered": 14
+     },
+     "DATE": {
+      "covered": 19
+     },
+     "EMAIL": {
+      "covered": 19
+     },
+     "IBAN": {
+      "covered": 8
+     },
+     "LOCATION": {
+      "covered": 13
+     },
+     "NIR": {
+      "covered": 11
+     },
+     "PATIENT_ID": {
+      "covered": 8
+     },
+     "PERSON": {
+      "covered": 151
+     },
+     "PHONE": {
+      "covered": 36
+     },
+     "SECRET": {
+      "covered": 6
+     }
+    }
+   },
+   "csv": {
+    "masking": 1.0,
+    "totals": {
+     "covered": 285
+    },
+    "by_variant": {
+     "adresse_multiligne": {
+      "covered": 33
+     },
+     "base": {
+      "covered": 33
+     },
+     "chiffres_espaces": {
+      "covered": 32
+     },
+     "espaces_insecables": {
+      "covered": 38
+     },
+     "largeur_nulle": {
+      "covered": 38
+     },
+     "majuscules": {
+      "covered": 38
+     },
+     "nfd": {
+      "covered": 38
+     },
+     "typographique": {
+      "covered": 35
+     }
+    },
+    "by_type": {
+     "ADDRESS": {
+      "covered": 14
+     },
+     "DATE": {
+      "covered": 19
+     },
+     "EMAIL": {
+      "covered": 19
+     },
+     "IBAN": {
+      "covered": 8
+     },
+     "LOCATION": {
+      "covered": 13
+     },
+     "NIR": {
+      "covered": 11
+     },
+     "PATIENT_ID": {
+      "covered": 8
+     },
+     "PERSON": {
+      "covered": 151
+     },
+     "PHONE": {
+      "covered": 36
+     },
+     "SECRET": {
+      "covered": 6
+     }
+    }
+   },
+   "pdf": {
+    "masking": 1.0,
+    "totals": {
+     "covered": 285
+    },
+    "by_variant": {
+     "adresse_multiligne": {
+      "covered": 33
+     },
+     "base": {
+      "covered": 33
+     },
+     "chiffres_espaces": {
+      "covered": 32
+     },
+     "espaces_insecables": {
+      "covered": 38
+     },
+     "largeur_nulle": {
+      "covered": 38
+     },
+     "majuscules": {
+      "covered": 38
+     },
+     "nfd": {
+      "covered": 38
+     },
+     "typographique": {
+      "covered": 35
+     }
+    },
+    "by_type": {
+     "ADDRESS": {
+      "covered": 14
+     },
+     "DATE": {
+      "covered": 19
+     },
+     "EMAIL": {
+      "covered": 19
+     },
+     "IBAN": {
+      "covered": 8
+     },
+     "LOCATION": {
+      "covered": 13
+     },
+     "NIR": {
+      "covered": 11
+     },
+     "PATIENT_ID": {
+      "covered": 8
+     },
+     "PERSON": {
+      "covered": 151
+     },
+     "PHONE": {
+      "covered": 36
+     },
+     "SECRET": {
+      "covered": 6
+     }
+    }
+   }
+  },
+  "medical": {
+   "docx": {
+    "masking": 1.0,
+    "totals": {
+     "covered": 285
+    },
+    "by_variant": {
+     "adresse_multiligne": {
+      "covered": 33
+     },
+     "base": {
+      "covered": 33
+     },
+     "chiffres_espaces": {
+      "covered": 32
+     },
+     "espaces_insecables": {
+      "covered": 38
+     },
+     "largeur_nulle": {
+      "covered": 38
+     },
+     "majuscules": {
+      "covered": 38
+     },
+     "nfd": {
+      "covered": 38
+     },
+     "typographique": {
+      "covered": 35
+     }
+    },
+    "by_type": {
+     "ADDRESS": {
+      "covered": 14
+     },
+     "DATE": {
+      "covered": 19
+     },
+     "EMAIL": {
+      "covered": 19
+     },
+     "IBAN": {
+      "covered": 8
+     },
+     "LOCATION": {
+      "covered": 13
+     },
+     "NIR": {
+      "covered": 11
+     },
+     "PATIENT_ID": {
+      "covered": 8
+     },
+     "PERSON": {
+      "covered": 151
+     },
+     "PHONE": {
+      "covered": 36
+     },
+     "SECRET": {
+      "covered": 6
+     }
+    }
+   },
+   "csv": {
+    "masking": 1.0,
+    "totals": {
+     "covered": 285
+    },
+    "by_variant": {
+     "adresse_multiligne": {
+      "covered": 33
+     },
+     "base": {
+      "covered": 33
+     },
+     "chiffres_espaces": {
+      "covered": 32
+     },
+     "espaces_insecables": {
+      "covered": 38
+     },
+     "largeur_nulle": {
+      "covered": 38
+     },
+     "majuscules": {
+      "covered": 38
+     },
+     "nfd": {
+      "covered": 38
+     },
+     "typographique": {
+      "covered": 35
+     }
+    },
+    "by_type": {
+     "ADDRESS": {
+      "covered": 14
+     },
+     "DATE": {
+      "covered": 19
+     },
+     "EMAIL": {
+      "covered": 19
+     },
+     "IBAN": {
+      "covered": 8
+     },
+     "LOCATION": {
+      "covered": 13
+     },
+     "NIR": {
+      "covered": 11
+     },
+     "PATIENT_ID": {
+      "covered": 8
+     },
+     "PERSON": {
+      "covered": 151
+     },
+     "PHONE": {
+      "covered": 36
+     },
+     "SECRET": {
+      "covered": 6
+     }
+    }
+   },
+   "pdf": {
+    "masking": 1.0,
+    "totals": {
+     "covered": 285
+    },
+    "by_variant": {
+     "adresse_multiligne": {
+      "covered": 33
+     },
+     "base": {
+      "covered": 33
+     },
+     "chiffres_espaces": {
+      "covered": 32
+     },
+     "espaces_insecables": {
+      "covered": 38
+     },
+     "largeur_nulle": {
+      "covered": 38
+     },
+     "majuscules": {
+      "covered": 38
+     },
+     "nfd": {
+      "covered": 38
+     },
+     "typographique": {
+      "covered": 35
+     }
+    },
+    "by_type": {
+     "ADDRESS": {
+      "covered": 14
+     },
+     "DATE": {
+      "covered": 19
+     },
+     "EMAIL": {
+      "covered": 19
+     },
+     "IBAN": {
+      "covered": 8
+     },
+     "LOCATION": {
+      "covered": 13
+     },
+     "NIR": {
+      "covered": 11
+     },
+     "PATIENT_ID": {
+      "covered": 8
+     },
+     "PERSON": {
+      "covered": 151
+     },
+     "PHONE": {
+      "covered": 36
+     },
+     "SECRET": {
+      "covered": 6
+     }
+    }
+   }
+  }
+ }
+}
