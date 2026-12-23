@@ -35,6 +35,9 @@ killed; a process can.
 - The answer is a picklable value; an HTTPException of the child (refusal
   with its translated message) is passed back as such.
 - Nothing of the document is ever logged here: kinds and durations only.
+- perf/pdf-longs: the child may report its progress (report_progress, a
+  picklable value such as (page, pages)) on the same pipe, before its answer;
+  the parent hands each report to the `progress` callback of run_isolated.
 """
 
 from __future__ import annotations
@@ -45,6 +48,7 @@ import multiprocessing
 import os
 import threading
 import time
+from collections.abc import Callable
 from multiprocessing.connection import Connection
 from typing import Any
 
@@ -74,6 +78,49 @@ _POLL_SECONDS = 0.1
 _REAP_SECONDS = 5
 
 
+# The child's end of the pipe, set in the child only (report_progress), and in
+# INLINE_FOR_TESTS mode the caller's progress callback.
+_progress_connection: Connection | None = None
+_inline_progress: Callable[[Any], None] | None = None
+
+
+def report_progress(value: Any) -> None:
+    """Reports the work's progress to the parent (perf/pdf-longs). Does
+    nothing outside a child of run_isolated."""
+    if _progress_connection is not None:
+        _progress_connection.send(("progress", value))
+    elif _inline_progress is not None:
+        _inline_progress(value)
+
+
+def _answer_of(
+    receiver: Connection,
+    process: Any,
+    deadline: float,
+    cancel: threading.Event | None,
+    progress: Callable[[Any], None] | None,
+) -> tuple[str, Any]:
+    """Waits for the child's answer, handing its progress reports to
+    `progress`, until the deadline (time.monotonic) or the cancellation."""
+    while True:
+        if receiver.poll(_POLL_SECONDS):
+            try:
+                outcome, payload = receiver.recv()
+            except EOFError:
+                raise WorkCrashed from None
+            if outcome != "progress":
+                return outcome, payload
+            if progress is not None:
+                progress(payload)
+            # No `continue`: a child reporting without pause must still meet its deadline and cancellation.
+        if cancel is not None and cancel.is_set():
+            raise WorkCancelled
+        if time.monotonic() > deadline:
+            raise WorkTimedOut
+        if not process.is_alive() and not receiver.poll(0):
+            raise WorkCrashed
+
+
 class WorkTimedOut(Exception):
     """The child did not answer before the hard deadline: killed."""
 
@@ -88,7 +135,10 @@ class WorkCrashed(Exception):
 
 def _child(connection: Connection, module: str, function: str, args: tuple[Any, ...]) -> None:
     """Runs module.function(*args) in the child and sends ("ok", value),
-    ("http", (status, detail, headers)) or ("error", exception class name)."""
+    ("http", (status, detail, headers)) or ("error", exception class name),
+    after any ("progress", value) the function reported."""
+    global _progress_connection  # noqa: PLW0603 - the child's own pipe end, set once
+    _progress_connection = connection
     try:
         value = getattr(importlib.import_module(module), function)(*args)
         connection.send(("ok", value))
@@ -108,31 +158,27 @@ def run_isolated(
     args: tuple[Any, ...],
     deadline_seconds: float,
     cancel: threading.Event | None = None,
+    *,
+    progress: Callable[[Any], None] | None = None,
 ) -> Any:
     """Calls module.function(*args) in a child process and returns its value.
     Raises the child's HTTPException, WorkTimedOut, WorkCancelled or
-    WorkCrashed; the child is always gone when this returns."""
+    WorkCrashed; the child is always gone when this returns. `progress`
+    receives each value the child reports (report_progress)."""
     if INLINE_FOR_TESTS:
-        return getattr(importlib.import_module(module), function)(*args)
+        global _inline_progress  # noqa: PLW0603 - tests only, one call at a time
+        _inline_progress = progress
+        try:
+            return getattr(importlib.import_module(module), function)(*args)
+        finally:
+            _inline_progress = None
     receiver, sender = _CONTEXT.Pipe(duplex=False)
     process = _CONTEXT.Process(target=_child, args=(sender, module, function, args), daemon=True)
     started = time.monotonic()
     process.start()
     sender.close()  # the parent keeps the receiving end only: EOF if the child dies
     try:
-        while True:
-            if receiver.poll(_POLL_SECONDS):
-                try:
-                    outcome, payload = receiver.recv()
-                except EOFError:
-                    raise WorkCrashed from None
-                break
-            if cancel is not None and cancel.is_set():
-                raise WorkCancelled
-            if time.monotonic() - started > deadline_seconds:
-                raise WorkTimedOut
-            if not process.is_alive() and not receiver.poll(0):
-                raise WorkCrashed
+        outcome, payload = _answer_of(receiver, process, started + deadline_seconds, cancel, progress)
     finally:
         if process.is_alive():
             process.kill()

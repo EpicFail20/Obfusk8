@@ -76,8 +76,14 @@ def _job_id(response) -> str:
 
 
 def test_detection_apercu_et_finalisation_sur_un_seul_fil_dedie(monkeypatch):
-    """D-019: every PyMuPDF use (detect, preview, finalize) on the same,
-    dedicated thread — never the event loop's, never two threads."""
+    """D-019: in the application's process, every PyMuPDF use (preview,
+    finalize) on the same, dedicated thread — never the event loop's, never
+    two threads; the detection runs in the child process (lot 2).
+    perf/pdf-longs: the analyses wait on their own threads, so the test runs
+    the real child (the inline test mode would run the detection on such a
+    thread, which stands for the child): no PyMuPDF use on them in this
+    process."""
+    monkeypatch.setattr(main.document_worker, "INLINE_FOR_TESTS", False)
     analyzer_threads: list[str] = []
     monkeypatch.setattr(main, "_analyze_text", _recording_analyzer(analyzer_threads))
     pdf = _pdf()  # built before fitz.open is instrumented: the test's own use is not counted
@@ -112,7 +118,7 @@ def test_detection_apercu_et_finalisation_sur_un_seul_fil_dedie(monkeypatch):
     assert json.loads(bytes(final.body))["total_redactions"] == 1
     assert len(pymupdf_threads) == 1, "PyMuPDF used from more than one thread"
     assert loop_thread not in pymupdf_threads, "PyMuPDF used on the event loop"
-    assert analyzer_threads and all(name.startswith("document") for name in analyzer_threads)
+    assert analyzer_threads == [], "the detection ran in the application's process, not in its child"
 
 
 def test_la_boucle_reste_libre_pendant_un_traitement(monkeypatch):

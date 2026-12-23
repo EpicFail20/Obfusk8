@@ -2186,6 +2186,8 @@ def _detect_pdf(
     # --- Pass 1: standard detection, page by page ---
     for page_index, page in enumerate(doc):
         _check_detection_deadline(detection_start, "pdf_detection_timeout")
+        # perf/pdf-longs: "page 34 of 80" for the agent (pass 1 holds the OCR and the analyzer calls).
+        document_worker.report_progress((page_index + 1, len(doc)))
         if page_index in image_pages:
             _image_page_pass1(
                 page,
@@ -4400,9 +4402,24 @@ async def detect_document(
 ANALYSIS_REFRESH_SECONDS = 2
 
 
-def _waiting_page(job_id: str, status_code: int = 200) -> HTMLResponse:
+def _analysis_progress_html(entry: dict | None) -> str:
+    """perf/pdf-longs: where the analysis stands, for the waiting page: waiting
+    for its turn, or the page of a PDF being analysed (an indeterminate bar
+    otherwise)."""
+    label = html.escape(STRINGS["analysis_waiting_title"])
+    if entry is not None and entry.get("queued"):
+        return f'<p>{html.escape(STRINGS["analysis_queued_text"])}</p><progress aria-label="{label}"></progress>'
+    page, pages = entry.get("progress", (0, 0)) if entry is not None else (0, 0)
+    if pages:
+        text = html.escape(STRINGS["analysis_progress_text"].format(page=page, pages=pages))
+        return f'<p>{text}</p><progress aria-label="{label}" value="{page}" max="{pages}"></progress>'
+    return f'<progress aria-label="{label}"></progress>'
+
+
+def _waiting_page(job_id: str, status_code: int = 200, entry: dict | None = None) -> HTMLResponse:
     """Page shown while the document is analysed: it reloads its state every
-    ANALYSIS_REFRESH_SECONDS (no script needed), and offers the cancellation."""
+    ANALYSIS_REFRESH_SECONDS (no script needed), shows where the analysis
+    stands (`entry`, its ANALYSES entry) and offers the cancellation."""
     return HTMLResponse(
         f"""
     <!doctype html>
@@ -4415,7 +4432,7 @@ def _waiting_page(job_id: str, status_code: int = 200) -> HTMLResponse:
     <body style="font-family:sans-serif; margin:2em;">
       <h1>{STRINGS["analysis_waiting_title"]}</h1>
       <p role="status">{html.escape(STRINGS["analysis_waiting_text"])}</p>
-      <progress aria-label="{html.escape(STRINGS["analysis_waiting_title"])}"></progress>
+      {_analysis_progress_html(entry)}
       <p>{_cancel_job_controls(job_id)}</p>
     </body>
     </html>
@@ -4437,8 +4454,9 @@ async def analysis_state(job_id: str, request: Request) -> HTMLResponse:
     refusal = _take_failed_analysis(job_id, user_sub)
     if refusal is not None:
         raise refusal
-    if _analysis_of(job_id, user_sub) is not None:
-        return _waiting_page(job_id)
+    entry = _analysis_of(job_id, user_sub)
+    if entry is not None:
+        return _waiting_page(job_id, entry=entry)
     job = _get_pending_job_for(job_id, request)
     review = job.get("review_html")
     if review is None:
@@ -4533,7 +4551,7 @@ def _start_analysis(request: Request, raw: bytes, upload_filename: str | None, t
             "render": render,
         }
     try:
-        future = _DOCUMENT_EXECUTOR.submit(
+        future = _ANALYSIS_EXECUTOR.submit(
             _run_analysis, raw, upload_filename, theme, job_id, render, user_sub, size_mb, cancel
         )
     except BaseException:
@@ -4547,15 +4565,29 @@ def _start_analysis(request: Request, raw: bytes, upload_filename: str | None, t
 
 
 def _run_analysis(raw, upload_filename, theme, job_id, render, user_sub, size_mb, cancel):
-    """On the document thread: the analysis of an admitted document; its
-    outcome recorded for the state requests. Never raises."""
+    """On an analysis thread: the analysis of an admitted document, once its
+    turn comes (_wait_analysis_turn); its outcome recorded for the state
+    requests. Never raises."""
+    turn = False
     try:
         if cancel.is_set():
             raise document_worker.WorkCancelled
         filename_hash = _filename_hash(upload_filename or "")
         _run_antivirus_scan(raw, upload_filename or "", filename_hash)
         kind = _detect_file_kind(raw)
-        response = _detect_reserved(raw, kind, theme, filename_hash, user_sub, size_mb, job_id, render, cancel)
+        turn = _wait_analysis_turn(job_id, user_sub, cancel)
+        response = _detect_reserved(
+            raw,
+            kind,
+            theme,
+            filename_hash,
+            user_sub,
+            size_mb,
+            job_id,
+            render,
+            cancel,
+            progress=lambda value: _record_progress(job_id, value),
+        )
         with _PENDING_JOBS_LOCK:
             job = PENDING_JOBS.get(job_id)
             if cancel.is_set() and job is not None:
@@ -4575,8 +4607,69 @@ def _run_analysis(raw, upload_filename, theme, job_id, render, user_sub, size_mb
         log.error("Job %s : échec inattendu de l'analyse (%s)", job_id, type(exc).__name__)
         _analysis_failed(job_id, 500, STRINGS["document_worker_failed"], {})
     finally:
+        if turn:
+            _end_analysis_turn(user_sub)
         with _PENDING_JOBS_LOCK:
             _release_pending_place(user_sub)
+
+
+# perf/pdf-longs: the analyses no longer run on the document thread. Each
+# one's computation already runs in its own child process (document_worker):
+# the thread only waits for it, so the previews, finalizations and term
+# searches of other agents (still on the document thread, PyMuPDF being used
+# there) no longer wait behind a long document. At most
+# MAX_CONCURRENT_ANALYSES children run at once (each one holds a document in
+# memory and uses the CPU of the `app` container), and at most one per
+# agent: a long document of one agent never takes every turn. 1 keeps the
+# previous order (one analysis at a time). One thread per pending place: an
+# admitted document waits on its thread, never in an unbounded queue.
+MAX_CONCURRENT_ANALYSES = max(1, int(os.environ.get("MAX_CONCURRENT_ANALYSES", "1")))
+_ANALYSIS_EXECUTOR = ThreadPoolExecutor(max_workers=max(1, MAX_PENDING_JOBS), thread_name_prefix="analysis")
+_ANALYSIS_TURNS = threading.Condition()
+_ANALYSING_USERS: set[str] = set()  # under _ANALYSIS_TURNS
+# How often a waiting analysis looks at its cancellation.
+_ANALYSIS_TURN_POLL_SECONDS = 0.5
+
+
+def _wait_analysis_turn(job_id: str, user_sub: str, cancel: threading.Event) -> bool:
+    """Waits until fewer than MAX_CONCURRENT_ANALYSES analyses run and none of
+    `user_sub`'s, then takes the turn (True). A cancellation while waiting
+    raises WorkCancelled."""
+    with _ANALYSIS_TURNS:
+        while len(_ANALYSING_USERS) >= MAX_CONCURRENT_ANALYSES or user_sub in _ANALYSING_USERS:
+            if cancel.is_set():
+                raise document_worker.WorkCancelled
+            _set_analysis_queued(job_id, True)
+            _ANALYSIS_TURNS.wait(_ANALYSIS_TURN_POLL_SECONDS)
+        if cancel.is_set():
+            raise document_worker.WorkCancelled
+        _ANALYSING_USERS.add(user_sub)
+    _set_analysis_queued(job_id, False)
+    return True
+
+
+def _end_analysis_turn(user_sub: str) -> None:
+    with _ANALYSIS_TURNS:
+        _ANALYSING_USERS.discard(user_sub)
+        _ANALYSIS_TURNS.notify_all()
+
+
+def _set_analysis_queued(job_id: str, queued: bool) -> None:
+    with _PENDING_JOBS_LOCK:
+        entry = ANALYSES.get(job_id)
+        if entry is not None:
+            entry["queued"] = queued
+
+
+def _record_progress(job_id: str, value: object) -> None:
+    """The child's report (page, pages) kept for the state requests; any
+    other value is ignored (the child never sends anything else)."""
+    match value:
+        case tuple((int() as page, int() as pages)) if type(page) is type(pages) is int and 0 <= page <= pages:
+            with _PENDING_JOBS_LOCK:
+                entry = ANALYSES.get(job_id)
+                if entry is not None:
+                    entry["progress"] = (page, pages)
 
 
 def _analysis_failed(job_id: str, status: int, detail: str, headers: dict) -> None:
@@ -4638,11 +4731,14 @@ def _sweep_stale_analyses() -> None:
 DETECTION_KILL_MARGIN_SECONDS = int(os.environ.get("DETECTION_KILL_MARGIN_SECONDS", "10"))
 
 
-def _detect_reserved(raw, kind, theme, filename_hash, user_sub, size_mb, job_id=None, render=True, cancel=None):
+def _detect_reserved(
+    raw, kind, theme, filename_hash, user_sub, size_mb, job_id=None, render=True, cancel=None, *, progress=None
+):
     """Rest of _detect_document_sync, once a pending place is reserved: the
     computation in a child process (_detect_in_child), then, here, the job
     stored, the metrics and the review page. `cancel` (a threading.Event)
-    kills the child when set (lot 2: cancellation during the analysis)."""
+    kills the child when set (lot 2: cancellation during the analysis);
+    `progress` receives the child's reports (perf/pdf-longs)."""
     job_id = job_id or uuid.uuid4().hex
     try:
         job, body, seconds = document_worker.run_isolated(
@@ -4651,6 +4747,7 @@ def _detect_reserved(raw, kind, theme, filename_hash, user_sub, size_mb, job_id=
             (raw, kind, theme, filename_hash, user_sub, size_mb, job_id, render),
             MAX_DETECTION_SECONDS + DETECTION_KILL_MARGIN_SECONDS,
             cancel,
+            progress=progress,
         )
     except HTTPException as exc:
         reason = getattr(exc, "reject_reason", None)

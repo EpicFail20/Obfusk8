@@ -122,6 +122,7 @@ def _call(
     raw_headers = [(k.lower().encode(), v.encode("latin-1")) for k, v in (headers or {}).items()]
     if body:
         raw_headers.append((b"content-length", str(len(body)).encode()))
+    path, _, query = path.partition("?")  # a query string may follow the path
     scope = {
         "type": "http",
         "asgi": {"version": "3.0"},
@@ -130,7 +131,7 @@ def _call(
         "scheme": "https",
         "path": path,
         "raw_path": path.encode(),
-        "query_string": b"",
+        "query_string": query.encode(),
         "root_path": "",
         "headers": raw_headers,
         "client": ("127.0.0.1", 1234),
@@ -745,6 +746,30 @@ def test_depot_repond_tout_de_suite_puis_etat(app: FastAPI, monkeypatch: pytest.
     status, _, raw = _call(app, "GET", f"{BASE}/{job_id}", headers=_headers())
     assert (status, json.loads(raw)["detail"]) == (400, "lent")
     assert _call(app, "GET", f"{BASE}/{job_id}", headers=_headers())[0] == 404
+
+
+def test_progression_sur_demande(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
+    """perf/pdf-longs: `?progress=1` adds where the analysis stands; without it, exactly the two fields an
+    extension of the previous version checks."""
+    release = _blocked_analysis(monkeypatch)
+    body, content_type = _multipart(CSV, filename="f.csv")
+    _, _, raw = _call(app, "POST", BASE, body, {**_headers(), "content-type": content_type})
+    job_id = json.loads(raw)["job_id"]
+    try:
+        status, _, raw = _call(app, "GET", f"{BASE}/{job_id}?progress=1", headers=_headers())
+        assert (status, json.loads(raw)["progress"]) == (200, {"queued": False, "page": 0, "pages": 0})
+        main._record_progress(job_id, (34, 80))
+        status, _, raw = _call(app, "GET", f"{BASE}/{job_id}?progress=1", headers=_headers())
+        assert json.loads(raw) == {
+            "job_id": job_id,
+            "state": "analysing",
+            "progress": {"queued": False, "page": 34, "pages": 80},
+        }
+        status, _, raw = _call(app, "GET", f"{BASE}/{job_id}", headers=_headers())
+        assert json.loads(raw) == {"job_id": job_id, "state": "analysing"}
+    finally:
+        release.set()
+        main.ANALYSES[job_id]["future"].result(timeout=30)
 
 
 def test_annulation_pendant_l_analyse_libere_la_place(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:

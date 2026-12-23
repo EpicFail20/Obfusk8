@@ -70,6 +70,8 @@
   "cancel_job_failed": "Cancellation failed: the document may already have expired.",
   "analysis_waiting_title": "Document analysis in progress",
   "analysis_waiting_text": "The document is being analysed. This page updates by itself; you can cancel at any time.",
+  "analysis_queued_text": "Waiting: another document is being analysed. Yours will start next.",
+  "analysis_progress_text": "Page {page} of {pages}",
   "pdf_unreadable": "Unreadable or corrupted PDF",
   "pdf_password_protected": "This PDF is password-protected. Please remove the protection (or provide an unprotected version) before analyzing it.",
   "pdf_too_many_pages": "This PDF has too many pages ({page_count}, max {max_pages}) — a small file size does not guarantee a reasonable page count.",

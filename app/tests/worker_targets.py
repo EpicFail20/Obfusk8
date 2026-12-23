@@ -44,3 +44,20 @@ def die() -> None:
 
 def pid() -> int:
     return os.getpid()
+
+
+def report(pages: int) -> str:
+    """Reports (page, pages) for every page, then answers (perf/pdf-longs)."""
+    import document_worker
+
+    for page in range(1, pages + 1):
+        document_worker.report_progress((page, pages))
+    return "fini"
+
+
+def report_forever() -> None:
+    """Reports without pause and never answers: the deadline must still apply."""
+    import document_worker
+
+    while True:
+        document_worker.report_progress((1, 2))

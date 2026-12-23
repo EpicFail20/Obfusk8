@@ -70,6 +70,8 @@
   "cancel_job_failed": "L'annulation a échoué : le document a peut-être déjà expiré.",
   "analysis_waiting_title": "Analyse du document en cours",
   "analysis_waiting_text": "Le document est en cours d'analyse. Cette page se met à jour toute seule ; vous pouvez annuler à tout moment.",
+  "analysis_queued_text": "En attente : un autre document est en cours d'analyse. Le vôtre commencera ensuite.",
+  "analysis_progress_text": "Page {page} sur {pages}",
   "pdf_unreadable": "PDF illisible ou corrompu",
   "pdf_password_protected": "Ce PDF est protégé par un mot de passe. Veuillez retirer la protection (ou fournir une version non protégée) avant de l'analyser.",
   "pdf_too_many_pages": "Ce PDF contient trop de pages ({page_count}, max {max_pages}) — une taille de fichier faible ne garantit pas un nombre de pages raisonnable.",

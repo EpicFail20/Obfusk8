@@ -462,8 +462,15 @@ class _DocumentsApi:
             refusal = self.deps.take_failed_analysis(job_id, user)
             if refusal is not None:
                 raise refusal
-            if self.deps.analysis_of(job_id, user) is not None:
-                return JSONResponse(content={"job_id": job_id, "state": "analysing"})
+            entry = self.deps.analysis_of(job_id, user)
+            if entry is not None:
+                body: dict[str, Any] = {"job_id": job_id, "state": "analysing"}
+                # perf/pdf-longs: where the analysis stands, only when asked (`?progress=1`): an extension that
+                # does not ask still receives exactly the two fields it checks.
+                if request.query_params.get("progress") == "1":
+                    page, pages = entry.get("progress", (0, 0))
+                    body["progress"] = {"queued": bool(entry.get("queued")), "page": page, "pages": pages}
+                return JSONResponse(content=body)
             job = self.deps.pending_job(job_id, request, False)
             return JSONResponse(content=self._review(job_id, job))
 
