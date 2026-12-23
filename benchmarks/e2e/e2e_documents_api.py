@@ -47,6 +47,13 @@ Checks (exit code 1 on any failure):
     an OCR that turns it upright; a blurred photo (no readable text) is
     generated only once the reviewer confirms it, in both accesses (D-073),
     the confirmation in the audit; counts per zone;
+  - terms added by the reviewer (D-092, mode `terms`, also run by `flow`;
+    needs ENABLE_MANUAL_TERMS=true): a DOCX and a CSV holding a value the
+    analyzer misses, in every form (capitals, no accents, narrow no-break
+    space, split runs, header, table); the term searched through the web
+    route (Traefik router app-terms) and the extension's route: same counts;
+    finalized with one occurrence unchecked: in the FINAL file only that one
+    remains, in both accesses; Traefik's 8 KiB cap and the Origin check;
   - `long`: duration of a long scanned PDF (OCR) through the chain, to set
     the client's timeout (D-068 point 3).
 NO TOKEN IS EVER PRINTED (--fragments: see e2e_extension_oidc.py).
@@ -621,6 +628,121 @@ def parity(token: str, session: requests.Session, other_session: requests.Sessio
     )
 
 
+# A value the real analyzer misses (like MISSED above), with an accent to fold: no cue, no listed given
+# name, no column label. A detected occurrence would be masked by its zone whatever the term.
+TERM = "repère zzq leurre"
+
+
+def term_docx() -> bytes:
+    document = WordDocument()
+    document.add_paragraph(f"Référence : {TERM}, revue le 3 mars.")
+    split = document.add_paragraph("Courrier adressé à ")
+    split.add_run(TERM[:4])
+    split.add_run(TERM[4:]).bold = True
+    document.add_paragraph("Rappel : repère\u202fzzq leurre puis repere zzq leurre ; repère2 n'est pas le nom.")
+    table = document.add_table(rows=1, cols=2)
+    table.rows[0].cells[0].text, table.rows[0].cells[1].text = "Code", TERM
+    document.sections[0].header.paragraphs[0].text = f"Dossier {TERM}"
+    out = io.BytesIO()
+    document.save(out)
+    return out.getvalue()
+
+
+def docx_parts_text(final: bytes) -> str:
+    """Every XML part of a DOCX, header included."""
+    import zipfile
+
+    with zipfile.ZipFile(io.BytesIO(final)) as archive:
+        return "\n".join(archive.read(n).decode("utf-8") for n in archive.namelist() if n.endswith(".xml"))
+
+
+def remaining(text: str) -> int:
+    """Occurrences of the term left in a final text (folded), the glued word excluded."""
+    folded = unicodedata.normalize("NFKD", text.replace("\u202f", " ")).encode("ascii", "ignore").decode().lower()
+    return len(re.findall(r"(?<![a-z0-9])repere zzq leurre(?![a-z0-9])", folded))
+
+
+def flow_terms(token: str, session: requests.Session) -> None:
+    """D-092 through the chain, web and extension: same occurrences, the unchecked one only left."""
+    origin = {"Origin": BASE_URL}
+    # The occurrence the reviewer unchecks lies in a block without detection: the real NER takes "repère
+    # zzq" for a PERSON in some blocks (and propagates it), whose zone would mask it whatever the term.
+    for kind, name, data, expected, free_block in (
+        ("DOCX", "t.docx", term_docx(), 6, 2),
+        ("CSV", "t.csv", f"code;note\n{TERM};vu avec repere zzq leurre\nrepère2;rien\n".encode(), 2, "1:0"),
+    ):
+        web = follow_analysis(
+            session, session.post(f"{BASE_URL}/api/detect", files={"file": (name, data)}, headers=origin, timeout=600)
+        )
+        web_job = re.search(r'name="job_id" value="([0-9a-f]{32})"', web.text)
+        job = web_job.group(1) if web_job else "0" * 32
+        check(f"{kind} web : outil des termes sur la page", 'id="manual-terms"' in web.text, f"HTTP {web.status_code}")
+        found = session.post(f"{BASE_URL}/api/terms/{job}", json={"term": TERM}, headers=origin, timeout=60)
+        web_terms = found.json() if found.status_code == 200 else {}
+        check(f"{kind} web : {expected} occurrences", web_terms.get("count") == expected, f"HTTP {found.status_code}")
+        if kind == "DOCX":
+            # The benchmark session carries the application's Origin: removed for this request.
+            no_origin = session.post(
+                f"{BASE_URL}/api/terms/{job}", json={"term": TERM}, headers={"Origin": None}, timeout=60
+            )
+            check("Termes web : sans Origin, refus 403", no_origin.status_code == 403, f"HTTP {no_origin.status_code}")
+            huge = session.post(
+                f"{BASE_URL}/api/terms/{job}", json={"term": "x" * 9000}, headers=origin, timeout=60
+            )
+            check("Termes web : plafond de 8 Kio à l'entrée (Traefik)", huge.status_code == 413, f"HTTP {huge.status_code}")
+        kept = next((o["id"] for o in web_terms.get("occurrences", []) if o["block"] == free_block), "")
+        finalized = session.post(
+            f"{BASE_URL}/api/finalize",
+            data={
+                "job_id": job,
+                "format": "json",
+                "manual_term_ids": web_terms.get("term_id", ""),
+                "excluded_term_occurrence_ids": kept,
+            },
+            headers=origin,
+            timeout=600,
+        )
+        web_final = (
+            session.get(f"{BASE_URL}{finalized.json()['download_url']}", timeout=60).content
+            if finalized.status_code == 200
+            else b""
+        )
+        web_text = docx_parts_text(web_final) if kind == "DOCX" and web_final else web_final.decode("utf-8-sig")
+        check(
+            f"{kind} web : fichier final, seule l'occurrence décochée reste",
+            finalized.status_code == 200 and remaining(web_text) == 1 and "repère2" in web_text,
+            f"HTTP {finalized.status_code}, reste {remaining(web_text)}",
+        )
+        review = upload(token, data, name).json()
+        check(f"{kind} API : recherche proposée", review.get("term_search") is True, review.get("kind"))
+        api_found = oidc.api("POST", f"{DOCS}/{review['job_id']}/terms", token, json={"term": TERM})
+        api_terms = api_found.json() if api_found.status_code == 200 else {}
+        check(
+            f"{kind} API : mêmes occurrences que le web",
+            api_terms.get("count") == web_terms.get("count")
+            and [(o["block"], o["start"], o["end"]) for o in api_terms.get("occurrences", [])]
+            == [(o["block"], o["start"], o["end"]) for o in web_terms.get("occurrences", [])],
+            f"HTTP {api_found.status_code}",
+        )
+        first = next((o["id"] for o in api_terms.get("occurrences", []) if o["block"] == free_block), "")
+        payload = {"manual_terms": [api_terms.get("term_id", "")], "excluded_term_occurrences": [first]}
+        done = oidc.api("POST", f"{DOCS}/{review['job_id']}/finalize", token, json=payload)
+        api_final = oidc.api("GET", f"{DOCS}/{review['job_id']}/result", token).content if done.ok else b""
+        api_text = docx_parts_text(api_final) if kind == "DOCX" and api_final else api_final.decode("utf-8-sig")
+        check(
+            f"{kind} API : fichier final identique au web",
+            done.status_code == 200 and remaining(api_text) == 1 and text_equal(kind, web_final, api_final),
+            f"HTTP {done.status_code}, ajoutées {done.json().get('manually_added') if done.ok else '-'}",
+        )
+
+
+def text_equal(kind: str, web: bytes, api: bytes) -> bool:
+    if kind == "CSV":
+        return web == api
+    strip = re.compile(r'w:rsid\w*="[^"]*"')
+    return strip.sub("", docx_parts_text(web)) == strip.sub("", docx_parts_text(api))
+
+
 def access(token: str, other_token: str, session: requests.Session) -> None:
     cookie = upload(None, pdf(["x"]), "x.pdf", session=session)
     check("Cookie de session refusé", cookie.status_code == 401, f"HTTP {cookie.status_code}")
@@ -664,7 +786,7 @@ def long_document(token: str, pages: int, kind: str) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["flow", "long"])
+    parser.add_argument("mode", choices=["flow", "long", "terms"])
     parser.add_argument("--pages", type=int, default=20)
     parser.add_argument("--kind", choices=["scanned", "text", "image"], default="text")
     parser.add_argument("--fragments", type=Path, help="file (mode 600) receiving the segments of every token used")
@@ -677,6 +799,8 @@ def main() -> int:
         token = tokens["access_token"]
         if args.mode == "long":
             long_document(token, args.pages, args.kind)
+        elif args.mode == "terms":
+            flow_terms(token, login(accounts[0][1], accounts[0][2]))
         else:
             _, other = oidc.sign_in(config, accounts[1][1], accounts[1][2])
             session = login(accounts[0][1], accounts[0][2])
@@ -689,6 +813,7 @@ def main() -> int:
             flow_photos(token, session)
             flow_image_photos(token, session)
             parity(token, session, other_session)
+            flow_terms(token, session)
     finally:
         if args.fragments is not None:
             fd = os.open(args.fragments, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
