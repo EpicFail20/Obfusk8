@@ -55,7 +55,9 @@ Checks (exit code 1 on any failure):
     finalized with one occurrence unchecked: in the FINAL file only that one
     remains, in both accesses; Traefik's 8 KiB cap and the Origin check;
   - `long`: duration of a long scanned PDF (OCR) through the chain, to set
-    the client's timeout (D-068 point 3).
+    the client's timeout (D-068 point 3);
+  - `concurrent` (perf/pdf-longs, D-093): how long a second agent's one-page
+    PDF waits while the first agent's long scanned PDF (--pages) is analysed.
 NO TOKEN IS EVER PRINTED (--fragments: see e2e_extension_oidc.py).
 
 Usage (throwaway client container of the app image, lab CA trusted):
@@ -787,11 +789,56 @@ def long_document(token: str, pages: int, kind: str) -> None:
         print(f"    détail : {response.json().get('detail')}")
 
 
+def concurrent(token: str, other_token: str, pages: int, other_pages: int) -> None:
+    """perf/pdf-longs (D-093): while agent 1's long scanned PDF is analysed,
+    agent 2 sends a one-page text PDF (or, with --other-pages N, an N-page
+    scanned PDF: it needs the CPU of the app container too); prints how long agent 2 waited, whether its
+    analysis was queued (MAX_CONCURRENT_ANALYSES=1) and agent 1's progress
+    as the extension reads it (?progress=1)."""
+    import threading  # noqa: PLC0415 - this mode only
+
+    long_result: dict[str, Any] = {}
+
+    def long_upload() -> None:
+        started = time.monotonic()
+        long_result["response"] = upload(token, scanned_pdf(pages), "long.pdf")
+        long_result["seconds"] = time.monotonic() - started
+
+    thread = threading.Thread(target=long_upload)
+    thread.start()
+    time.sleep(15)  # the long analysis is under way
+    headers = {"Origin": EXTENSION_ORIGIN, "Authorization": f"Bearer {other_token}"}
+    started = time.monotonic()
+    answer = requests.post(
+        f"{BASE_URL}{DOCS}",
+        files={"file": ("court.pdf", scanned_pdf(other_pages) if other_pages else pdf([f"Patient : {NAME}"]))},
+        headers=headers,
+        timeout=60,
+    )
+    job_id = answer.json()["job_id"]
+    queued = False
+    while True:
+        state = requests.get(f"{BASE_URL}{DOCS}/{job_id}?progress=1", headers=headers, timeout=60).json()
+        if state.get("state") != "analysing":
+            break
+        queued = queued or state["progress"]["queued"]
+        time.sleep(0.5)
+    waited = time.monotonic() - started
+    check("Document court d'un autre agent pendant un long document", "zones" in state, f"{waited:.1f} s, en file : {queued}")
+    requests.delete(f"{BASE_URL}{DOCS}/{job_id}", headers=headers, timeout=60)
+    thread.join()
+    response = long_result["response"]
+    check(f"PDF numérisé de {pages} pages", response.status_code == 200, f"{long_result['seconds']:.1f} s")
+    if response.status_code == 200:
+        oidc.api("DELETE", f"{DOCS}/{response.json()['job_id']}", token, headers={"Origin": EXTENSION_ORIGIN})
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["flow", "long", "terms"])
+    parser.add_argument("mode", choices=["flow", "long", "terms", "concurrent"])
     parser.add_argument("--pages", type=int, default=20)
     parser.add_argument("--kind", choices=["scanned", "text", "image"], default="text")
+    parser.add_argument("--other-pages", type=int, default=0, help="concurrent: the other agent's scanned pages")
     parser.add_argument("--fragments", type=Path, help="file (mode 600) receiving the segments of every token used")
     args = parser.parse_args()
     accounts = read_accounts()
@@ -804,6 +851,9 @@ def main() -> int:
             long_document(token, args.pages, args.kind)
         elif args.mode == "terms":
             flow_terms(token, login(accounts[0][1], accounts[0][2]))
+        elif args.mode == "concurrent":
+            _, other = oidc.sign_in(config, accounts[1][1], accounts[1][2])
+            concurrent(token, other["access_token"], args.pages, args.other_pages)
         else:
             _, other = oidc.sign_in(config, accounts[1][1], accounts[1][2])
             session = login(accounts[0][1], accounts[0][2])
