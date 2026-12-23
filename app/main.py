@@ -1720,6 +1720,49 @@ def _name_variants(name: str) -> set[str]:
 # missed leak costs the data).
 PDF_COVERED_CHAR_FRACTION = 0.5
 
+# perf/pdf-longs: the flags page.search_for uses when it builds its own text
+# page (its default, PyMuPDF 1.28.2): a text page built once with them gives
+# the same results (test_pdf_search_reused_textpage_same_rects).
+PDF_SEARCH_FLAGS = (
+    fitz.TEXT_DEHYPHENATE | fitz.TEXT_PRESERVE_WHITESPACE | fitz.TEXT_PRESERVE_LIGATURES | fitz.TEXT_MEDIABOX_CLIP
+)
+
+
+class _PageSearch:
+    """perf/pdf-longs: one text page per page, reused by every search on it
+    (search_for used to rebuild it each time: 6,000 times for a dense 20-page
+    PDF), built with search_for's own flags, hence the same results. The page
+    object is kept with its text page, which only holds a weak reference to
+    it (each `for page in doc` makes new page objects)."""
+
+    def __init__(self) -> None:
+        self._pages: dict[int, tuple[fitz.Page, fitz.TextPage]] = {}
+
+    def __call__(self, page_index: int, page: fitz.Page, needle: str) -> list | None:
+        if page_index not in self._pages:
+            self._pages[page_index] = (page, page.get_textpage(flags=PDF_SEARCH_FLAGS))
+        kept_page, textpage = self._pages[page_index]
+        return kept_page.search_for(needle, textpage=textpage)
+
+
+class _PlacedRects:
+    """perf/pdf-longs: the rectangles of the detections already placed, per
+    page, brought up to date from `detections` when pass 2 needs them (it
+    used to rebuild them from every detection for each name, variant and
+    page: 18 million rectangles for a dense 20-page PDF). Same rectangles,
+    in the same order."""
+
+    def __init__(self, detections: list[dict]) -> None:
+        self._detections = detections
+        self._by_page: dict[int, list] = {}
+        self._upto = 0
+
+    def on(self, page_index: int) -> list:
+        for detection in self._detections[self._upto :]:
+            self._by_page.setdefault(detection["page"], []).append(fitz.Rect(detection["page_rect"]))
+        self._upto = len(self._detections)
+        return self._by_page.get(page_index, [])
+
 
 def _pdf_char_boxes(page: "fitz.Page", page_text: str) -> list:
     """Box of each character of `page_text` (= page.get_text()), None for
@@ -1769,6 +1812,33 @@ def _pdf_char_covered(box: "fitz.Rect", rects: list) -> bool:
     return area == 0 or any((box & rect).get_area() >= PDF_COVERED_CHAR_FRACTION * area for rect in rects)
 
 
+def _rects_near(boxes: list, rects: list) -> list:
+    """The rectangles of `rects` that can cover part of a character box of
+    `boxes` (perf/pdf-longs): a rectangle lying entirely outside the boxes'
+    bounding rectangle (touching it at most) shares no area with any of them,
+    so _pdf_char_covered gives the same answer without it. A long page holds
+    thousands of placed rectangles (measured: about 4,000 on a dense page of
+    the EXT-75 bench) and every character used to be compared with all of
+    them. Any rectangle that is not well formed is kept: only a certain
+    miss is left out."""
+    placed = [box for box in boxes if box is not None]
+    if not placed:
+        return []
+    x0 = min(box.x0 for box in placed)
+    y0 = min(box.y0 for box in placed)
+    x1 = max(box.x1 for box in placed)
+    y1 = max(box.y1 for box in placed)
+    return [
+        rect
+        for rect in rects
+        if not (
+            rect.x0 <= rect.x1
+            and rect.y0 <= rect.y1
+            and (rect.x1 <= x0 or rect.x0 >= x1 or rect.y1 <= y0 or rect.y0 >= y1)
+        )
+    ]
+
+
 def _pdf_fallback_rects(text: str, boxes: list, rects: list) -> list:
     """D-026 (R1): rectangles over the characters of the value that `rects`
     leave uncovered, one per run of consecutive uncovered characters on the
@@ -1803,13 +1873,14 @@ def _pdf_complete_rects(text: str, boxes: list, rects: list | None) -> tuple[lis
     the value is now covered), "incomplete" (part still uncovered) or
     "unlocated" (no rectangle at all)."""
     rects = list(rects or [])
-    if rects and _pdf_value_fully_covered(text, boxes, rects):
+    near = _rects_near(boxes, rects)
+    if rects and _pdf_value_fully_covered(text, boxes, near):
         return rects, "ok"
-    extra = _pdf_fallback_rects(text, boxes, rects)
+    extra = _pdf_fallback_rects(text, boxes, near)
     rects += extra
     if not rects:
         return rects, "unlocated"
-    if not _pdf_value_fully_covered(text, boxes, rects):
+    if not _pdf_value_fully_covered(text, boxes, near + extra):
         return rects, "incomplete"
     return rects, "recovered" if extra else "ok"
 
@@ -2095,10 +2166,21 @@ def _detect_pdf(
         if status != "ok":
             issues[status][entity_type] = issues[status].get(entity_type, 0) + 1
 
+    search = _PageSearch()
+
     page_texts: list[str] = []
     ocr_spans: dict[int, tuple[list[tuple[int, int, dict]], float]] = {}  # image pages: word spans, zoom
     propagate_candidates: dict[str, str] = {}
     already_covered: set[tuple[int, tuple[float, float, float, float]]] = set()
+    placed = _PlacedRects(detections)
+    # perf/pdf-longs: search_for(value) finds EVERY occurrence of the value on the page, so a value written
+    # k times on a page gave k identical detections for each of its k occurrences (k² rectangles: 411,872
+    # detections for the 10,541 zones of a dense 100-page PDF, 1.1 GB of memory, and as many redaction
+    # annotations at finalization). One detection per page, rectangle, type and group key; the others are
+    # counted in its "weight" (absent: 1), so that the zone summary (_zone_summary) counts as before. The
+    # zones, their groups and the localization report are unchanged: an exact copy of a detection always
+    # fell into its group (IoU 1).
+    pass1_detections: dict[tuple, dict] = {}
     detection_start = time.time()
 
     # --- Pass 1: standard detection, page by page ---
@@ -2133,7 +2215,7 @@ def _detect_pdf(
             rects, status = _pdf_complete_rects(
                 entity_text,
                 boxes_of(page_index, page)[entity["start"] : entity["end"]],
-                page.search_for(entity_text),
+                search(page_index, page, entity_text),
             )
             count(status, entity_type)
             handled_spans.setdefault(page_index, []).append((entity["start"], entity["end"]))
@@ -2149,25 +2231,30 @@ def _detect_pdf(
             is_propagatable = entity_type in PROPAGATED_ENTITY_TYPES and (
                 " " in stripped or (entity_type == "LOCATION" and len(stripped) >= 4)
             )
+            group_key = stripped if is_propagatable else None
             for rect in rects:
                 display_rect = rect * matrix
                 key = (page_index, (rect.x0, rect.y0, rect.x1, rect.y1))
                 already_covered.add(key)
-                detections.append(
-                    {
-                        "id": uuid.uuid4().hex[:12],
-                        "page": page_index,
-                        "entity_type": entity_type,
-                        "group_key": stripped if is_propagatable else None,
-                        "page_rect": [rect.x0, rect.y0, rect.x1, rect.y1],
-                        "display_rect": [
-                            display_rect.x0,
-                            display_rect.y0,
-                            display_rect.x1,
-                            display_rect.y1,
-                        ],
-                    }
-                )
+                same = pass1_detections.get((key, entity_type, group_key))
+                if same is not None:
+                    same["weight"] = same.get("weight", 1) + 1
+                    continue
+                detection = {
+                    "id": uuid.uuid4().hex[:12],
+                    "page": page_index,
+                    "entity_type": entity_type,
+                    "group_key": group_key,
+                    "page_rect": [rect.x0, rect.y0, rect.x1, rect.y1],
+                    "display_rect": [
+                        display_rect.x0,
+                        display_rect.y0,
+                        display_rect.x1,
+                        display_rect.y1,
+                    ],
+                }
+                pass1_detections[(key, entity_type, group_key)] = detection
+                detections.append(detection)
 
             # A proper name or city confirmed once becomes a
             # candidate for propagation across the rest of the document, with the
@@ -2206,10 +2293,10 @@ def _detect_pdf(
                     )
                     continue
                 rects = _propagated_rects_on_text_page(
-                    page,
                     variant,
+                    found=search(page_index, page, variant),
                     page_text=page_texts[page_index],
-                    placed=[fitz.Rect(d["page_rect"]) for d in detections if d["page"] == page_index],
+                    placed=lambda page_index=page_index: placed.on(page_index),
                     spans=handled_spans.setdefault(page_index, []),
                     boxes=lambda page_index=page_index, page=page: boxes_of(page_index, page),
                     count=lambda status, entity_type=propagated_entity_type: count(status, entity_type),
@@ -2240,14 +2327,15 @@ def _detect_pdf(
 
 
 def _propagated_rects_on_text_page(
-    page, variant: str, *, page_text: str, placed: list, spans: list, boxes, count
+    variant: str, *, found: list | None, page_text: str, placed, spans: list, boxes, count
 ) -> list:
     """Pass 2 of _detect_pdf on a text page (moved out of it unchanged when
     image pages were added, EXT-74): the rectangles of a confirmed name's
-    variant on the page, completed by the D-026 fallback. `boxes()` gives the
-    page's character boxes (computed on first need), `count(status)` records
-    a localization status."""
-    rects = page.search_for(variant) or []  # EXT-37: None is an empty result
+    variant on the page (`found`, what search_for returned), completed by the
+    D-026 fallback. `placed()` gives the rectangles already placed on the page
+    and `boxes()` its character boxes (both computed on first need),
+    `count(status)` records a localization status."""
+    rects = list(found or [])  # EXT-37: None is an empty result
     # The same NUL truncation hits the propagated name: every
     # occurrence present in the page text gets the D-026 fallback,
     # checked against the rectangles already placed on the page
@@ -2257,8 +2345,9 @@ def _propagated_rects_on_text_page(
             continue
         spans.append((match.start(), match.end()))
         occurrence_boxes = boxes()[match.start() : match.end()]
-        completed, status = _pdf_complete_rects(match.group(), occurrence_boxes, placed + rects)
-        rects += completed[len(placed) + len(rects) :]
+        already = placed() + rects
+        completed, status = _pdf_complete_rects(match.group(), occurrence_boxes, already)
+        rects += completed[len(already) :]
         count(status)
     return rects
 
@@ -2305,6 +2394,49 @@ def _rect_iou(a: list[float], b: list[float]) -> float:
     return inter / union if union > 0 else 0.0
 
 
+# perf/pdf-longs: height of the horizontal bands that index a page's
+# rectangles for _cluster_detections, in PDF points (about one line of 9 to
+# 12 pt text: a rectangle falls in one or two bands).
+CLUSTER_BAND_POINTS = 16.0
+# A rectangle taller than this many bands (a page is about 53 bands high) is
+# compared with every other one instead of being filed in each band: a
+# forged coordinate cannot make the index loop over millions of bands.
+CLUSTER_MAX_BANDS = 256
+
+
+def _overlap_candidates(page_dets: list[dict]):
+    """For _cluster_detections (perf/pdf-longs): a function giving, for the
+    detection at index i, the indexes j > i, in increasing order, of the
+    detections whose rectangle shares a band of height CLUSTER_BAND_POINTS
+    with its own. Two rectangles with no band in common do not overlap
+    vertically: their IoU is 0, under any positive threshold, so the
+    grouping is the same as comparing every pair (4.4 million comparisons
+    for a dense 20-page PDF, about 14 s). A rectangle whose height is not a
+    finite number between 0 and CLUSTER_MAX_BANDS bands is compared with
+    every other one, as before."""
+    bands: dict[int, list[int]] = {}
+    everywhere: list[int] = []
+    for index, detection in enumerate(page_dets):
+        _, y0, _, y1 = detection["page_rect"]
+        if not (math.isfinite(y0) and math.isfinite(y1)) or not 0 <= y1 - y0 <= CLUSTER_MAX_BANDS * CLUSTER_BAND_POINTS:
+            everywhere.append(index)
+            continue
+        for band in range(math.floor(y0 / CLUSTER_BAND_POINTS), math.floor(y1 / CLUSTER_BAND_POINTS) + 1):
+            bands.setdefault(band, []).append(index)
+
+    def candidates(i: int) -> list[int]:
+        if i in everywhere_set:
+            return list(range(i + 1, len(page_dets)))
+        _, y0, _, y1 = page_dets[i]["page_rect"]
+        found = set(everywhere)
+        for band in range(math.floor(y0 / CLUSTER_BAND_POINTS), math.floor(y1 / CLUSTER_BAND_POINTS) + 1):
+            found.update(bands.get(band, ()))
+        return sorted(j for j in found if j > i)
+
+    everywhere_set = set(everywhere)
+    return candidates
+
+
 def _cluster_detections(detections: list[dict], iou_threshold: float = 0.3) -> list[dict]:
     """
     Groups detections whose rectangles overlap significantly
@@ -2324,12 +2456,14 @@ def _cluster_detections(detections: list[dict], iou_threshold: float = 0.3) -> l
     clusters = []
     for page, page_dets in by_page.items():
         used = [False] * len(page_dets)
+        overlapping = _overlap_candidates(page_dets) if iou_threshold > 0 else None
         for i, d in enumerate(page_dets):
             if used[i]:
                 continue
             group = [d]
             used[i] = True
-            for j in range(i + 1, len(page_dets)):
+            later = range(i + 1, len(page_dets)) if overlapping is None else overlapping(i)
+            for j in later:
                 if used[j]:
                     continue
                 if _rect_iou(d["page_rect"], page_dets[j]["page_rect"]) >= iou_threshold:
@@ -5963,8 +6097,10 @@ def _zone_summary(job: dict, excluded_cluster_ids: set) -> dict[str, int]:
     """Kept zones per entity type (D-073): each zone shown to the reviewer
     (a cluster of detections) counts once, under the type most of its
     detections carry (ties: alphabetical order), whatever the number of
-    detections behind it. An excluded zone is not counted."""
-    types = {d["id"]: d["entity_type"] for d in job["detections"]}
+    detections behind it. An excluded zone is not counted. A PDF detection
+    standing for several identical ones counts for its "weight"
+    (perf/pdf-longs, _detect_pdf)."""
+    types = {d["id"]: (d["entity_type"], d.get("weight", 1)) for d in job["detections"]}
     summary: dict[str, int] = {}
     for cluster_id, members in job.get("clusters", {}).items():
         if cluster_id in excluded_cluster_ids:
@@ -5972,7 +6108,8 @@ def _zone_summary(job: dict, excluded_cluster_ids: set) -> dict[str, int]:
         counts: dict[str, int] = {}
         for member in members:
             if member in types:
-                counts[types[member]] = counts.get(types[member], 0) + 1
+                entity_type, weight = types[member]
+                counts[entity_type] = counts.get(entity_type, 0) + weight
         if counts:
             entity_type = min(counts, key=lambda t: (-counts[t], t))
             summary[entity_type] = summary.get(entity_type, 0) + 1
