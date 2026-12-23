@@ -466,11 +466,18 @@ services:
     # leaves a very wide margin while making exhaustion impossible.
     # (declared under deploy.resources.limits.pids: compose refuses the
     # short form `pids_limit` once deploy.resources.limits is already defined.)
+    # Memory (perf/pdf-longs): pending documents are kept in memory until
+    # finalized (MAX_PENDING_JOBS x MAX_UPLOAD_MB at worst) and each analysis
+    # runs in a child process (measured peaks: 250 to 350 MB for a 100-page
+    # PDF, text or scanned, docs/archives/comptes-rendus/perf-pdf-longs-report.md);
+    # 2 GB with MAX_UPLOAD_MB=50. A second CPU only helps with
+    # MAX_CONCURRENT_ANALYSES=2 (measured: reading pages in parallel gains
+    # nothing on one CPU, x2 on two).
     deploy:
       resources:
         limits:
           cpus: "1.0"
-          memory: 1G
+          memory: 2G
           pids: 256
     environment:
       - PRESIDIO_ANALYZER_URL=http://presidio-analyzer:3000
@@ -479,21 +486,36 @@ services:
       # Falls back to French if the file is missing or unreadable.
       # Configurable via .env (see env.example).
       - UI_LANG=${UI_LANG:-fr}
-      - MAX_UPLOAD_MB=${MAX_UPLOAD_MB:-25}
+      # perf/pdf-longs: 50 MB = a 50-page scan at 300 dpi in grayscale with
+      # room to spare (about 0.2 to 0.8 MB a page). Realign the upload-bodylimit
+      # label (MAX_UPLOAD_MB + 2 MB) if it changes.
+      - MAX_UPLOAD_MB=${MAX_UPLOAD_MB:-50}
       - FILE_TTL_SECONDS=${FILE_TTL_SECONDS:-180}
-      - JOB_REVIEW_TTL_SECONDS=${JOB_REVIEW_TTL_SECONDS:-600}
-      - MAX_PDF_PAGES=${MAX_PDF_PAGES:-70}
-      # EXT-75 (D-069 point 2): estimated cost ceiling of a PDF, in characters
-      # (text of its text pages + PDF_OCR_PAGE_COST_CHARS per page read by the
-      # OCR), refused at the entrance. Measured values: see app/main.py.
-      - MAX_PDF_ANALYSIS_CHARS=${MAX_PDF_ANALYSIS_CHARS:-60000}
+      # perf/pdf-longs: reviewing 100 pages takes more than a few minutes; a
+      # review older than this is lost (the agent starts again).
+      - JOB_REVIEW_TTL_SECONDS=${JOB_REVIEW_TTL_SECONDS:-3600}
+      # 120: the 100-page target with room; a review loads every preview at
+      # once, under the preview-ratelimit burst (150).
+      - MAX_PDF_PAGES=${MAX_PDF_PAGES:-120}
+      # EXT-75 (D-069 point 2), perf/pdf-longs: estimated cost ceiling of a PDF,
+      # in characters (text of its text pages + PDF_OCR_PAGE_COST_CHARS per
+      # page read by the OCR), refused at the entrance. 400000 = about 120
+      # dense pages or 50 scanned pages. Measured values: see app/main.py.
+      - MAX_PDF_ANALYSIS_CHARS=${MAX_PDF_ANALYSIS_CHARS:-400000}
       # Time limit of a document's detection (passe finale lot 2, EXT-75): the
       # cooperative checks stop it at MAX_DETECTION_SECONDS with a precise
       # message; the child process doing it is KILLED at MAX_DETECTION_SECONDS
       # + DETECTION_KILL_MARGIN_SECONDS whatever it is doing (app/document_worker.py).
-      - MAX_DETECTION_SECONDS=${MAX_DETECTION_SECONDS:-90}
+      # 300 (perf/pdf-longs): 50 scanned pages at the 4.6 to 5.6 s measured per
+      # page, with a margin; a dense 100-page PDF takes about 20 s.
+      - MAX_DETECTION_SECONDS=${MAX_DETECTION_SECONDS:-300}
       - DETECTION_KILL_MARGIN_SECONDS=${DETECTION_KILL_MARGIN_SECONDS:-10}
-      - PDF_OCR_PAGE_COST_CHARS=${PDF_OCR_PAGE_COST_CHARS:-4500}
+      - PDF_OCR_PAGE_COST_CHARS=${PDF_OCR_PAGE_COST_CHARS:-8000}
+      # perf/pdf-longs: analyses running at once, each in its own child
+      # process, at most one per agent; the others wait for their turn (the
+      # waiting page and the extension say so). 1 = the previous order.
+      # 2 needs cpus: "2.0" above to be useful (see the comment there).
+      - MAX_CONCURRENT_ANALYSES=${MAX_CONCURRENT_ANALYSES:-1}
       - MAX_DOCX_PARAGRAPHS=${MAX_DOCX_PARAGRAPHS:-5000}
       - MAX_DOCX_UNCOMPRESSED_MB=${MAX_DOCX_UNCOMPRESSED_MB:-200}
       - MAX_DOCX_ZIP_RATIO=${MAX_DOCX_ZIP_RATIO:-100}
@@ -721,16 +743,16 @@ services:
       # rejected with 413 by Traefik without ever reaching the app's
       # single worker. Without either of these two caps, a single 700 MB
       # upload killed the app container via OOM (reproduced on a throwaway container).
-      # 27 MB = MAX_UPLOAD_MB (25) + 2 MB of multipart/field overhead — to
+      # 52 MB = MAX_UPLOAD_MB (50) + 2 MB of multipart/field overhead — to
       # realign if MAX_UPLOAD_MB changes. Beyond memRequestBodyBytes,
       # Traefik buffers to /tmp (the traefik container's tmpfs).
-      - "traefik.http.middlewares.upload-bodylimit.buffering.maxRequestBodyBytes=28311552"
+      - "traefik.http.middlewares.upload-bodylimit.buffering.maxRequestBodyBytes=54525952"
       - "traefik.http.middlewares.upload-bodylimit.buffering.memRequestBodyBytes=1048576"
       # Dedicated router for /api/preview_image: CPU-bound rendering of a page of
       # the original document (get_pixmap), previously with no rate limiting
       # at all (only /api/detect and /api/finalize had any). Thresholds distinct from
       # upload-ratelimit: a review legitimately loads up to
-      # MAX_PDF_PAGES (70) previews at once, hence a large burst; the
+      # MAX_PDF_PAGES (120) previews at once, hence a large burst; the
       # average bounds continuous abuse. Same authentication as the rest.
       - "traefik.http.routers.app-preview.rule=Host(`${APP_DOMAIN}`) && PathPrefix(`/api/preview_image`)"
       - "traefik.http.routers.app-preview.entrypoints=websecure"

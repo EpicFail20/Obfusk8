@@ -105,7 +105,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 log = logging.getLogger("anonymiseur")
 
 ANALYZER_URL = os.environ.get("PRESIDIO_ANALYZER_URL", "http://presidio-analyzer:3000")
-MAX_UPLOAD_MB = int(os.environ.get("MAX_UPLOAD_MB", "25"))
+MAX_UPLOAD_MB = int(os.environ.get("MAX_UPLOAD_MB", "50"))  # perf/pdf-longs: a 50-page scan (docker-compose.yml)
 FILE_TTL_SECONDS = int(os.environ.get("FILE_TTL_SECONDS", "600"))
 JOB_REVIEW_TTL_SECONDS = int(os.environ.get("JOB_REVIEW_TTL_SECONDS", "900"))
 MAX_PENDING_JOBS = int(os.environ.get("MAX_PENDING_JOBS", "20"))
@@ -180,10 +180,21 @@ MAX_PDF_PAGES = int(os.environ.get("MAX_PDF_PAGES", "200"))
 # in a child process killed at its deadline, nothing can hold the document
 # thread beyond it; remeasured on 2026-12-20 through the chain (background
 # analysis): 57 015 characters in 73.5 s, 15 scanned pages (67 500) in 68.1 s.
-# 60 000 (about 21 dense pages, at most 13 scanned pages) keeps the worst
+# 60 000 (about 21 dense pages, at most 13 scanned pages) kept the worst
 # case under MAX_DETECTION_SECONDS (90) on this VM; 45 000 before.
-MAX_PDF_ANALYSIS_CHARS = int(os.environ.get("MAX_PDF_ANALYSIS_CHARS", "60000"))
-PDF_OCR_PAGE_COST_CHARS = int(os.environ.get("PDF_OCR_PAGE_COST_CHARS", "4500"))
+# perf/pdf-longs (D-093): the time went into our localization and grouping,
+# not the analyzer (12 400 characters analyzed in under 0.4 s): rectangles
+# rebuilt for every name, variant and page, identical detections multiplied
+# (k² for a value written k times on a page), every pair of a page compared.
+# Fixed with exactly the same zones (benchmarks/documents/pdf_long_bench.py):
+# the dense 20-page PDF in 4.5 s instead of 72 s, 100 dense pages in about
+# 20 s, an ordinary 100-page report (260 000 characters, refused before) in
+# under 10 s. The cost now follows the text and the OCR pages: 400 000 (about
+# 120 dense pages) with 8 000 per scanned page (50 scanned pages at most,
+# about 230 s at the measured 4.5 s a page); MAX_DETECTION_SECONDS stays the
+# last resort.
+MAX_PDF_ANALYSIS_CHARS = int(os.environ.get("MAX_PDF_ANALYSIS_CHARS", "400000"))
+PDF_OCR_PAGE_COST_CHARS = int(os.environ.get("PDF_OCR_PAGE_COST_CHARS", "8000"))
 MAX_MANUAL_ZONES = int(os.environ.get("MAX_MANUAL_ZONES", "500"))
 # Maximum length allowed for the `theme` form field (see
 # detect_document): a legitimate theme is a short identifier
