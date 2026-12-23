@@ -466,17 +466,20 @@ services:
     # leaves a very wide margin while making exhaustion impossible.
     # (declared under deploy.resources.limits.pids: compose refuses the
     # short form `pids_limit` once deploy.resources.limits is already defined.)
-    # Memory (perf/pdf-longs): pending documents are kept in memory until
-    # finalized (MAX_PENDING_JOBS x MAX_UPLOAD_MB at worst) and each analysis
-    # runs in a child process (measured peaks: 250 to 350 MB for a 100-page
-    # PDF, text or scanned, docs/archives/comptes-rendus/perf-pdf-longs-report.md);
-    # 2 GB with MAX_UPLOAD_MB=50. A second CPU only helps with
-    # MAX_CONCURRENT_ANALYSES=2 (measured: reading pages in parallel gains
-    # nothing on one CPU, x2 on two).
+    # Resources (perf/pdf-longs, D-093, measured through the chain,
+    # docs/archives/comptes-rendus/perf-pdf-longs-report.md):
+    # - memory: pending documents are kept in memory until finalized
+    #   (MAX_PENDING_JOBS x MAX_UPLOAD_MB at worst) and each analysis runs in a
+    #   child process; the container peaked at 309 MiB for a dense 100-page
+    #   PDF, 404 MiB for 50 scanned pages, 385 MiB with two analyses at once:
+    #   2 GB with MAX_UPLOAD_MB=50;
+    # - CPU: while one agent's 30-page scan was analysed, another agent's
+    #   3-page scan took 8.3 s with MAX_CONCURRENT_ANALYSES=2 on 2 CPUs (its
+    #   time alone), 15.6 s on 1 CPU, 65.9 s queued with 1 analysis at a time.
     deploy:
       resources:
         limits:
-          cpus: "1.0"
+          cpus: "2.0"
           memory: 2G
           pids: 256
     environment:
@@ -513,9 +516,17 @@ services:
       - PDF_OCR_PAGE_COST_CHARS=${PDF_OCR_PAGE_COST_CHARS:-8000}
       # perf/pdf-longs: analyses running at once, each in its own child
       # process, at most one per agent; the others wait for their turn (the
-      # waiting page and the extension say so). 1 = the previous order.
-      # 2 needs cpus: "2.0" above to be useful (see the comment there).
+      # waiting page and the extension say so). 1 = the previous order (a new
+      # setting stays off by default, CLAUDE.md §3); 2 is recommended for the
+      # pilot (measured: see the resources of this service above).
       - MAX_CONCURRENT_ANALYSES=${MAX_CONCURRENT_ANALYSES:-1}
+      # perf/pdf-longs (EXT-91): Tesseract starts one OpenMP thread per CPU it
+      # sees (the host's, not this container's limit). Measured on the lab VM
+      # (4 vCPU, the host busy on one core): a scanned page went past the
+      # 60 s OCR timeout (refused) with or without seccomp and CPU quota; one
+      # thread reads it in 2.5 s, the same words. Parallelism comes from the
+      # analyses (MAX_CONCURRENT_ANALYSES), each Tesseract on one thread.
+      - OMP_THREAD_LIMIT=1
       - MAX_DOCX_PARAGRAPHS=${MAX_DOCX_PARAGRAPHS:-5000}
       - MAX_DOCX_UNCOMPRESSED_MB=${MAX_DOCX_UNCOMPRESSED_MB:-200}
       - MAX_DOCX_ZIP_RATIO=${MAX_DOCX_ZIP_RATIO:-100}
