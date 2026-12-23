@@ -290,12 +290,22 @@ def test_recherche_refusee(term: str, key: str) -> None:
     assert status == 400 and detail == STRINGS[key].format(max_chars=main.MAX_TERM_CHARS)
 
 
-def test_trop_d_occurrences_refuse_jamais_tronque(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(main, "MAX_TERM_OCCURRENCES", 3)
-    job_id, _ = _detect(_docx(), "f.docx")
-    status, detail = _refused(lambda: main.manual_term_for(job_id, _req(), MISSED))
-    assert (status, detail) == (400, STRINGS["manual_term_too_many"].format(max_occurrences=3))
-    assert "manual_terms" not in main.PENDING_JOBS[job_id]
+def test_terme_tres_frequent_jamais_refuse_tout_masque(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A name hundreds of times in a long file (D-092): never refused; the first
+    MAX_TERM_OCCURRENCES_SHOWN highlighted one by one, every occurrence masked."""
+    monkeypatch.setattr(main, "MAX_TERM_OCCURRENCES_SHOWN", 3)
+    document: Any = docx.Document()
+    for i in range(400):
+        document.add_paragraph(f"Visite {i} : {MISSED} revu, puis {MISSED.lower()} rappelé.")
+    out = io.BytesIO()
+    document.save(out)
+    job_id, _ = _detect(out.getvalue(), "f.docx")
+    found = main.manual_term_for(job_id, _req(), MISSED)
+    assert (found["count"], len(found["occurrences"]), found["hidden"]) == (800, 3, 797)
+    second = found["occurrences"][1]["id"]
+    final = _docx_text(_finalize(job_id, found["term_id"], second))
+    assert final.lower().count(MISSED.lower()) == 1, "the unchecked one only"
+    assert final.count("[MASQUÉ]") == 799
 
 
 def test_trop_de_termes_refuse(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -180,7 +180,6 @@
   "manual_term_invalid": "Requête de recherche invalide.",
   "manual_term_too_long": "Ce texte est trop long pour être recherché ({max_chars} caractères au plus).",
   "manual_term_too_short": "Sélectionnez au moins deux lettres ou chiffres.",
-  "manual_term_too_many": "Ce texte apparaît plus de {max_occurrences} fois : sélectionnez un passage plus précis.",
   "manual_term_not_found": "Ce texte n'apparaît pas dans le document.",
   "too_many_manual_terms": "Trop de textes ajoutés à la main ({max_terms} au plus par document).",
   "manual_term_unknown": "Un texte ajouté à la main n'est plus connu pour ce document : rien n'est généré. Rechargez la page de révision.",
@@ -189,11 +188,12 @@
   "term_add_button": "Masquer partout",
   "term_remove_button": "Annuler ce texte",
   "term_count": "{count} occurrence(s) masquée(s)",
-  "term_hidden": "dont {hidden} au-delà de l'aperçu, masquée(s) aussi",
+  "term_hidden": "dont {hidden} non surlignée(s) (au-delà de l'aperçu ou des premières affichées), masquée(s) aussi",
   "term_objects": "Ce texte figure aussi dans un graphique ou un SmartArt : le conserver demande votre confirmation.",
   "term_images_note": "Les images du document ne sont pas couvertes par cette recherche : vérifiez-les et cochez celles à masquer.",
   "term_select_first": "Sélectionnez d'abord un texte dans le document.",
   "term_search_failed": "La recherche a échoué. Réessayez.",
+  "term_occurrence_label": "Texte ajouté à la main : masqué si coché",
   "finalize_failed_kept": "La génération a échoué ; votre révision est conservée. Réessayez.",
   "docx_object_term_confirm_label": "Cet objet contient un texte que vous avez demandé de masquer et ne peut pas être caviardé partiellement. Je confirme le conserver."
 }

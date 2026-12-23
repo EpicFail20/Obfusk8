@@ -514,7 +514,7 @@ services:
       - ENABLE_MANUAL_TERMS=${ENABLE_MANUAL_TERMS:-false}
       - MAX_MANUAL_TERMS=${MAX_MANUAL_TERMS:-50}
       - MAX_TERM_CHARS=${MAX_TERM_CHARS:-200}
-      - MAX_TERM_OCCURRENCES=${MAX_TERM_OCCURRENCES:-2000}
+      - MAX_TERM_OCCURRENCES_SHOWN=${MAX_TERM_OCCURRENCES_SHOWN:-2000}
       # Origin required on /api/detect, /api/finalize and /api/cancel
       # (https://APP_DOMAIN, D-048 point 3). Unset = every such request is refused.
       - APP_DOMAIN=${APP_DOMAIN}

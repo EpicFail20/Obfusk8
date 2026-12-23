@@ -42,6 +42,7 @@ minimal error handling. Sufficient to validate functionality before a
 possible hardening pass.
 """
 
+import array
 import asyncio
 import csv
 import functools
@@ -140,10 +141,13 @@ MAX_TERMS_BODY_BYTES = 8192
 MAX_MANUAL_TERMS = int(os.environ.get("MAX_MANUAL_TERMS", "50"))
 # A name, an identifier, an address line: 200 characters is plenty.
 MAX_TERM_CHARS = int(os.environ.get("MAX_TERM_CHARS", "200"))
-# Occurrences of one term: more is refused (asks for a longer selection),
-# never truncated; same order as MAX_EXCLUDED_IDS, the other per-zone list
-# the review sends back.
-MAX_TERM_OCCURRENCES = int(os.environ.get("MAX_TERM_OCCURRENCES", "2000"))
+# Occurrences of one term HIGHLIGHTED one by one on the review (each can be
+# unchecked); beyond, they are masked all the same and counted, never refused:
+# a patient's name may come back hundreds of times in a long file, and a
+# document the analysis accepted is never blocked by its frequency (the search
+# costs one scan, measured in the D-092 report). Same value as
+# MAX_EXCLUDED_IDS, the most occurrences a review can send back unchecked.
+MAX_TERM_OCCURRENCES_SHOWN = int(os.environ.get("MAX_TERM_OCCURRENCES_SHOWN", "2000"))
 
 
 def _application_origin(app_domain: str) -> str | None:
@@ -3677,19 +3681,26 @@ def _detect_text_blocks(
     return detections
 
 
-def _apply_text_redactions(non_excluded_detections: list[dict]) -> tuple[dict, dict[str, int]]:
+def _apply_text_redactions(
+    non_excluded_detections: list[dict], term_intervals: tuple[dict, int] | None = None
+) -> tuple[dict, dict[str, int]]:
     """
     Groups confirmed (non-excluded) detections by block into merged
     intervals — needed to edit the text without overlap — while
     keeping the count per entity type for the summary (the same zone
     detected by two different recognizers counts twice, as for
-    the PDF).
+    the PDF). `term_intervals` (D-092): the reviewer's term occurrences by
+    block and their number, counted as MANUEL.
     """
     summary: dict[str, int] = {}
     by_block: dict = {}
     for d in non_excluded_detections:
         by_block.setdefault(d["block_id"], []).append((d["start"], d["end"]))
         summary[d["entity_type"]] = summary.get(d["entity_type"], 0) + 1
+    if term_intervals is not None and term_intervals[1]:
+        for block_id, spans in term_intervals[0].items():
+            by_block.setdefault(block_id, []).extend(spans)
+        summary["MANUEL"] = summary.get("MANUEL", 0) + term_intervals[1]
 
     merged_by_block = {}
     for block_id, spans in by_block.items():
@@ -3768,7 +3779,8 @@ def _render_highlighted_text(text: str, block_clusters: list[dict]) -> str:
         group_attr = hashlib.md5(c["group_key"].encode()).hexdigest()[:12] if c.get("group_key") else ""
         pieces.append(
             f'<span class="text-detection" data-id="{c["id"]}" data-group="{group_attr}" '
-            f'title="{", ".join(c["entity_types"])}" onclick="toggleTextDetection(this)">{segment}</span>'
+            f'title="{", ".join(c["entity_types"])}" tabindex="0" role="checkbox" aria-checked="true" '
+            f'onclick="toggleTextDetection(this)">{segment}</span>'
         )
         pos = c["end"]
     if pos < len(text):
@@ -3817,6 +3829,23 @@ def _finalize_script() -> str:
     applied puts it back). Errors come as JSON (Accept), success as the
     usual result page (format=html)."""
     return f"""
+      <style>
+        .text-detection:focus-visible, .detection:focus-visible, .manual-zone:focus-visible,
+        .term-occurrence:focus-visible {{ outline: 3px solid #0d6efd; outline-offset: 2px; }}
+      </style>
+      <script>
+        // Keyboard (RGAA, D-092 follow-up): every zone, drawn zone and term occurrence is focusable;
+        // Enter or Space toggles it like a click, its role and aria-checked announce the state.
+        document.addEventListener('keydown', event => {{
+          const target = event.target;
+          if ((event.key === 'Enter' || event.key === ' ') && target instanceof HTMLElement
+              && target.matches('.text-detection, .detection, .manual-zone, .term-occurrence[tabindex]')) {{
+            event.preventDefault();
+            event.stopPropagation();
+            target.click();
+          }}
+        }});
+      </script>
       <p id="finalize-error" role="alert" hidden style="position:fixed; top:8px; left:50%;
          transform:translateX(-50%); max-width:860px; z-index:20; color:#842029; background:#f8d7da;
          border:1px solid #f5c2c7; padding:10px 14px; border-radius:4px;"></p>
@@ -3862,7 +3891,7 @@ def _manual_terms_panel(job_id: str, images_note: bool) -> str:
         return ""
     texts = {
         key: STRINGS[f"term_{key}"]
-        for key in ("count", "hidden", "objects", "select_first", "search_failed", "remove_button")
+        for key in ("count", "hidden", "objects", "select_first", "search_failed", "remove_button", "occurrence_label")
     }
     note = (
         f'<p style="margin:4px 0; font-size:0.9em; color:#664d03;">{html.escape(STRINGS["term_images_note"])}</p>'
@@ -3914,6 +3943,13 @@ def _manual_terms_panel(job_id: str, images_note: bool) -> str:
                 mark.className = 'term-occurrence';
                 mark.dataset.occurrence = occurrence.id;
                 mark.dataset.term = termId;
+                // Keyboard (RGAA): its own checkbox, unless inside a detected zone, which it then follows.
+                if (!node.parentElement.closest('.text-detection')) {{
+                  mark.tabIndex = 0;
+                  mark.setAttribute('role', 'checkbox');
+                  mark.setAttribute('aria-checked', 'true');
+                  mark.setAttribute('aria-label', TERM_TEXT.occurrence_label);
+                }}
                 mark.addEventListener('click', event => {{
                   event.stopPropagation();
                   toggleOccurrence(occurrence.id);
@@ -3925,9 +3961,8 @@ def _manual_terms_panel(job_id: str, images_note: bool) -> str:
             }}
           }}
           function toggleOccurrence(id) {{
-            const marks = document.querySelectorAll(`.term-occurrence[data-occurrence="${{id}}"]`);
-            const excluded = !marks[0].classList.contains('excluded');
-            marks.forEach(mark => mark.classList.toggle('excluded', excluded));
+            const first = document.querySelector(`.term-occurrence[data-occurrence="${{id}}"]`);
+            setOccurrence(id, !first.classList.contains('excluded'));
           }}
           function removeTerm(termId) {{
             document.querySelectorAll(`.term-occurrence[data-term="${{termId}}"]`).forEach(mark => {{
@@ -4077,12 +4112,20 @@ def _build_text_review_page(
 
       <script>
         function toggleTextDetection(el) {{
-          el.classList.toggle('excluded');
+          const state = !el.classList.contains('excluded');
           const group = el.dataset.group;
-          if (!group) return;
-          const state = el.classList.contains('excluded');
-          document.querySelectorAll(`.text-detection[data-group="${{group}}"]`).forEach(sibling => {{
-            sibling.classList.toggle('excluded', state);
+          const zones = group ? document.querySelectorAll(`.text-detection[data-group="${{group}}"]`) : [el];
+          zones.forEach(zone => {{
+            zone.classList.toggle('excluded', state);
+            zone.setAttribute('aria-checked', String(!state));
+            // D-092: a term occurrence inside the zone follows it (it has no focus of its own).
+            zone.querySelectorAll('.term-occurrence').forEach(mark => setOccurrence(mark.dataset.occurrence, state));
+          }});
+        }}
+        function setOccurrence(id, excluded) {{
+          document.querySelectorAll(`.term-occurrence[data-occurrence="${{id}}"]`).forEach(mark => {{
+            mark.classList.toggle('excluded', excluded);
+            if (mark.hasAttribute('role')) mark.setAttribute('aria-checked', String(!excluded));
           }});
         }}
         function toggleObject(box) {{
@@ -4822,6 +4865,7 @@ def _build_page_containers_html(job_id: str, page_sizes: list[tuple[int, int]], 
             f'style="left:{c["display_rect"][0]:.0f}px; top:{c["display_rect"][1]:.0f}px; '
             f"width:{c['display_rect'][2] - c['display_rect'][0]:.0f}px; "
             f'height:{c["display_rect"][3] - c["display_rect"][1]:.0f}px;" '
+            f'tabindex="0" role="checkbox" aria-checked="true" aria-label="{", ".join(c["entity_types"])}" '
             f'onclick="toggleDetection(this)"></div>'
             for c in clusters
             if c["page"] == page_index
@@ -4975,6 +5019,9 @@ def _build_pixel_review_page(
               zoneEl.className = 'manual-zone';
               zoneEl.dataset.id = id;
               zoneEl.title = {json.dumps(STRINGS["manual_zone_tooltip"])};
+              zoneEl.tabIndex = 0;
+              zoneEl.setAttribute('role', 'button');
+              zoneEl.setAttribute('aria-label', {json.dumps(STRINGS["manual_zone_tooltip"])});
               Object.assign(zoneEl.style, {{
                 left: x0 + 'px', top: y0 + 'px',
                 width: (x1 - x0) + 'px', height: (y1 - y0) + 'px',
@@ -4992,6 +5039,7 @@ def _build_pixel_review_page(
 
         function toggleDetection(el) {{
           el.classList.toggle('excluded');
+          el.setAttribute('aria-checked', String(!el.classList.contains('excluded')));
           const group = el.dataset.group;
           if (!group) return;
           // The same person may be detected several times in the
@@ -5001,6 +5049,7 @@ def _build_pixel_review_page(
           const state = el.classList.contains('excluded');
           document.querySelectorAll(`.detection[data-group="${{group}}"]`).forEach(sibling => {{
             sibling.classList.toggle('excluded', state);
+            sibling.setAttribute('aria-checked', String(!state));
           }});
         }}
 
@@ -5188,7 +5237,7 @@ def _handle_detect_docx(raw, theme, selected_theme, job_id, filename_hash, user_
             "detections": detections,
             "clusters": {c["id"]: c["member_ids"] for c in clusters},
             "review": _docx_review_data(blocks, block_texts, clusters, document, objects_review),
-            **({"term_blocks": indexed_texts} if ENABLE_MANUAL_TERMS else {}),
+            **_term_search_data(indexed_texts),
             "theme": theme,
             "filename_hash": filename_hash,
             "user_sub": user_sub,
@@ -5287,7 +5336,7 @@ def _handle_detect_csv(raw, theme, selected_theme, job_id, filename_hash, user_s
             "detections": detections,
             "clusters": {c["id"]: c["member_ids"] for c in clusters},
             "review": _csv_review_data(rows, clusters),
-            **({"term_blocks": indexed_texts} if ENABLE_MANUAL_TERMS else {}),
+            **_term_search_data(indexed_texts),
             "theme": theme,
             "filename_hash": filename_hash,
             "user_sub": user_sub,
@@ -5585,6 +5634,16 @@ def _checked_manual_zones(job: dict, raw: str) -> list[dict]:
     return checked
 
 
+def _term_search_data(indexed_texts: list) -> dict:
+    """D-092: the blocks a term is searched in and their index, kept with the
+    job when ENABLE_MANUAL_TERMS is true. Built here, in the analysis' child
+    process: normalizing and folding a long document takes seconds on one CPU
+    (manual_terms_cost.py), which must not land on the single worker."""
+    if not ENABLE_MANUAL_TERMS:
+        return {}
+    return {"term_blocks": indexed_texts, "term_index": manual_terms.TermIndex(indexed_texts)}
+
+
 def _review_shown_blocks(job: dict) -> set:
     """Blocks the review shows (same MAX_REVIEW_ROWS cut as the page and the API)."""
     review = job.get("review", {})
@@ -5599,9 +5658,13 @@ def _search_manual_term(job_id: str, job: dict, term: str) -> dict:
     masks exactly these intervals when the reviewer sends the id back.
     Occurrences inside a chart or SmartArt are not masked (the object is kept
     or removed whole): they make keeping it ask for the confirmation (EXT-83).
-    Returned: the occurrences of the blocks the review shows, with code point
-    and UTF-16 offsets like the extension's review zones; `hidden` counts those beyond the review cut,
-    masked all the same. The term itself is neither stored nor logged."""
+    Returned: the occurrences of the blocks the review shows, up to
+    MAX_TERM_OCCURRENCES_SHOWN, with code point and UTF-16 offsets like the
+    extension's review zones; `hidden` counts the others (beyond the review
+    cut or the shown limit), masked all the same and never refused. An
+    occurrence id is the term's serial and the occurrence's rank (12 hex):
+    nothing is stored per occurrence but its 12 compact bytes. The term itself
+    is neither stored nor logged."""
     if job.get("kind") not in ("docx", "csv") or "term_blocks" not in job:
         raise HTTPException(status_code=400, detail=STRINGS["manual_terms_not_supported"])
     if len(term) > MAX_TERM_CHARS:
@@ -5612,54 +5675,53 @@ def _search_manual_term(job_id: str, job: dict, term: str) -> dict:
     index = job.get("term_index")
     if index is None:
         index = job["term_index"] = manual_terms.TermIndex(job["term_blocks"])
-    try:
-        found = index.find(pattern, MAX_TERM_OCCURRENCES)
-    except manual_terms.TooManyOccurrences:
-        raise HTTPException(
-            status_code=400,
-            detail=STRINGS["manual_term_too_many"].format(max_occurrences=MAX_TERM_OCCURRENCES),
-        ) from None
-    if not found:
+    found = index.find(pattern)
+    blocks = [index.block(p) for p in found.positions]
+    objects = sorted({int(str(b).split(":", 1)[1]) for b in blocks if str(b).startswith("object:")})
+    in_text = manual_terms.Occurrences(*(array.array("I") for _ in range(3)))
+    for position, block, start, end in zip(found.positions, blocks, found.starts, found.ends, strict=True):
+        if not str(block).startswith("object:"):
+            in_text.positions.append(position)
+            in_text.starts.append(start)
+            in_text.ends.append(end)
+    if not len(found):
         raise HTTPException(status_code=400, detail=STRINGS["manual_term_not_found"])
-    in_text = [o for o in found if not str(o.block).startswith("object:")]
-    objects = sorted({int(str(o.block).split(":", 1)[1]) for o in found if str(o.block).startswith("object:")})
-    key = (frozenset((o.block, o.start, o.end) for o in in_text), tuple(objects))
+    digest = in_text.digest() + ",".join(map(str, objects)).encode()
     with _PENDING_JOBS_LOCK:
         terms = job.setdefault("manual_terms", {})
-        term_id = next((tid for tid, stored in terms.items() if stored["key"] == key), None)
+        term_id = next((tid for tid, stored in terms.items() if stored["digest"] == digest), None)
         if term_id is None:  # the same selection twice is the same term
             if len(terms) >= MAX_MANUAL_TERMS:
                 raise HTTPException(
                     status_code=400, detail=STRINGS["too_many_manual_terms"].format(max_terms=MAX_MANUAL_TERMS)
                 )
             term_id = uuid.uuid4().hex[:12]
-            terms[term_id] = {
-                "key": key,
-                "occurrences": {uuid.uuid4().hex[:12]: o for o in in_text},
-                "objects": objects,
-            }
+            terms[term_id] = {"serial": len(terms), "digest": digest, "occurrences": in_text, "objects": objects}
         stored = terms[term_id]
-    texts = dict(job["term_blocks"])
     shown = _review_shown_blocks(job)
     occurrences = []
-    for occurrence_id, o in stored["occurrences"].items():
-        if o.block in shown:
-            start16, end16 = manual_terms.utf16_offsets(texts[o.block], o.start, o.end)
+    kept: manual_terms.Occurrences = stored["occurrences"]
+    for rank, (position, start, end) in enumerate(zip(kept.positions, kept.starts, kept.ends, strict=True)):
+        if len(occurrences) >= MAX_TERM_OCCURRENCES_SHOWN:
+            break
+        block = index.block(position)
+        if block in shown:
+            start16, end16 = manual_terms.utf16_offsets(index.text(position), start, end)
             occurrences.append(
                 {
-                    "id": occurrence_id,
-                    "block": o.block,
-                    "start": o.start,
-                    "end": o.end,
+                    "id": f"{stored['serial']:04x}{rank:08x}",
+                    "block": block,
+                    "start": start,
+                    "end": end,
                     "start_utf16": start16,
                     "end_utf16": end16,
                 }
             )
-    log.info("Job %s : terme ajouté à la main, %d occurrence(s), %d objet(s)", job_id, len(in_text), len(objects))
+    log.info("Job %s : terme ajouté à la main, %d occurrence(s), %d objet(s)", job_id, len(kept), len(objects))
     return {
         "term_id": term_id,
-        "count": len(stored["occurrences"]),
-        "hidden": len(stored["occurrences"]) - len(occurrences),
+        "count": len(kept),
+        "hidden": len(kept) - len(occurrences),
         "occurrences": occurrences,
         "objects": objects,
     }
@@ -5667,11 +5729,11 @@ def _search_manual_term(job_id: str, job: dict, term: str) -> dict:
 
 def _checked_terms_and_objects(
     job: dict, term_ids: str, excluded_ids: str, kept_ids: str, confirmed_ids: str
-) -> tuple[list, set[int]]:
+) -> tuple[tuple[dict, int], set[int]]:
     """The reviewer's terms (D-092) and the objects kept (EXT-83), checked
     together: a term found in a kept object asks for its confirmation."""
-    term_intervals, term_objects = _checked_manual_terms(job, term_ids, excluded_ids)
-    return term_intervals, _checked_kept_objects(job, kept_ids, confirmed_ids, term_objects)
+    term_intervals, term_count, term_objects = _checked_manual_terms(job, term_ids, excluded_ids)
+    return (term_intervals, term_count), _checked_kept_objects(job, kept_ids, confirmed_ids, term_objects)
 
 
 def _requeue_incomplete(job_id: str, job: dict) -> None:
@@ -5682,14 +5744,15 @@ def _requeue_incomplete(job_id: str, job: dict) -> None:
     log.error("Job %s (%s) : un masquage demandé n'a pas été appliqué, rien n'est généré", job_id, job.get("kind"))
 
 
-def _checked_manual_terms(job: dict, term_ids: str, excluded_ids: str) -> tuple[list, frozenset[int]]:
-    """D-092, before the job leaves the queue: the terms the reviewer kept,
-    as the intervals to mask (minus the occurrences unchecked) and the
-    objects they appear in. An unknown term is refused, never ignored."""
+def _checked_manual_terms(job: dict, term_ids: str, excluded_ids: str) -> tuple[dict, int, frozenset[int]]:
+    """D-092, before the job leaves the queue: the terms the reviewer kept, as
+    the intervals to mask by block (minus the occurrences unchecked), their
+    number, and the objects they appear in. An unknown term is refused, never
+    ignored; an unknown occurrence id unchecks nothing (more is masked, never less)."""
     ids = {i for i in term_ids.split(",") if i}
     excluded = {i for i in excluded_ids.split(",") if i}
     if not ids:
-        return [], frozenset()
+        return {}, 0, frozenset()
     if job.get("kind") not in ("docx", "csv") or "term_blocks" not in job:
         raise HTTPException(status_code=400, detail=STRINGS["manual_terms_not_supported"])
     if len(ids) > MAX_MANUAL_TERMS:
@@ -5702,9 +5765,21 @@ def _checked_manual_terms(job: dict, term_ids: str, excluded_ids: str) -> tuple[
     terms = job.get("manual_terms", {})
     if not ids <= terms.keys():
         raise HTTPException(status_code=400, detail=STRINGS["manual_term_unknown"])
-    # An unknown occurrence id unchecks nothing: more is masked, never less.
-    intervals = [o for i in sorted(ids) for oid, o in terms[i]["occurrences"].items() if oid not in excluded]
-    return intervals, frozenset(index for i in ids for index in terms[i]["objects"])
+    index = job["term_index"]
+    by_block: dict = {}
+    count = 0
+    for term_id in sorted(ids):
+        stored = terms[term_id]
+        occurrences: manual_terms.Occurrences = stored["occurrences"]
+        prefix = f"{stored['serial']:04x}"
+        for rank, (position, start, end) in enumerate(
+            zip(occurrences.positions, occurrences.starts, occurrences.ends, strict=True)
+        ):
+            if excluded and f"{prefix}{rank:08x}" in excluded:
+                continue
+            by_block.setdefault(index.block(position), []).append((start, end))
+            count += 1
+    return by_block, count, frozenset(i for term_id in ids for i in terms[term_id]["objects"])
 
 
 def _apply_manual_redactions(doc: fitz.Document, manual_zones: list[dict]) -> int:
@@ -6045,12 +6120,6 @@ def _finalize_image_job(job: dict, job_id: str, excluded_set: set, manual_zones_
     return summary, output_path, manual_count
 
 
-def _term_detections(term_intervals: list) -> list[dict]:
-    """The occurrences of the reviewer's terms (D-092) as detections of type
-    MANUEL, merged with the others by _apply_text_redactions."""
-    return [{"block_id": o.block, "start": o.start, "end": o.end, "entity_type": "MANUEL"} for o in term_intervals]
-
-
 def _finalize_docx_job(
     job: dict,
     job_id: str,
@@ -6058,10 +6127,10 @@ def _finalize_docx_job(
     redacted_image_ids: set,
     *,
     kept_objects: set[int] | None = None,
-    term_intervals: list | None = None,
+    term_intervals: tuple[dict, int] | None = None,
 ) -> tuple[dict, Path, int]:
     non_excluded = [d for d in job["detections"] if d["id"] not in excluded_set]
-    merged_by_block, summary = _apply_text_redactions(non_excluded + _term_detections(term_intervals or []))
+    merged_by_block, summary = _apply_text_redactions(non_excluded, term_intervals)
     term_count = summary.get("MANUEL", 0)
 
     try:
@@ -6107,10 +6176,10 @@ def _finalize_docx_job(
 
 
 def _finalize_csv_job(
-    job: dict, job_id: str, excluded_set: set, term_intervals: list | None = None
+    job: dict, job_id: str, excluded_set: set, term_intervals: tuple[dict, int] | None = None
 ) -> tuple[dict, Path, int]:
     non_excluded = [d for d in job["detections"] if d["id"] not in excluded_set]
-    merged_by_block, summary = _apply_text_redactions(non_excluded + _term_detections(term_intervals or []))
+    merged_by_block, summary = _apply_text_redactions(non_excluded, term_intervals)
 
     try:
         rows = _parse_csv_rows(job["csv_text"], job["csv_delimiter"])
@@ -6355,9 +6424,9 @@ def _finalize_document_sync(
         **(
             {
                 "manual_terms": len({i for i in manual_term_ids.split(",") if i}),
-                "manual_term_occurrences": len(term_intervals),
+                "manual_term_occurrences": term_intervals[1],
             }
-            if term_intervals
+            if term_intervals[1]
             else {}
         ),
         **({"channel": channel} if channel else {}),

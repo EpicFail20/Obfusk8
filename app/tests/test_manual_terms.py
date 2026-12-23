@@ -14,8 +14,6 @@
 """Search of a term the reviewer adds by hand (D-092, manual_terms.py): the
 matching rules alone, without the document flow. Synthetic values only."""
 
-from typing import cast
-
 import pytest
 
 import manual_terms as mt
@@ -25,9 +23,9 @@ def _found(term: str, *texts: str) -> list[str]:
     """The text of every occurrence, in the ORIGINAL block, in order."""
     pattern = mt.compile_term(term)
     assert pattern is not None
-    blocks = dict(enumerate(texts))
-    index = mt.TermIndex(blocks.items())
-    return [blocks[cast(int, o.block)][o.start : o.end] for o in index.find(pattern, limit=100)]
+    index = mt.TermIndex(list(enumerate(texts)))
+    found = index.find(pattern)
+    return [index.text(p)[s:e] for p, s, e in zip(found.positions, found.starts, found.ends, strict=True)]
 
 
 @pytest.mark.parametrize(
@@ -69,7 +67,11 @@ def test_plusieurs_blocs_et_positions_d_origine() -> None:
     index = mt.TermIndex(list(enumerate(texts)))
     pattern = mt.compile_term("Mercier")
     assert pattern is not None
-    assert [(o.block, o.start, o.end) for o in index.find(pattern, limit=10)] == [(1, 10, 17), (3, 0, 7)]
+    found = index.find(pattern)
+    assert [(index.block(p), s, e) for p, s, e in zip(found.positions, found.starts, found.ends, strict=True)] == [
+        (1, 10, 17),
+        (3, 0, 7),
+    ]
 
 
 @pytest.mark.parametrize("term", ["", "   ", "a", "-", "'", "\u200b\u200b", "é\u200b"])
@@ -77,13 +79,15 @@ def test_terme_trop_court_refuse(term: str) -> None:
     assert mt.compile_term(term) is None
 
 
-def test_trop_d_occurrences_jamais_tronque() -> None:
-    index = mt.TermIndex([(0, "Ali " * 11)])
-    pattern = mt.compile_term("Ali")
+def test_terme_tres_frequent_jamais_refuse_ni_tronque() -> None:
+    """A patient's name hundreds of times in a long file: every occurrence, 12 compact bytes each."""
+    index = mt.TermIndex([(i, "Patient Ali Kader, revu par le service. " * 50) for i in range(100)])
+    pattern = mt.compile_term("Ali Kader")
     assert pattern is not None
-    assert len(index.find(pattern, limit=11)) == 11
-    with pytest.raises(mt.TooManyOccurrences):
-        index.find(pattern, limit=10)
+    found = index.find(pattern)
+    assert len(found) == 5000
+    assert len(found.positions.tobytes() + found.starts.tobytes() + found.ends.tobytes()) <= 5000 * 3 * 8
+    assert found.digest() == index.find(pattern).digest()
 
 
 def test_pas_de_regex_du_client() -> None:

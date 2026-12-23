@@ -180,7 +180,6 @@
   "manual_term_invalid": "Invalid search request.",
   "manual_term_too_long": "This text is too long to search ({max_chars} characters at most).",
   "manual_term_too_short": "Select at least two letters or digits.",
-  "manual_term_too_many": "This text appears more than {max_occurrences} times: select a more precise passage.",
   "manual_term_not_found": "This text does not appear in the document.",
   "too_many_manual_terms": "Too many texts added by hand ({max_terms} at most per document).",
   "manual_term_unknown": "A text added by hand is no longer known for this document: nothing is generated. Reload the review page.",
@@ -189,11 +188,12 @@
   "term_add_button": "Redact everywhere",
   "term_remove_button": "Cancel this text",
   "term_count": "{count} occurrence(s) redacted",
-  "term_hidden": "including {hidden} beyond the preview, redacted too",
+  "term_hidden": "including {hidden} not highlighted (beyond the preview or the first ones shown), redacted too",
   "term_objects": "This text also appears in a chart or a SmartArt: keeping it asks for your confirmation.",
   "term_images_note": "The document's images are not covered by this search: check them and tick those to redact.",
   "term_select_first": "Select a text in the document first.",
   "term_search_failed": "The search failed. Try again.",
+  "term_occurrence_label": "Text added by hand: redacted when checked",
   "finalize_failed_kept": "Generation failed; your review is kept. Try again.",
   "docx_object_term_confirm_label": "This object contains a text you asked to redact and cannot be redacted in part. I confirm keeping it."
 }

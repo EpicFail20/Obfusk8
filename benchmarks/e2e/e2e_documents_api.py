@@ -74,6 +74,7 @@ import re
 import sys
 import time
 import unicodedata
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -650,8 +651,6 @@ def term_docx() -> bytes:
 
 def docx_parts_text(final: bytes) -> str:
     """Every XML part of a DOCX, header included."""
-    import zipfile
-
     with zipfile.ZipFile(io.BytesIO(final)) as archive:
         return "\n".join(archive.read(n).decode("utf-8") for n in archive.namelist() if n.endswith(".xml"))
 
@@ -689,7 +688,11 @@ def flow_terms(token: str, session: requests.Session) -> None:
             huge = session.post(
                 f"{BASE_URL}/api/terms/{job}", json={"term": "x" * 9000}, headers=origin, timeout=60
             )
-            check("Termes web : plafond de 8 Kio à l'entrée (Traefik)", huge.status_code == 413, f"HTTP {huge.status_code}")
+            check(
+                "Termes web : plafond de 8 Kio à l'entrée (Traefik)",
+                huge.status_code == 413,
+                f"HTTP {huge.status_code}",
+            )
         kept = next((o["id"] for o in web_terms.get("occurrences", []) if o["block"] == free_block), "")
         finalized = session.post(
             f"{BASE_URL}/api/finalize",

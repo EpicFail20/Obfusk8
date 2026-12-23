@@ -33,9 +33,11 @@ The term is literal text, never a pattern (re.escape).
 Positions come back on the ORIGINAL block text (NormalizedText.to_original):
 an invisible character inside an occurrence is covered by it.
 
-Cost (measured on 2026-12-23, image of D-091): normalization and folding
-take about 0.75 s per million characters, once per job, at the first search
-(TermIndex); each search is then one regular expression scan.
+Cost (benchmarks/documents/manual_terms_cost.py, D-092 report): the index
+(normalization and folding of the whole document) is built once per job, in
+the analysis' child process (main.py), never on the worker; each search is
+then one regular expression scan, about 0.1 s for 2.5 million characters
+and 190 000 occurrences.
 
 Nothing of the term is kept: the index holds the document's own text (it
 goes with the job, D-015), a search returns positions only.
@@ -44,8 +46,10 @@ goes with the job, D-015), a search returns positions only.
 from __future__ import annotations
 
 import functools
+import hashlib
 import re
 import unicodedata
+from array import array
 from collections.abc import Hashable, Iterable
 from dataclasses import dataclass
 
@@ -57,15 +61,23 @@ MIN_TERM_ALNUM = 2
 _ALNUM = r"[^\W_]"
 
 
-class TooManyOccurrences(Exception):
-    """More occurrences than the caller accepts: the search is refused, never cut."""
-
-
 @dataclass(frozen=True)
-class Occurrence:
-    block: Hashable
-    start: int
-    end: int
+class Occurrences:
+    """Every occurrence of a term, compact (a patient's name may come back thousands of times in a long
+    file, and nothing is refused for it): the position of its block in the index, its start and end in
+    the ORIGINAL block text. 12 bytes an occurrence (unsigned 32-bit: a block position or an offset
+    never reaches 2**32 in a document the analysis accepted)."""
+
+    positions: array[int]
+    starts: array[int]
+    ends: array[int]
+
+    def __len__(self) -> int:
+        return len(self.positions)
+
+    def digest(self) -> bytes:
+        """Same occurrences, same digest: the same selection twice is the same term."""
+        return hashlib.sha256(self.positions.tobytes() + self.starts.tobytes() + self.ends.tobytes()).digest()
 
 
 @functools.lru_cache(maxsize=4096)
@@ -117,20 +129,25 @@ class TermIndex:
             # removed, replaced or recomposed): the same text is the identity map.
             self._blocks.append(_Block(block, text, fold(normalized.text), normalized.text != text))
 
-    def find(self, pattern: re.Pattern[str], limit: int) -> list[Occurrence]:
-        """Every occurrence, in document order, on the original texts; more
-        than `limit` raises TooManyOccurrences."""
-        found: list[Occurrence] = []
-        for block in self._blocks:
-            matches = list(pattern.finditer(block.folded))
-            if not matches:
-                continue
-            normalized = normalize_for_analysis(block.text) if block.shifted else None
-            for match in matches:
+    def block(self, position: int) -> Hashable:
+        return self._blocks[position].block
+
+    def text(self, position: int) -> str:
+        return self._blocks[position].text
+
+    def find(self, pattern: re.Pattern[str]) -> Occurrences:
+        """Every occurrence, in document order, on the original texts. No count is refused: the cost is
+        one scan of a text the detection already accepted (measured in the D-092 report)."""
+        found = Occurrences(array("I"), array("I"), array("I"))
+        for position, block in enumerate(self._blocks):
+            normalized = None
+            for match in pattern.finditer(block.folded):
+                if block.shifted and normalized is None:
+                    normalized = normalize_for_analysis(block.text)
                 start, end = normalized.to_original(*match.span()) if normalized else match.span()
-                found.append(Occurrence(block.block, start, end))
-                if len(found) > limit:
-                    raise TooManyOccurrences
+                found.positions.append(position)
+                found.starts.append(start)
+                found.ends.append(end)
         return found
 
 
