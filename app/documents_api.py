@@ -59,9 +59,11 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
 from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException
 
+from manual_terms import utf16_offsets
 from text_api import (
     REQUEST_ID_HEADER,
     TextApiConfigError,
@@ -86,6 +88,9 @@ _THEME_KEY = re.compile(r"[a-z0-9_-]{1,64}")
 # MAX_EXCLUDED_IDS (2000) cluster ids of 12 characters, quoted, comma (16
 # bytes each, 32 000), MAX_MANUAL_ZONES (500) zones of at most ~120 bytes
 # each (60 000), MAX_DOCX_IMAGES (100) indexes (400), envelope: < 96 KiB.
+# D-092 (DOCX/CSV, never with zones): MAX_MANUAL_TERMS (50) term ids and
+# MAX_EXCLUDED_IDS occurrence ids, 16 bytes each (32 800): a DOCX body stays
+# under 66 KiB.
 # 128 KiB leaves room for number formats. Must equal the Traefik
 # `docs-bodylimit` label of docker-compose.yml (double cap, CLAUDE.md §1).
 MAX_JSON_BODY_BYTES = 131072
@@ -155,8 +160,9 @@ class DocumentsApiDeps:
     # main._preview_image_sync: (job_id, page, request) -> PNG/JPEG response.
     preview: Callable[[str, int, Request], Response]
     # main._finalize_document_sync with channel="extension": (request, job_id,
-    # excluded_ids, manual_zones, redacted_image_ids) -> output description.
-    finalize: Callable[[Request, str, str, str, str, bool], dict[str, Any]]
+    # excluded_ids, manual_zones, redacted_image_ids, image_checked, kept_objects,
+    # confirmed_objects, manual_term_ids, excluded_term_occurrence_ids) -> output description.
+    finalize: Callable[[Request, str, str, str, str, bool, str, str, str, str], dict[str, Any]]
     # Image parts of a DOCX, in the review page's order: raw -> parts.
     docx_image_parts: Callable[[bytes], Sequence[Any]]
     document_user: Callable[[Request], str]
@@ -175,6 +181,9 @@ class DocumentsApiDeps:
     max_docx_images: int
     max_docx_image_preview_bytes: int
     preview_zoom: float
+    # main.manual_term_for (D-092): (job_id, request, term) -> the occurrences; None when
+    # ENABLE_MANUAL_TERMS is false (the route then answers like an unknown job).
+    search_term: Callable[[str, Request, str], dict[str, Any]] | None = None
 
 
 # --- request models ------------------------------------------------------------
@@ -220,6 +229,18 @@ class FinalizeRequest(BaseModel):
     # where something was detected must also be confirmed.
     kept_objects: list[Annotated[int, Field(ge=0, le=100_000)]] = Field(default_factory=list, max_length=10_000)
     confirmed_objects: list[Annotated[int, Field(ge=0, le=100_000)]] = Field(default_factory=list, max_length=10_000)
+    # D-092: the terms the reviewer added (ids from POST …/terms) and the occurrences unchecked.
+    manual_terms: list[_CLUSTER_ID] = Field(default_factory=list, max_length=100_000)
+    excluded_term_occurrences: list[_CLUSTER_ID] = Field(default_factory=list, max_length=100_000)
+
+
+class TermRequest(BaseModel):
+    """Body of POST /api/v1/documents/{job_id}/terms (D-092). The length is
+    checked against MAX_TERM_CHARS by main (400, same message as the web)."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    term: str = Field(max_length=10_000)
 
 
 # --- results owned by their user ------------------------------------------------
@@ -268,13 +289,6 @@ class _Results:
         now = time.time()
         for job_id in [k for k, r in self.by_job.items() if r.expires_at <= now]:
             del self.by_job[job_id]
-
-
-def _utf16_offsets(text: str, start: int, end: int) -> tuple[int, int]:
-    """Code point offsets -> UTF-16 offsets (JavaScript indexing)."""
-    prefix = text[:start]
-    head = len(prefix.encode("utf-16-le")) // 2
-    return head, head + len(text[start:end].encode("utf-16-le")) // 2
 
 
 class _DocumentsApi:
@@ -359,7 +373,7 @@ class _DocumentsApi:
             )
             zones = []
             for zone in review["zones"]:
-                start16, end16 = _utf16_offsets(texts[zone["block"]], zone["start"], zone["end"])
+                start16, end16 = utf16_offsets(texts[zone["block"]], zone["start"], zone["end"])
                 zones.append({**zone, "start_utf16": start16, "end_utf16": end16})
             review["zones"] = zones
         if kind == "docx":
@@ -379,7 +393,7 @@ class _DocumentsApi:
                     "zones": [
                         {**zone, **dict(zip(("start_utf16", "end_utf16"), offsets, strict=True))}
                         for zone in item["zones"]
-                        for offsets in [_utf16_offsets(item["text"], zone["start"], zone["end"])]
+                        for offsets in [utf16_offsets(item["text"], zone["start"], zone["end"])]
                     ],
                 }
                 for item in review["objects"]
@@ -393,6 +407,8 @@ class _DocumentsApi:
             "job_id": job_id,
             "kind": kind,
             "theme": job["theme"] or None,
+            # D-092: POST …/terms works for this job (DOCX/CSV with ENABLE_MANUAL_TERMS=true).
+            "term_search": "term_blocks" in job,
             "expires_in_seconds": remaining,
             "unlocated": dict(sorted(warning.items())),
             **review,
@@ -487,9 +503,10 @@ class _DocumentsApi:
 
     # --- finalization and result --------------------------------------------
 
-    async def _read_json(self, request: Request) -> FinalizeRequest:
+    async def _read_json[B: BaseModel](self, request: Request, model: type[B]) -> B:
         """Body read up to MAX_JSON_BODY_BYTES (the application's own cap,
-        like Traefik's), then validated strictly."""
+        like Traefik's), then validated strictly. A validation error never
+        quotes the body (a term is content)."""
         strings = self.deps.strings
         if request.headers.get("content-type", "").split(";")[0].strip() != "application/json":
             raise DocumentsApiError(400, "invalid_request", strings["documents_api_invalid_request"])
@@ -499,7 +516,7 @@ class _DocumentsApi:
             if len(body) > MAX_JSON_BODY_BYTES:
                 raise DocumentsApiError(413, "too_large", strings["documents_api_body_too_large"])
         try:
-            return FinalizeRequest.model_validate_json(bytes(body))
+            return model.model_validate_json(bytes(body))
         except ValidationError as exc:
             raise DocumentsApiError(400, "invalid_request", strings["documents_api_invalid_request"]) from exc
 
@@ -557,7 +574,7 @@ class _DocumentsApi:
         async def handle(request_id: str) -> Response:
             user = self._guard(request, changes_state=True)
             job_id = self._job_id(request.path_params["job_id"])
-            payload = await self._read_json(request)
+            payload = await self._read_json(request, FinalizeRequest)
             job = self.deps.pending_job(job_id, request, False)
             excluded, zones, images = self._form_fields(job, payload)
             out = await self.deps.run_document_work(
@@ -570,6 +587,8 @@ class _DocumentsApi:
                 payload.image_checked,
                 ",".join(map(str, sorted(set(payload.kept_objects)))),
                 ",".join(map(str, sorted(set(payload.confirmed_objects)))),
+                ",".join(sorted(set(payload.manual_terms))),
+                ",".join(sorted(set(payload.excluded_term_occurrences))),
             )
             source: Path = out["output_path"]
             self.deps.results_dir.mkdir(mode=0o700, exist_ok=True)
@@ -596,6 +615,21 @@ class _DocumentsApi:
             )
 
         return await self._run(request, "finalize", handle)
+
+    async def terms(self, request: Request) -> Response:
+        """D-092: the occurrences of a term the reviewer selected in a DOCX or
+        CSV under review; the term travels in the body, never in the URL."""
+
+        async def handle(request_id: str) -> Response:
+            self._guard(request, changes_state=True)
+            job_id = self._job_id(request.path_params["job_id"])
+            if self.deps.search_term is None:
+                raise self._not_found()
+            payload = await self._read_json(request, TermRequest)
+            found = await run_in_threadpool(self.deps.search_term, job_id, request, payload.term)
+            return JSONResponse(content=found)
+
+        return await self._run(request, "terms", handle)
 
     def _delete_result(self, job_id: str, user: str) -> None:
         """Background task of the download: the result goes at the first
@@ -705,6 +739,7 @@ def create_router(deps: DocumentsApiDeps) -> APIRouter:
     router.add_api_route("/{job_id}/pages/{page:int}", api.page, methods=["GET"])
     router.add_api_route("/{job_id}/images/{index:int}", api.image, methods=["GET"])
     router.add_api_route("/{job_id}/finalize", api.finalize, methods=["POST"])
+    router.add_api_route("/{job_id}/terms", api.terms, methods=["POST"])
     router.add_api_route("/{job_id}/result", api.result, methods=["GET"])
     router.add_api_route("/{job_id}/result/pages/{page:int}", api.result_page, methods=["GET"])
     return router

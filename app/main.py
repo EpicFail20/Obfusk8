@@ -44,6 +44,7 @@ possible hardening pass.
 
 import asyncio
 import csv
+import functools
 import hashlib
 import base64
 import hmac
@@ -82,6 +83,7 @@ import docx_objects
 import audit_access
 import events_api
 import hidden_content
+import manual_terms
 import pdf_pages
 from antivirus import AntivirusUnavailableError, get_scanner, is_av_enforced
 from docx import Document as WordDocument
@@ -92,6 +94,7 @@ from lxml import etree
 from PIL import Image, ImageDraw, ImageOps, ImageStat, UnidentifiedImageError as PILUnidentifiedImageError
 from fastapi import APIRouter, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from branding import install_branding
 from supervision import Alert, AlertSeverity, get_alert_sink
@@ -122,6 +125,25 @@ ENABLE_JOB_CANCEL = text_api._env_bool(os.environ, "ENABLE_JOB_CANCEL", True)
 # Cancellation carries no body; same cap as the edge (cancel-bodylimit in
 # docker-compose.yml): anything larger is not a request from the review page.
 MAX_CANCEL_BODY_BYTES = 4096
+# D-092: the reviewer adds a term the detection missed in a DOCX or a CSV
+# (POST /api/terms/{job_id}, and the extension's /api/v1/documents/{id}/terms);
+# every occurrence is masked (manual_terms.py). Disabled by default (CLAUDE.md
+# §3); when false the routes answer like missing routes and the review pages
+# are unchanged.
+ENABLE_MANUAL_TERMS = text_api._env_bool(os.environ, "ENABLE_MANUAL_TERMS", False)
+# A body {"term": "..."} of at most MAX_TERM_CHARS characters (12 bytes each
+# at worst, JSON-escaped) fits well under 8 KiB; same cap as the edge
+# (terms-bodylimit in docker-compose.yml).
+MAX_TERMS_BODY_BYTES = 8192
+# Terms per document: a reviewer adds a handful; beyond, the detection or the
+# document is the problem, not the review (refused with a message, never cut).
+MAX_MANUAL_TERMS = int(os.environ.get("MAX_MANUAL_TERMS", "50"))
+# A name, an identifier, an address line: 200 characters is plenty.
+MAX_TERM_CHARS = int(os.environ.get("MAX_TERM_CHARS", "200"))
+# Occurrences of one term: more is refused (asks for a longer selection),
+# never truncated; same order as MAX_EXCLUDED_IDS, the other per-zone list
+# the review sends back.
+MAX_TERM_OCCURRENCES = int(os.environ.get("MAX_TERM_OCCURRENCES", "2000"))
 
 
 def _application_origin(app_domain: str) -> str | None:
@@ -1238,6 +1260,8 @@ class _RequestBodyLimitMiddleware:
         limit = MAX_REQUEST_BODY_BYTES  # read on every request (overridable in tests)
         if ENABLE_JOB_CANCEL and scope.get("path", "").startswith("/api/cancel/"):
             limit = MAX_CANCEL_BODY_BYTES  # bodiless route (EXT-51), same cap as cancel-bodylimit
+        if ENABLE_MANUAL_TERMS and scope.get("path", "").startswith("/api/terms/"):
+            limit = MAX_TERMS_BODY_BYTES  # D-092, same cap as terms-bodylimit
 
         declared = None
         for name, value in scope.get("headers", []):
@@ -2975,7 +2999,14 @@ def _build_docx_objects_review_section(objects: list[dict]) -> str:
             f'<p class="docx-object-confirm" hidden style="color:#842029;"><label><input type="checkbox" required '
             f'data-object="{item["index"]}"> {html.escape(STRINGS["docx_object_confirm_label"])}</label></p>'
             if item["zones"]
-            else ""
+            else (
+                # D-092: asked only once a term the reviewer added appears in this object.
+                f'<p class="docx-object-confirm" data-term-only="1" hidden style="color:#842029;"><label>'
+                f'<input type="checkbox" required data-object="{item["index"]}"> '
+                f"{html.escape(STRINGS['docx_object_term_confirm_label'])}</label></p>"
+                if ENABLE_MANUAL_TERMS
+                else ""
+            )
         )
         cards.append(
             f'<div class="docx-object" style="border-top:1px solid #ddd; padding:8px 0;">'
@@ -2993,16 +3024,18 @@ def _build_docx_objects_review_section(objects: list[dict]) -> str:
     """
 
 
-def _checked_kept_objects(job: dict, kept_ids: str, confirmed_ids: str) -> set[int]:
+def _checked_kept_objects(
+    job: dict, kept_ids: str, confirmed_ids: str, term_objects: frozenset[int] = frozenset()
+) -> set[int]:
     """The objects to keep, refused (400) when unknown, or when something was
-    detected in one of them and the reviewer did not confirm it: never the
-    browser's word alone."""
+    detected in one of them, or a term the reviewer added appears in it
+    (D-092), and the reviewer did not confirm it: never the browser's word alone."""
     objects = {str(item["index"]): item for item in job.get("review", {}).get("objects", [])}
     kept = {i for i in kept_ids.split(",") if i}
     confirmed = {i for i in confirmed_ids.split(",") if i}
     if not kept <= objects.keys():
         raise HTTPException(status_code=400, detail=STRINGS["docx_object_unknown"])
-    if any(objects[i]["zones"] and i not in confirmed for i in kept):
+    if any((objects[i]["zones"] or int(i) in term_objects) and i not in confirmed for i in kept):
         raise HTTPException(status_code=400, detail=STRINGS["docx_object_confirmation_required"])
     return {int(i) for i in kept}
 
@@ -3775,6 +3808,211 @@ def _cancel_job_controls(job_id: str) -> str:
         </script>"""
 
 
+def _finalize_script() -> str:
+    """Finalization of both review pages by fetch (D-092): on success the
+    result page replaces the review, as the form did; on a refusal or an
+    error the message shows ABOVE the review, which stays as the reviewer
+    left it (exclusions, zones, terms), and the job is still pending
+    (refusals happen before it leaves the queue; a redaction that cannot be
+    applied puts it back). Errors come as JSON (Accept), success as the
+    usual result page (format=html)."""
+    return f"""
+      <p id="finalize-error" role="alert" hidden style="position:fixed; top:8px; left:50%;
+         transform:translateX(-50%); max-width:860px; z-index:20; color:#842029; background:#f8d7da;
+         border:1px solid #f5c2c7; padding:10px 14px; border-radius:4px;"></p>
+      <script>
+        async function postFinalize() {{
+          const form = document.getElementById('finalize-form');
+          const button = form.querySelector('button');
+          const banner = document.getElementById('finalize-error');
+          banner.hidden = true;
+          button.disabled = true;
+          try {{
+            const response = await fetch(form.action, {{
+              method: 'POST', credentials: 'same-origin',
+              headers: {{'Accept': 'application/json'}}, body: new FormData(form)
+            }});
+            if (response.ok) {{
+              const page = await response.text();
+              document.open(); document.write(page); document.close();
+              return;
+            }}
+            const data = await response.json().catch(() => ({{}}));
+            banner.textContent = typeof data.detail === 'string' ? data.detail
+                                 : {_js_string(STRINGS["finalize_failed_kept"])};
+          }} catch (error) {{
+            banner.textContent = {_js_string(STRINGS["finalize_failed_kept"])};
+          }}
+          banner.hidden = false;
+          button.disabled = false;
+        }}
+      </script>"""
+
+
+def _manual_terms_panel(job_id: str, images_note: bool) -> str:
+    """D-092: the tool to redact a text the detection missed, on the DOCX and
+    CSV review pages, when ENABLE_MANUAL_TERMS is true. The reviewer selects
+    a text, the server searches it (POST /api/terms/{job_id}, term in the
+    body) and returns the occurrences it will mask; each is highlighted and
+    can be unchecked, the whole term cancelled. Nothing is searched in the
+    browser: what is highlighted is what the server masks. The term is shown
+    only on this page (textContent, never HTML), never sent back: the
+    finalization carries term and occurrence ids."""
+    if not ENABLE_MANUAL_TERMS:
+        return ""
+    texts = {
+        key: STRINGS[f"term_{key}"]
+        for key in ("count", "hidden", "objects", "select_first", "search_failed", "remove_button")
+    }
+    note = (
+        f'<p style="margin:4px 0; font-size:0.9em; color:#664d03;">{html.escape(STRINGS["term_images_note"])}</p>'
+        if images_note
+        else ""
+    )
+    return f"""
+        <div id="manual-terms" style="border:1px solid #ddd; border-radius:4px; padding:8px 12px; margin:8px 0;">
+          <strong>{html.escape(STRINGS["term_tool_heading"])}</strong>
+          <p style="margin:4px 0; font-size:0.9em;">{html.escape(STRINGS["term_tool_help"])}</p>
+          {note}
+          <button type="button" id="add-term" onmousedown="event.preventDefault()" onclick="addTerm()">
+            {html.escape(STRINGS["term_add_button"])}</button>
+          <span id="term-status" role="status" style="margin-left:8px; color:#842029;"></span>
+          <ul id="term-list" style="margin:6px 0; padding-left:20px;"></ul>
+          <input type="hidden" form="finalize-form" id="manual_term_ids" name="manual_term_ids" value="">
+          <input type="hidden" form="finalize-form" id="excluded_term_occurrence_ids"
+                 name="excluded_term_occurrence_ids" value="">
+        </div>
+        <style>
+          .term-occurrence {{ background: rgba(220, 40, 40, 0.25); border-bottom: 2px solid #8a1c1c; cursor: pointer; }}
+          .term-occurrence.excluded {{ background: rgba(40, 170, 40, 0.12); border-bottom: 2px dashed #2e7d32; }}
+        </style>
+        <script>
+          const TERM_TEXT = {json.dumps(texts).replace("</", "<\\/")};
+          const TERMS = {{}};
+          function termStatus(text) {{ document.getElementById('term-status').textContent = text || ''; }}
+          function textNodes(block) {{
+            const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, {{
+              acceptNode: node => node.parentElement.closest('.doc-block-label')
+                ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+            }});
+            const nodes = [];
+            while (walker.nextNode()) nodes.push(walker.currentNode);
+            return nodes;
+          }}
+          function markOccurrence(termId, occurrence) {{
+            const block = document.querySelector(`[data-block="${{CSS.escape(String(occurrence.block))}}"]`);
+            if (!block) return;
+            let position = 0;
+            for (const node of textNodes(block)) {{
+              const length = node.data.length;
+              const from = Math.max(occurrence.start_utf16, position);
+              const to = Math.min(occurrence.end_utf16, position + length);
+              if (from < to) {{
+                const middle = node.splitText(from - position);
+                middle.splitText(to - from);
+                const mark = document.createElement('mark');
+                mark.className = 'term-occurrence';
+                mark.dataset.occurrence = occurrence.id;
+                mark.dataset.term = termId;
+                mark.addEventListener('click', event => {{
+                  event.stopPropagation();
+                  toggleOccurrence(occurrence.id);
+                }});
+                middle.replaceWith(mark);
+                mark.appendChild(middle);
+              }}
+              position += length;
+            }}
+          }}
+          function toggleOccurrence(id) {{
+            const marks = document.querySelectorAll(`.term-occurrence[data-occurrence="${{id}}"]`);
+            const excluded = !marks[0].classList.contains('excluded');
+            marks.forEach(mark => mark.classList.toggle('excluded', excluded));
+          }}
+          function removeTerm(termId) {{
+            document.querySelectorAll(`.term-occurrence[data-term="${{termId}}"]`).forEach(mark => {{
+              const parent = mark.parentNode;
+              mark.replaceWith(...mark.childNodes);
+              parent.normalize();
+            }});
+            delete TERMS[termId];
+            renderTerms();
+          }}
+          function renderTerms() {{
+            const list = document.getElementById('term-list');
+            list.replaceChildren();
+            for (const [termId, term] of Object.entries(TERMS)) {{
+              const item = document.createElement('li');
+              const label = document.createElement('strong');
+              label.textContent = '"' + term.label + '"';
+              let detail = ' ' + TERM_TEXT.count.replace('{{count}}', term.count);
+              if (term.hidden) detail += ' (' + TERM_TEXT.hidden.replace('{{hidden}}', term.hidden) + ')';
+              if (term.objects.length) detail += '. ' + TERM_TEXT.objects;
+              const cancel = document.createElement('button');
+              cancel.type = 'button';
+              cancel.textContent = TERM_TEXT.remove_button;
+              cancel.addEventListener('click', () => removeTerm(termId));
+              item.append(label, document.createTextNode(detail + ' '), cancel);
+              list.appendChild(item);
+            }}
+            document.getElementById('manual_term_ids').value = Object.keys(TERMS).join(',');
+            toggleObjectTerms();
+          }}
+          async function addTerm() {{
+            const selection = window.getSelection();
+            const term = selection ? selection.toString().trim() : '';
+            if (!term) {{ termStatus(TERM_TEXT.select_first); return; }}
+            termStatus('');
+            try {{
+              const response = await fetch('/api/terms/{job_id}', {{
+                method: 'POST', credentials: 'same-origin',
+                headers: {{'Content-Type': 'application/json', 'Accept': 'application/json'}},
+                body: JSON.stringify({{term}})
+              }});
+              const data = await response.json().catch(() => ({{}}));
+              if (!response.ok) {{
+                termStatus(typeof data.detail === 'string' ? data.detail : TERM_TEXT.search_failed);
+                return;
+              }}
+              selection.removeAllRanges();
+              if (TERMS[data.term_id]) return;
+              TERMS[data.term_id] = {{
+                label: term.slice(0, 80), count: data.count, hidden: data.hidden, objects: data.objects
+              }};
+              data.occurrences.forEach(occurrence => markOccurrence(data.term_id, occurrence));
+              renderTerms();
+            }} catch (error) {{
+              termStatus(TERM_TEXT.search_failed);
+            }}
+          }}
+          // Replaces the page's own toggleObject (defined later, hence on DOMContentLoaded): a kept
+          // object asks for the confirmation when something was detected in it or a term added
+          // here appears in it (D-092).
+          function toggleObjectTerms(box) {{
+            const termObjects = new Set(Object.values(TERMS).flatMap(term => term.objects).map(String));
+            document.querySelectorAll('.docx-object').forEach(card => {{
+              const remove = card.querySelector('.docx-object-remove');
+              const confirmation = card.querySelector('.docx-object-confirm');
+              if (!confirmation) return;
+              const needed = !confirmation.dataset.termOnly || termObjects.has(remove.dataset.object);
+              const show = !remove.checked && needed;
+              if (confirmation.hidden !== !show || (box && box === remove)) {{
+                confirmation.querySelector('input').checked = false;
+              }}
+              confirmation.hidden = !show;
+            }});
+          }}
+          document.addEventListener('DOMContentLoaded', () => {{
+            window.toggleObject = toggleObjectTerms;
+            document.getElementById('finalize-form').addEventListener('formdata', event => {{
+              const unchecked = Array.from(document.querySelectorAll('.term-occurrence.excluded'))
+                                     .map(mark => mark.dataset.occurrence);
+              event.formData.set('excluded_term_occurrence_ids', Array.from(new Set(unchecked)).join(','));
+            }});
+          }});
+        </script>"""
+
+
 def _build_text_review_page(
     job_id: str, total_detections: int, blocks_html: str, extra_note: str = "", images_html: str = ""
 ) -> HTMLResponse:
@@ -3867,9 +4105,10 @@ def _build_text_review_page(
           const redactedImages = Array.from(document.querySelectorAll('.docx-image-checkbox:checked'))
                                        .map(el => el.dataset.imageId);
           document.getElementById('redacted_image_ids').value = redactedImages.join(',');
-          document.getElementById('finalize-form').submit();
+          postFinalize();
         }}
       </script>
+      {_finalize_script()}
     </body>
     </html>
     """)
@@ -4777,9 +5016,10 @@ def _build_pixel_review_page(
           document.getElementById('manual_zones').value = JSON.stringify(
             manualZones.map(({{page, x0, y0, x1, y1}}) => ({{page, rect: [x0, y0, x1, y1]}}))
           );
-          document.getElementById('finalize-form').submit();
+          postFinalize();
         }}
       </script>
+      {_finalize_script()}
     </body>
     </html>
     """)
@@ -4948,6 +5188,7 @@ def _handle_detect_docx(raw, theme, selected_theme, job_id, filename_hash, user_
             "detections": detections,
             "clusters": {c["id"]: c["member_ids"] for c in clusters},
             "review": _docx_review_data(blocks, block_texts, clusters, document, objects_review),
+            **({"term_blocks": indexed_texts} if ENABLE_MANUAL_TERMS else {}),
             "theme": theme,
             "filename_hash": filename_hash,
             "user_sub": user_sub,
@@ -4984,7 +5225,10 @@ def _handle_detect_docx(raw, theme, selected_theme, job_id, filename_hash, user_
         rendered = _render_highlighted_text(text, clusters_by_block.get(block_id, []))
         label_text = STRINGS.get(f"docx_block_label_{label}", label)
         label_html = f'<span class="doc-block-label">{html.escape(label_text)}</span>' if label != "body" else ""
-        blocks_html_parts.append(f'<div class="doc-block">{label_html}{rendered}</div>')
+        blocks_html_parts.append(
+            f'<div class="doc-block"{f" data-block={chr(34)}{block_id}{chr(34)}" if ENABLE_MANUAL_TERMS else ""}>'
+            f"{label_html}{rendered}</div>"
+        )
         rendered_count += 1
 
     limitation_note = (
@@ -5003,7 +5247,7 @@ def _handle_detect_docx(raw, theme, selected_theme, job_id, filename_hash, user_
         job_id=job_id,
         total_detections=len(clusters),
         blocks_html="".join(blocks_html_parts),
-        extra_note=limitation_note,
+        extra_note=limitation_note + _manual_terms_panel(job_id, images_note=True),
         images_html=images_html,
     )
 
@@ -5043,6 +5287,7 @@ def _handle_detect_csv(raw, theme, selected_theme, job_id, filename_hash, user_s
             "detections": detections,
             "clusters": {c["id"]: c["member_ids"] for c in clusters},
             "review": _csv_review_data(rows, clusters),
+            **({"term_blocks": indexed_texts} if ENABLE_MANUAL_TERMS else {}),
             "theme": theme,
             "filename_hash": filename_hash,
             "user_sub": user_sub,
@@ -5073,7 +5318,8 @@ def _handle_detect_csv(raw, theme, selected_theme, job_id, filename_hash, user_s
         cells_html = []
         for col_idx, cell in enumerate(row):
             rendered = _render_highlighted_text(cell, clusters_by_block.get(f"{row_idx}:{col_idx}", []))
-            cells_html.append(f'<td style="border:1px solid #ddd; padding:4px 8px;">{rendered}</td>')
+            cell_attr = f' data-block="{row_idx}:{col_idx}"' if ENABLE_MANUAL_TERMS else ""
+            cells_html.append(f'<td style="border:1px solid #ddd; padding:4px 8px;"{cell_attr}>{rendered}</td>')
         table_rows_html.append(f"<tr>{''.join(cells_html)}</tr>")
 
     table_html = (
@@ -5093,7 +5339,7 @@ def _handle_detect_csv(raw, theme, selected_theme, job_id, filename_hash, user_s
         job_id=job_id,
         total_detections=len(clusters),
         blocks_html=table_html,
-        extra_note=truncation_note,
+        extra_note=truncation_note + _manual_terms_panel(job_id, images_note=False),
     )
 
 
@@ -5337,6 +5583,128 @@ def _checked_manual_zones(job: dict, raw: str) -> list[dict]:
         # Drawn from right to left or bottom to top: ordered, else the rectangle would be empty for PyMuPDF.
         checked.append({"page": page, "rect": [float(x0), float(y0), float(x1), float(y1)]})
     return checked
+
+
+def _review_shown_blocks(job: dict) -> set:
+    """Blocks the review shows (same MAX_REVIEW_ROWS cut as the page and the API)."""
+    review = job.get("review", {})
+    if job["kind"] == "docx":
+        return {block["id"] for block in review.get("blocks", [])}
+    return {f"{r}:{c}" for r, row in enumerate(review.get("rows", [])) for c in range(len(row))}
+
+
+def _search_manual_term(job_id: str, job: dict, term: str) -> dict:
+    """D-092: every occurrence of `term` in a DOCX or CSV under review
+    (manual_terms.py), kept with the job under a term id; the finalization
+    masks exactly these intervals when the reviewer sends the id back.
+    Occurrences inside a chart or SmartArt are not masked (the object is kept
+    or removed whole): they make keeping it ask for the confirmation (EXT-83).
+    Returned: the occurrences of the blocks the review shows, with code point
+    and UTF-16 offsets like the extension's review zones; `hidden` counts those beyond the review cut,
+    masked all the same. The term itself is neither stored nor logged."""
+    if job.get("kind") not in ("docx", "csv") or "term_blocks" not in job:
+        raise HTTPException(status_code=400, detail=STRINGS["manual_terms_not_supported"])
+    if len(term) > MAX_TERM_CHARS:
+        raise HTTPException(status_code=400, detail=STRINGS["manual_term_too_long"].format(max_chars=MAX_TERM_CHARS))
+    pattern = manual_terms.compile_term(term)
+    if pattern is None:
+        raise HTTPException(status_code=400, detail=STRINGS["manual_term_too_short"])
+    index = job.get("term_index")
+    if index is None:
+        index = job["term_index"] = manual_terms.TermIndex(job["term_blocks"])
+    try:
+        found = index.find(pattern, MAX_TERM_OCCURRENCES)
+    except manual_terms.TooManyOccurrences:
+        raise HTTPException(
+            status_code=400,
+            detail=STRINGS["manual_term_too_many"].format(max_occurrences=MAX_TERM_OCCURRENCES),
+        ) from None
+    if not found:
+        raise HTTPException(status_code=400, detail=STRINGS["manual_term_not_found"])
+    in_text = [o for o in found if not str(o.block).startswith("object:")]
+    objects = sorted({int(str(o.block).split(":", 1)[1]) for o in found if str(o.block).startswith("object:")})
+    key = (frozenset((o.block, o.start, o.end) for o in in_text), tuple(objects))
+    with _PENDING_JOBS_LOCK:
+        terms = job.setdefault("manual_terms", {})
+        term_id = next((tid for tid, stored in terms.items() if stored["key"] == key), None)
+        if term_id is None:  # the same selection twice is the same term
+            if len(terms) >= MAX_MANUAL_TERMS:
+                raise HTTPException(
+                    status_code=400, detail=STRINGS["too_many_manual_terms"].format(max_terms=MAX_MANUAL_TERMS)
+                )
+            term_id = uuid.uuid4().hex[:12]
+            terms[term_id] = {
+                "key": key,
+                "occurrences": {uuid.uuid4().hex[:12]: o for o in in_text},
+                "objects": objects,
+            }
+        stored = terms[term_id]
+    texts = dict(job["term_blocks"])
+    shown = _review_shown_blocks(job)
+    occurrences = []
+    for occurrence_id, o in stored["occurrences"].items():
+        if o.block in shown:
+            start16, end16 = manual_terms.utf16_offsets(texts[o.block], o.start, o.end)
+            occurrences.append(
+                {
+                    "id": occurrence_id,
+                    "block": o.block,
+                    "start": o.start,
+                    "end": o.end,
+                    "start_utf16": start16,
+                    "end_utf16": end16,
+                }
+            )
+    log.info("Job %s : terme ajouté à la main, %d occurrence(s), %d objet(s)", job_id, len(in_text), len(objects))
+    return {
+        "term_id": term_id,
+        "count": len(stored["occurrences"]),
+        "hidden": len(stored["occurrences"]) - len(occurrences),
+        "occurrences": occurrences,
+        "objects": objects,
+    }
+
+
+def _checked_terms_and_objects(
+    job: dict, term_ids: str, excluded_ids: str, kept_ids: str, confirmed_ids: str
+) -> tuple[list, set[int]]:
+    """The reviewer's terms (D-092) and the objects kept (EXT-83), checked
+    together: a term found in a kept object asks for its confirmation."""
+    term_intervals, term_objects = _checked_manual_terms(job, term_ids, excluded_ids)
+    return term_intervals, _checked_kept_objects(job, kept_ids, confirmed_ids, term_objects)
+
+
+def _requeue_incomplete(job_id: str, job: dict) -> None:
+    """D-092: a redaction that could not be applied gives the job back to the queue."""
+    with _PENDING_JOBS_LOCK:
+        PENDING_JOBS[job_id] = job
+        metrics.PENDING_JOBS.set(len(PENDING_JOBS))
+    log.error("Job %s (%s) : un masquage demandé n'a pas été appliqué, rien n'est généré", job_id, job.get("kind"))
+
+
+def _checked_manual_terms(job: dict, term_ids: str, excluded_ids: str) -> tuple[list, frozenset[int]]:
+    """D-092, before the job leaves the queue: the terms the reviewer kept,
+    as the intervals to mask (minus the occurrences unchecked) and the
+    objects they appear in. An unknown term is refused, never ignored."""
+    ids = {i for i in term_ids.split(",") if i}
+    excluded = {i for i in excluded_ids.split(",") if i}
+    if not ids:
+        return [], frozenset()
+    if job.get("kind") not in ("docx", "csv") or "term_blocks" not in job:
+        raise HTTPException(status_code=400, detail=STRINGS["manual_terms_not_supported"])
+    if len(ids) > MAX_MANUAL_TERMS:
+        raise HTTPException(status_code=400, detail=STRINGS["too_many_manual_terms"].format(max_terms=MAX_MANUAL_TERMS))
+    if len(excluded) > MAX_EXCLUDED_IDS:
+        raise HTTPException(
+            status_code=400,
+            detail=STRINGS["too_many_excluded_zones"].format(count=len(excluded), max_ids=MAX_EXCLUDED_IDS),
+        )
+    terms = job.get("manual_terms", {})
+    if not ids <= terms.keys():
+        raise HTTPException(status_code=400, detail=STRINGS["manual_term_unknown"])
+    # An unknown occurrence id unchecks nothing: more is masked, never less.
+    intervals = [o for i in sorted(ids) for oid, o in terms[i]["occurrences"].items() if oid not in excluded]
+    return intervals, frozenset(index for i in ids for index in terms[i]["objects"])
 
 
 def _apply_manual_redactions(doc: fitz.Document, manual_zones: list[dict]) -> int:
@@ -5677,19 +6045,33 @@ def _finalize_image_job(job: dict, job_id: str, excluded_set: set, manual_zones_
     return summary, output_path, manual_count
 
 
+def _term_detections(term_intervals: list) -> list[dict]:
+    """The occurrences of the reviewer's terms (D-092) as detections of type
+    MANUEL, merged with the others by _apply_text_redactions."""
+    return [{"block_id": o.block, "start": o.start, "end": o.end, "entity_type": "MANUEL"} for o in term_intervals]
+
+
 def _finalize_docx_job(
-    job: dict, job_id: str, excluded_set: set, redacted_image_ids: set, kept_objects: set[int] | None = None
+    job: dict,
+    job_id: str,
+    excluded_set: set,
+    redacted_image_ids: set,
+    *,
+    kept_objects: set[int] | None = None,
+    term_intervals: list | None = None,
 ) -> tuple[dict, Path, int]:
     non_excluded = [d for d in job["detections"] if d["id"] not in excluded_set]
-    merged_by_block, summary = _apply_text_redactions(non_excluded)
+    merged_by_block, summary = _apply_text_redactions(non_excluded + _term_detections(term_intervals or []))
+    term_count = summary.get("MANUEL", 0)
 
     try:
         document = WordDocument(io.BytesIO(job["raw_docx"]))
         blocks, note_parts = _iter_docx_paragraphs(document)
         for block_id, intervals in merged_by_block.items():
-            if 0 <= block_id < len(blocks):
-                _, paragraph, _ = blocks[block_id]
-                _apply_docx_paragraph_redactions(paragraph, intervals)
+            if not 0 <= block_id < len(blocks):
+                raise _RedactionIncomplete  # D-092: a zone that cannot be applied blocks, never skipped
+            _, paragraph, _ = blocks[block_id]
+            _apply_docx_paragraph_redactions(paragraph, intervals)
 
         # Structural zones removed entirely rather than redacted
         # (see _wipe_comments/_wipe_core_properties): only at
@@ -5713,7 +6095,7 @@ def _finalize_docx_job(
         theme_slug = re.sub(r"[^a-zA-Z0-9_-]", "_", theme) if theme else "document"
         output_path = WORKDIR / f"{job_id}-{theme_slug}-anonymise.docx"
         document.save(output_path)
-    except HTTPException:
+    except (HTTPException, _RedactionIncomplete):
         raise
     except Exception as exc:
         log.warning("Échec de la finalisation DOCX (job %s) : %s", job_id, exc)
@@ -5721,22 +6103,25 @@ def _finalize_docx_job(
             status_code=400,
             detail=STRINGS["docx_finalize_corrupt"],
         ) from exc
-    return summary, output_path, image_count
+    return summary, output_path, image_count + term_count
 
 
-def _finalize_csv_job(job: dict, job_id: str, excluded_set: set) -> tuple[dict, Path, int]:
+def _finalize_csv_job(
+    job: dict, job_id: str, excluded_set: set, term_intervals: list | None = None
+) -> tuple[dict, Path, int]:
     non_excluded = [d for d in job["detections"] if d["id"] not in excluded_set]
-    merged_by_block, summary = _apply_text_redactions(non_excluded)
+    merged_by_block, summary = _apply_text_redactions(non_excluded + _term_detections(term_intervals or []))
 
     try:
         rows = _parse_csv_rows(job["csv_text"], job["csv_delimiter"])
         for block_id, intervals in merged_by_block.items():
             row_idx, col_idx = (int(part) for part in block_id.split(":"))
-            if row_idx < len(rows) and col_idx < len(rows[row_idx]):
-                cell = rows[row_idx][col_idx]
-                for start, end in sorted(intervals, reverse=True):
-                    cell = cell[:start] + REDACTION_MARKER + cell[end:]
-                rows[row_idx][col_idx] = cell
+            if not (row_idx < len(rows) and col_idx < len(rows[row_idx])):
+                raise _RedactionIncomplete  # D-092: a zone that cannot be applied blocks, never skipped
+            cell = rows[row_idx][col_idx]
+            for start, end in sorted(intervals, reverse=True):
+                cell = cell[:start] + REDACTION_MARKER + cell[end:]
+            rows[row_idx][col_idx] = cell
 
         theme = job["theme"]
         theme_slug = re.sub(r"[^a-zA-Z0-9_-]", "_", theme) if theme else "document"
@@ -5747,7 +6132,7 @@ def _finalize_csv_job(job: dict, job_id: str, excluded_set: set) -> tuple[dict, 
             writer = csv.writer(f, delimiter=job["csv_delimiter"])
             for row in rows:
                 writer.writerow([_neutralize_csv_formula(cell) for cell in row])
-    except HTTPException:
+    except (HTTPException, _RedactionIncomplete):
         raise
     except Exception as exc:
         log.warning("Échec de la finalisation CSV (job %s) : %s", job_id, exc)
@@ -5755,7 +6140,7 @@ def _finalize_csv_job(job: dict, job_id: str, excluded_set: set) -> tuple[dict, 
             status_code=400,
             detail=STRINGS["csv_finalize_corrupt"],
         ) from exc
-    return summary, output_path, 0
+    return summary, output_path, summary.get("MANUEL", 0)
 
 
 @app.post("/api/finalize")
@@ -5769,6 +6154,9 @@ async def finalize_document(
     image_checked: str = Form(default=""),
     kept_object_ids: Annotated[str, Form()] = "",
     confirmed_object_ids: Annotated[str, Form()] = "",
+    *,
+    manual_term_ids: Annotated[str, Form()] = "",
+    excluded_term_occurrence_ids: Annotated[str, Form()] = "",
 ):
     """
     Phase 2 of the review flow, common to all three formats: applies
@@ -5783,7 +6171,11 @@ async def finalize_document(
     """
     _require_same_origin(request)
     return await _run_document_work(
-        _finalize_document_sync,
+        functools.partial(
+            _finalize_document_sync,
+            manual_term_ids=manual_term_ids,
+            excluded_term_occurrence_ids=excluded_term_occurrence_ids,
+        ),
         request,
         job_id,
         excluded_ids,
@@ -5825,6 +6217,9 @@ def _finalize_document_sync(
     image_checked: bool = False,
     kept_object_ids: str = "",
     confirmed_object_ids: str = "",
+    *,
+    manual_term_ids: str = "",
+    excluded_term_occurrence_ids: str = "",
 ):
     """Body of finalize_document, on the document thread. `channel` is set
     only by the extension's document API (documents_api.py, D-068), never by
@@ -5840,7 +6235,9 @@ def _finalize_document_sync(
     if _get_pending_job_for(job_id, request).get("unreadable_image") and not image_checked:
         raise HTTPException(status_code=400, detail=STRINGS["image_check_required"])
     pending = _get_pending_job_for(job_id, request)
-    kept_objects = _checked_kept_objects(pending, kept_object_ids, confirmed_object_ids)
+    term_intervals, kept_objects = _checked_terms_and_objects(
+        pending, manual_term_ids, excluded_term_occurrence_ids, kept_object_ids, confirmed_object_ids
+    )
     excluded_cluster_ids = {i for i in excluded_ids.split(",") if i}
     redacted_image_id_set = {i for i in redacted_image_ids.split(",") if i}
     # These form fields do not go through the MAX_UPLOAD_MB check
@@ -5886,17 +6283,24 @@ def _finalize_document_sync(
             summary, output_path, manual_count = _finalize_pdf_job(job, job_id, excluded_set, manual_zones_data)
         elif kind == "docx":
             summary, output_path, manual_count = _finalize_docx_job(
-                job, job_id, excluded_set, redacted_image_id_set, kept_objects
+                job,
+                job_id,
+                excluded_set,
+                redacted_image_id_set,
+                kept_objects=kept_objects,
+                term_intervals=term_intervals,
             )
         elif kind == "csv":
-            summary, output_path, manual_count = _finalize_csv_job(job, job_id, excluded_set)
+            summary, output_path, manual_count = _finalize_csv_job(job, job_id, excluded_set, term_intervals)
         elif kind == "image":
             summary, output_path, manual_count = _finalize_image_job(job, job_id, excluded_set, manual_zones_data)
         else:  # pragma: no cover - defensive, should never happen
             raise HTTPException(status_code=400, detail=STRINGS["unknown_document_type"])
     except _RedactionIncomplete as exc:
-        # A checked request that could still not be applied: nothing leaves (EXT-89).
-        log.error("Job %s (%s) : un masquage demandé n'a pas été appliqué, rien n'est généré", job_id, kind)
+        # A checked request that could still not be applied: nothing leaves (EXT-89). The job goes back
+        # to the queue (D-092): the reviewer keeps the review, can retry or cancel, and the expiry
+        # still purges it (D-015). Nothing was written: every _RedactionIncomplete is raised before the save.
+        _requeue_incomplete(job_id, job)
         raise HTTPException(status_code=500, detail=STRINGS["redaction_incomplete"]) from exc
 
     # D-073: counted per zone shown (the per-kind summaries count detections,
@@ -5946,6 +6350,14 @@ def _finalize_document_sync(
                 ],
             }
             if objects
+            else {}
+        ),
+        **(
+            {
+                "manual_terms": len({i for i in manual_term_ids.split(",") if i}),
+                "manual_term_occurrences": len(term_intervals),
+            }
+            if term_intervals
             else {}
         ),
         **({"channel": channel} if channel else {}),
@@ -6141,6 +6553,47 @@ async def cancel_document(job_id: str, request: Request) -> JSONResponse:
     return JSONResponse({"status": "cancelled"})
 
 
+def manual_term_from_body(body: bytes) -> str | None:
+    """The term of a body {"term": "..."} (D-092), or None when the body is
+    anything else. Shared with the extension's route (documents_api.py)."""
+    try:
+        data = json.loads(body)
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(data, dict) or set(data) != {"term"} or not isinstance(data["term"], str):
+        return None
+    return data["term"]
+
+
+def manual_term_for(job_id: str, request: Request, term: str) -> dict:
+    """The search of one term in one of the caller's own jobs (owner checked
+    by _get_pending_job_for), common to the review page and the extension."""
+    return _search_manual_term(job_id, _get_pending_job_for(job_id, request), term)
+
+
+@app.post("/api/terms/{job_id}")
+async def search_manual_term(job_id: str, request: Request) -> JSONResponse:
+    """D-092: the occurrences of a term the reviewer selected on a DOCX or CSV
+    review page. The term travels in the JSON body, never in the URL (access
+    logs). Same-origin request with a JSON body, which a cross-site form
+    cannot send. Not run on the document thread: no PyMuPDF here, and a
+    search must not wait behind another user's detection; its first call
+    normalizes the document's text (manual_terms.TermIndex), bounded by the
+    document limits."""
+    if not ENABLE_MANUAL_TERMS:
+        raise StarletteHTTPException(status_code=404)
+    _require_same_origin(request)
+    _document_user(request)
+    if not _JOB_ID_PATTERN.fullmatch(job_id):
+        raise HTTPException(status_code=404, detail=STRINGS["job_not_found_expired"])
+    if request.headers.get("content-type", "").split(";")[0].strip() != "application/json":
+        raise HTTPException(status_code=400, detail=STRINGS["manual_term_invalid"])
+    term = manual_term_from_body(await request.body())
+    if term is None:
+        raise HTTPException(status_code=400, detail=STRINGS["manual_term_invalid"])
+    return JSONResponse(await run_in_threadpool(manual_term_for, job_id, request, term))
+
+
 # EXT-76 (D-069 point 3): owner of each result finalized by the web flow,
 # with its finalization time. Audit decision 1.18 left /api/download without
 # an owner check ("the file is already redacted"): anyone who knew a job id
@@ -6327,7 +6780,7 @@ def _documents_api_deps() -> documents_api.DocumentsApiDeps:
         cancel_analysis=_cancel_analysis,
         pending_job=lambda job_id, request, pop: _get_pending_job_for(job_id, request, pop=pop),
         preview=_preview_image_sync,
-        finalize=lambda request, job_id, excluded, zones, images, image_checked, kept, confirmed: (
+        finalize=lambda request, job_id, excluded, zones, images, image_checked, kept, confirmed, terms, unchecked: (
             _finalize_document_sync(
                 request,
                 job_id,
@@ -6339,8 +6792,11 @@ def _documents_api_deps() -> documents_api.DocumentsApiDeps:
                 image_checked=image_checked,
                 kept_object_ids=kept,
                 confirmed_object_ids=confirmed,
+                manual_term_ids=terms,
+                excluded_term_occurrence_ids=unchecked,
             )
         ),
+        search_term=manual_term_for if ENABLE_MANUAL_TERMS else None,
         docx_image_parts=lambda raw: _collect_docx_image_parts(WordDocument(io.BytesIO(raw)))[:MAX_DOCX_IMAGES],
         document_user=_document_user,
         record_audit=_record_audit_event,

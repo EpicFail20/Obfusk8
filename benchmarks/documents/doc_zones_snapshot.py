@@ -88,8 +88,9 @@ _PIXEL_ZONE_RE = re.compile(
     r'<div class="detection" data-id="[0-9a-f]+" data-group="[0-9a-f]*" title="([^"]*)" '
     r'style="left:(-?\d+)px; top:(-?\d+)px; width:(-?\d+)px; height:(-?\d+)px;"'
 )
-# DOCX blocks are <div class="doc-block">; CSV cells are <td> (one block per cell).
-_BLOCK_RE = re.compile(r'<div class="doc-block">(.*?)</div>|<td[^>]*>(.*?)</td>', re.S)
+# DOCX blocks are <div class="doc-block"> (data-block="N" when ENABLE_MANUAL_TERMS is on, D-092);
+# CSV cells are <td> (one block per cell).
+_BLOCK_RE = re.compile(r'<div class="doc-block"[^>]*>(.*?)</div>|<td[^>]*>(.*?)</td>', re.S)
 _TEXT_ZONE_RE = re.compile(
     r'<span class="text-detection" data-id="[0-9a-f]+" data-group="[0-9a-f]*" title="([^"]*)"[^>]*>(.*?)</span>', re.S
 )

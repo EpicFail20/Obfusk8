@@ -769,7 +769,7 @@ def test_reponse_sans_cache_ni_interpretation(app: FastAPI) -> None:
 
 
 def test_utf16_offsets() -> None:
-    assert documents_api._utf16_offsets("😀 ab", 2, 4) == (3, 5)
+    assert documents_api.utf16_offsets("😀 ab", 2, 4) == (3, 5)
 
 
 def test_registre_des_resultats_expire(tmp_path: Path) -> None:
