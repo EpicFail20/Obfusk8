@@ -263,7 +263,7 @@ Historique des phases : [`historique.md`](historique.md).
   1. **Même résultat, sans travail répété** : page de texte réutilisée (drapeaux de `search_for`), rectangles placés indexés par page,
      filtre exact avant le test de couverture, regroupement par bandes ; une détection par page, rectangle, type et clé de groupe,
      les copies comptées dans son poids (`weight`), lu par `_zone_summary` (décompte par zone de l'audit inchangé). Aucun appel à
-     `search_for` écarté. Zones, membres, groupes et statuts identiques sur les 33 cas du banc `pdf_long_bench.py` (comparaison sans
+     `search_for` écarté. Zones, membres, groupes et statuts identiques sur les 34 cas du banc `pdf_long_bench.py` (comparaison sans
      l'ordre, qui changeait déjà d'une exécution à l'autre, EXT-92).
   2. **Analyses en file hors du fil documents** : chacune attend sur son propre fil ; `MAX_CONCURRENT_ANALYSES` (1 par défaut, une par
      agent au plus) ; progression « page X sur Y » et attente affichées sur la page web et dans l'extension (`?progress=1`, champ
