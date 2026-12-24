@@ -64,7 +64,7 @@ limite, avec peu de marge.
 Les journaux d'audit, conservés, l'ont été.
 
 **Laboratoire** : 50 comptes de charge supprimés, fichiers de jetons effacés, `.env` inchangé, pile revenue à 2 CPU et 2 Go, avec l'image de
-`fix/charge`. Un dossier vide `pyproject.toml/`, appartenant à root (2026-12-18), traîne à la racine du dépôt : laissé tel quel.
+`fix/charge`. Le dossier vide `pyproject.toml/` vu à la racine du dépôt en début de lot n'y est plus ; cause non recherchée (vide, non suivi par git).
 
 ## À valider
 
