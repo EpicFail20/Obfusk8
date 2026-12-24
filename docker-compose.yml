@@ -550,10 +550,10 @@ services:
       # detections, zones and review page as measured in the app process, an
       # analysis under way twice its file. Beyond it a new document is refused
       # at once (503, clear message); nothing admitted is ever dropped.
-      # PROVISIONAL value: with 2 GB, two analyses of a 50-page colour scan
-      # take ~470 MB each (measured 2026-12-24); to be measured again on the
-      # target size (4 GB, 4 CPUs, 3 analyses). 0 disables it. Enabled by
-      # default, like the per-user quota: it bounds memory, it is no feature.
+      # Values by size of this service, 25 % of its memory left free in the
+      # worst case (D-096): 200 with 2 GB and 2 analyses, 400 with 4 GB and 3,
+      # 1000 with 8 GB and 5. 0 disables it. Enabled by default, like the
+      # per-user quota: it bounds memory, it is no feature.
       - MAX_PENDING_MB=${MAX_PENDING_MB:-200}
       # Cancellation of one's own pending documents (POST /api/cancel/{job_id}).
       - ENABLE_JOB_CANCEL=${ENABLE_JOB_CANCEL:-true}

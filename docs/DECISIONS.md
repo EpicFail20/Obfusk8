@@ -94,6 +94,7 @@ Flux décrits dans [`architecture.md`](architecture.md#3-flux).
 | [D-093](#d-093--documents-longs--plafond-relevé-en-corrigeant-la-cause--décision-humaine-du-2026-12-23-mise-en-œuvre-à-valider) | En vigueur (validée le 2026-12-24) | Documents longs : localisation et regroupement sans travail répété, analyses en file avec progression, plafonds relevés (100 pages denses, 50 numérisées). |
 | [D-094](#d-094--compléments-de-perfpdf-longs-avant-fusion--décisions-humaines-du-2026-12-24) | En vigueur (validée le 2026-12-24) | Compléments de perf/pdf-longs : images DOCX (EXT-94), plafond en mégaoctets des documents en attente, équité de la file, ordre de la passe 2 (EXT-92). |
 | [D-095](#d-095--répartir-le-traitement-sur-plusieurs-vm--décision-humaine-du-2026-12-24-étude) | Étude (mise en œuvre après mesures et validation) | Plusieurs VM de traitement derrière une entrée, pour 50 agents : aiguillage par identifiant, quotas par VM, TLS mutuel, journaux locaux de référence. |
+| [D-096](#d-096--dimensionner-une-vm-pour-50-agents--décisions-humaines-du-2026-12-24) | En vigueur (validée le 2026-12-24) | Une seule VM d'abord, mesurée à 50 agents ; plafonds mémoire par taille du service `app` (4 Go et 8 Go). |
 
 ## Extension (côté serveur)
 
@@ -345,3 +346,32 @@ Historique des phases : [`historique.md`](historique.md).
   5. comparaison avec une seule VM plus grande pour la pointe de 50 agents (coût, limites, effet sur le pentest).
 - **Suite** : l'étape B (mise en œuvre) ne commence qu'après les mesures sur la VM agrandie (4 CPU, 4 Go, 3 analyses) et la
   validation de l'humain. L'étude est remise à l'humain ; elle sera versée au dépôt avec la mise en œuvre.
+
+### D-096 — Dimensionner une VM pour 50 agents — décisions humaines du 2026-12-24
+
+- **Décision humaine (2026-12-24)** : mesurer d'abord une seule VM bien dimensionnée (8 vCPU, 16 Go) ; le multi-VM (D-095, étape B)
+  ne commence que si la mesure montre qu'il est nécessaire, et après validation. Objectif : 95 % des documents de 10 pages prêts en
+  moins de 60 s à la pointe, aucun refus au débit moyen, prompts sous 1 s. Mesures à 4 CPU validées le même jour.
+- **Mesures** (`benchmarks/load/`, laboratoire, 50 agents ; débit moyen, puis pointe à trois fois ce débit pendant 15 minutes) :
+
+  | `app` | Document de 10 pages prêt, 95e centile : moyen, pointe | Dépôts refusés (503) : moyen, pointe | Prompts, 95e centile : moyen, pointe | Mémoire maximale à la pointe |
+  |---|---|---|---|---|
+  | 4 CPU, 4 Go, 3 analyses, 400 Mo | 14,9 s, 150 s | 0, 56 | 2,2 s, 11,1 s | 1 671 Mio |
+  | 6 CPU, 8 Go, 5 analyses, 1 000 Mo | 15,7 s, 49,5 s | 0, 0 | 2,2 s, 13,3 s | 2 091 Mio |
+
+  Prompts lents dans les deux tailles : les aperçus bloquent `app` (EXT-95), pas le nombre de CPU. L'analyseur n'est pas le goulot
+  (0,2 CPU). Ces mesures précèdent les correctifs EXT-95 à EXT-98.
+- **Plafonds retenus**, 25 % de la mémoire restant libre dans le pire cas (documents en révision, analyses et générations de scans
+  couleur de 50 pages, 47,8 Mio chacun, socle après usage compris) :
+
+  | Mémoire d'`app` | `MAX_CONCURRENT_ANALYSES` | `MAX_PENDING_MB` | `MAX_PENDING_JOBS` | Pire cas mesuré | Limite des 75 % |
+  |---|---|---|---|---|---|
+  | 4 Go | 3 | 400 | 150 | 2 727 Mio | 3 072 Mio |
+  | 8 Go | 5 | 1 000 | 150 | 5 092 Mio | 6 144 Mio |
+
+  À 4 Go, le plafond de 400 Mo a probablement retenu la troisième analyse jusqu'à la fin des générations (calcul, non journalisé) :
+  il borne donc lui-même le pire cas. `MAX_PENDING_JOBS` : 150 documents ouverts ensemble observés à la pointe.
+- **Valeurs par défaut inchangées** (2 CPU, 2 Go, 1 analyse, 20 documents, 200 Mo) : `APP_CPUS`, `APP_MEMORY`, `ANALYZER_CPUS`,
+  `ANALYZER_MEMORY` et `ANALYZER_WORKERS` les rendent réglables.
+- **Alternatives écartées** : un second analyseur (0,2 CPU utilisé, il n'apporterait rien) ; réduire la marge mémoire sous 25 %
+  (refusé, D-094).
