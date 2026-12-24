@@ -476,11 +476,13 @@ services:
     # - CPU: while one agent's 30-page scan was analysed, another agent's
     #   3-page scan took 8.3 s with MAX_CONCURRENT_ANALYSES=2 on 2 CPUs (its
     #   time alone), 15.6 s on 1 CPU, 65.9 s queued with 1 analysis at a time.
+    # APP_CPUS and APP_MEMORY (D-096): sized with MAX_CONCURRENT_ANALYSES,
+    # MAX_PENDING_JOBS and MAX_PENDING_MB (sizing table of the deployment guide).
     deploy:
       resources:
         limits:
-          cpus: "2.0"
-          memory: 2G
+          cpus: "${APP_CPUS:-2.0}"
+          memory: ${APP_MEMORY:-2G}
           pids: 256
     environment:
       - PRESIDIO_ANALYZER_URL=http://presidio-analyzer:3000
@@ -963,10 +965,14 @@ services:
       - /var/tmp:noexec,nosuid,nodev
     environment:
       - PYTHONDONTWRITEBYTECODE=1
+      # Analyzer processes (gunicorn workers, one request at a time each; the
+      # upstream image's own setting). 1 = as before. Each one loads the
+      # language model: raise ANALYZER_CPUS and ANALYZER_MEMORY with it.
+      - WORKERS=${ANALYZER_WORKERS:-1}
     networks:
       - backend
     deploy:
       resources:
         limits:
-          cpus: "1.5"
-          memory: 2G
+          cpus: "${ANALYZER_CPUS:-1.5}"
+          memory: ${ANALYZER_MEMORY:-2G}
