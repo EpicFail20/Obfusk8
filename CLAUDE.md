@@ -94,7 +94,8 @@ requête légitime : `tests/doc_headers.py`, `tests/conftest.py`. Bancs : `BENCH
 
 **Données fictives et secrets** : jamais une valeur trouvée dans l'environnement comme exemple « fictif ». Jetons de test au format réel
 **générés à l'exécution** (`app/tests/fake_secrets.py`), jamais en littéral, exemples des fournisseurs compris. Comptes de test lus
-depuis `~/.obfusk8-test-accounts`, désignés par un libellé. Secrets du laboratoire jetables (D-049) : une exposition se signale en une
+depuis `~/.obfusk8-test-accounts`, désignés par un libellé. **Ne jamais afficher un fichier de comptes ou de secrets, même
+en partie ou masqué : en extraire seulement les noms.** Secrets du laboratoire jetables (D-049) : une exposition se signale en une
 ligne dans le compte rendu ; aucun secret dans le dépôt ni dans un commit, vérifié avant chaque commit.
 
 **Langues et documentation** : messages utilisateur par `app/i18n/` (`docs/traduire-interface.md`), jamais en dur. Code et configuration
