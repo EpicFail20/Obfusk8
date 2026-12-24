@@ -36,6 +36,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Coroutine, Iterator
+from pathlib import Path
 from typing import Any, cast
 
 import pytest
@@ -469,3 +470,58 @@ def test_configuration_invalide_refusee_au_demarrage(variable: str, value: str, 
     )
     assert result.returncode != 0
     assert message in result.stderr
+
+
+# --- EXT-97: many agents behind one address -----------------------------------------------------
+
+
+def _traefik_labels() -> dict[str, str]:
+    compose = Path(os.environ["OBFUSK8_REPO"]) / "docker-compose.yml"
+    found = re.findall(r'^\s*- "(traefik\.[^="]+)=([^"]*)"', compose.read_text(encoding="utf-8"), re.MULTILINE)
+    return dict(found)
+
+
+def _rate(labels: dict[str, str], name: str) -> tuple[int, int, str | None]:
+    base = f"traefik.http.middlewares.{name}.ratelimit"
+    assert labels[f"{base}.period"] == "1m"
+    return (
+        int(labels[f"{base}.average"]),
+        int(labels[f"{base}.burst"]),
+        labels.get(f"{base}.sourcecriterion.requestheadername"),
+    )
+
+
+def test_limites_web_par_agent_inchangees_et_par_adresse_a_la_pointe_de_50_agents() -> None:
+    """Peak of 50 agents, three times one document per ten minutes: 15 uploads,
+    15 generations and at most 15 cancellations a minute, 190 previews (12.6
+    pages per document), all possibly from one address. What bounds an agent
+    is the limit per user, as before; the previews had none."""
+    labels = _traefik_labels()
+    assert _rate(labels, "upload-user-ratelimit") == (5, 10, "X-Auth-Request-User")
+    assert _rate(labels, "preview-user-ratelimit") == (120, 150, "X-Auth-Request-User")
+    average, burst, criterion = _rate(labels, "upload-ratelimit")
+    assert average >= 45 and burst >= 50 and criterion is None
+    average, burst, criterion = _rate(labels, "preview-ratelimit")
+    assert average >= 190 and burst >= 500 and criterion is None
+
+
+@pytest.mark.parametrize("router", ["app-upload", "app-cancel", "app-preview"])
+def test_limite_par_agent_apres_l_authentification(router: str) -> None:
+    """The per-user limit reads the identity oidc-auth sets: it must come after
+    it, and every router with a limit per address must carry one per user."""
+    chain = _traefik_labels()[f"traefik.http.routers.{router}.middlewares"].split(",")
+    kind = "preview" if router == "app-preview" else "upload"
+    assert chain.index("oidc-auth") < chain.index(f"{kind}-ratelimit") < chain.index(f"{kind}-user-ratelimit")
+
+
+def test_limites_sans_authentification_inchangees() -> None:
+    labels = _traefik_labels()
+    assert _rate(labels, "keycloak-ratelimit") == (300, 300, None)
+    unauthenticated = {
+        name.split(".")[3]
+        for name, chain in labels.items()
+        if name.startswith("traefik.http.routers.") and name.endswith(".middlewares") and "oidc-auth" not in chain
+    }
+    raised = {"upload-ratelimit", "preview-ratelimit"}
+    for router in unauthenticated:
+        assert not raised & set(labels[f"traefik.http.routers.{router}.middlewares"].split(","))

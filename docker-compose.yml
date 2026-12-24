@@ -725,12 +725,17 @@ services:
       - "traefik.http.routers.app.priority=1"
       - "traefik.http.routers.app-upload.middlewares=doc-auth-errors,strip-authorization,oidc-auth,upload-ratelimit,upload-user-ratelimit,upload-bodylimit,gateway-secret@file"
       - "traefik.http.routers.app-upload.service=app"
-      - "traefik.http.middlewares.upload-ratelimit.ratelimit.average=5"
+      # Per client address, so shared by every agent behind one NAT or proxy
+      # (Citrix): set to the peak of 50 agents (EXT-97, D-097), 15 uploads, 15
+      # generations and 15 cancellations a minute, and one request of each
+      # agent at once. 5 a minute refused 9 generations out of 20 at the
+      # average rate. What bounds an agent is upload-user-ratelimit below.
+      - "traefik.http.middlewares.upload-ratelimit.ratelimit.average=45"
       - "traefik.http.middlewares.upload-ratelimit.ratelimit.period=1m"
-      - "traefik.http.middlewares.upload-ratelimit.ratelimit.burst=10"
+      - "traefik.http.middlewares.upload-ratelimit.ratelimit.burst=50"
       # EXT-51 / D-048: the limit above is keyed on the client IP, so it is
       # shared by every user behind one NAT or proxy and does nothing per
-      # user. Same values keyed on the identity oauth2-proxy sets (after
+      # user. This one is keyed on the identity oauth2-proxy sets (after
       # oidc-auth in the chain, so never the client's own value), on the
       # model of text-ratelimit (docs/api-extension.md §7). Both are kept.
       - "traefik.http.middlewares.upload-user-ratelimit.ratelimit.average=5"
@@ -786,15 +791,22 @@ services:
       # upload-ratelimit: a review legitimately loads up to
       # MAX_PDF_PAGES (120) previews at once, hence a large burst; the
       # average bounds continuous abuse. Same authentication as the rest.
+      # Per user (after oidc-auth): the values the address had until EXT-97.
+      # Per address: the peak of 50 agents behind one (190 previews a minute,
+      # 50 ten-page documents opened at once).
       - "traefik.http.routers.app-preview.rule=Host(`${APP_DOMAIN}`) && PathPrefix(`/api/preview_image`)"
       - "traefik.http.routers.app-preview.entrypoints=websecure"
       - "traefik.http.routers.app-preview.tls=true"
       - "traefik.http.routers.app-preview.priority=100"
-      - "traefik.http.routers.app-preview.middlewares=doc-auth-errors,strip-authorization,oidc-auth,preview-ratelimit,gateway-secret@file"
+      - "traefik.http.routers.app-preview.middlewares=doc-auth-errors,strip-authorization,oidc-auth,preview-ratelimit,preview-user-ratelimit,gateway-secret@file"
       - "traefik.http.routers.app-preview.service=app"
-      - "traefik.http.middlewares.preview-ratelimit.ratelimit.average=120"
+      - "traefik.http.middlewares.preview-ratelimit.ratelimit.average=200"
       - "traefik.http.middlewares.preview-ratelimit.ratelimit.period=1m"
-      - "traefik.http.middlewares.preview-ratelimit.ratelimit.burst=150"
+      - "traefik.http.middlewares.preview-ratelimit.ratelimit.burst=500"
+      - "traefik.http.middlewares.preview-user-ratelimit.ratelimit.average=120"
+      - "traefik.http.middlewares.preview-user-ratelimit.ratelimit.period=1m"
+      - "traefik.http.middlewares.preview-user-ratelimit.ratelimit.burst=150"
+      - "traefik.http.middlewares.preview-user-ratelimit.ratelimit.sourcecriterion.requestheadername=X-Auth-Request-User"
       # Dedicated router for /api/analysis/ (passe finale lot 2): the state of a
       # document analysed in the background, asked by the waiting page every
       # 2 s (30 per minute for one document). Same authentication and sign-in
