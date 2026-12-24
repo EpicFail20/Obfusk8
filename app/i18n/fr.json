@@ -48,6 +48,7 @@
   "docx_image_preview_unavailable": "Aperçu indisponible<br>({size_kb} Ko)",
   "docx_image_redact_label": "Caviarder",
   "docx_image_size_suffix": "({content_type}, {size_kb} Ko)",
+  "docx_hidden_images_note": "Images liées au document mais affichées nulle part (invisibles dans Word) : {count}. Elles sont retirées du fichier final.",
   "docx_images_found_intro": "<strong>{count}</strong> image(s) incrustée(s) trouvée(s) dans ce document (corps, en-têtes/pieds de page, notes) — non analysées automatiquement (voir avertissement ci-dessus). Cochez celles à remplacer par un carré noir avant de valider.",
 
   "review_page_title": "Révision - Obfusk8",

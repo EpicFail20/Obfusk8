@@ -209,7 +209,9 @@ audit `cancellation`). Révision :
   client affiche la case de confirmation (même texte que l'interface web) et n'envoie la finalisation qu'une fois cochée.
 - **DOCX** : `blocks` (`id`, `label`, `text`), blocs non vides dans l'ordre, coupés à `MAX_REVIEW_ROWS` (`truncated`) ; `zones` avec
   `block`, `start`, `end` (points de code) et `start_utf16`, `end_utf16` (unités UTF-16) ; `images` (`index`, `content_type`, `bytes`,
-  `previewable`), non masquées par défaut.
+  `previewable`), non masquées par défaut : les images que le document affiche (en ligne, ancrées, tableaux, en-têtes et pieds de
+  page, notes, images VML) ; `hidden_images` (EXT-94) : nombre d'images liées au document mais affichées nulle part, ni proposées ni
+  gardées dans le fichier final (D-082) ; le client le signale à l'agent quand il n'est pas nul ; absent d'un serveur antérieur.
 - **CSV** : `rows` (cellules), coupées à `MAX_REVIEW_ROWS` (`truncated`, `total_rows`) ; `zones` avec `block` = `"ligne:colonne"`.
 - `group` : zones d'une même valeur répétée ; l'interface web décoche toutes les zones d'un groupe d'un seul clic.
 - Ces données contiennent le texte du document : à garder en mémoire de la page seulement, jamais dans un stockage.

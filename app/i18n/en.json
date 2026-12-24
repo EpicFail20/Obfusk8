@@ -48,6 +48,7 @@
   "docx_image_preview_unavailable": "Preview unavailable<br>({size_kb} KB)",
   "docx_image_redact_label": "Redact",
   "docx_image_size_suffix": "({content_type}, {size_kb} KB)",
+  "docx_hidden_images_note": "Pictures attached to the document but displayed nowhere (invisible in Word): {count}. They are removed from the final file.",
   "docx_images_found_intro": "<strong>{count}</strong> embedded image(s) found in this document (body, headers/footers, notes) — not automatically analyzed (see warning above). Check the ones to replace with a black square before validating.",
 
   "review_page_title": "Review - Obfusk8",

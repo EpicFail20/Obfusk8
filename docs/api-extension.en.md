@@ -207,7 +207,9 @@ cancels it (process stopped, place freed, audit `cancellation`). Review:
   client shows the confirmation box (same text as the web interface) and sends the finalization only once it is ticked.
 - **DOCX**: `blocks` (`id`, `label`, `text`), non-empty blocks in order, cut at `MAX_REVIEW_ROWS` (`truncated`); `zones` with `block`,
   `start`, `end` (code points) and `start_utf16`, `end_utf16` (UTF-16 units); `images` (`index`, `content_type`, `bytes`,
-  `previewable`), not masked by default.
+  `previewable`), not masked by default: the pictures the document displays (inline, anchored, tables, headers and footers, notes, VML
+  pictures); `hidden_images` (EXT-94): number of pictures attached to the document but displayed nowhere, neither offered nor kept in
+  the final file (D-082); the client tells the agent when it is not zero; absent from an earlier server.
 - **CSV**: `rows` (cells), cut at `MAX_REVIEW_ROWS` (`truncated`, `total_rows`); `zones` with `block` = `"row:column"`.
 - `group`: zones of the same repeated value; the web interface unchecks every zone of a group in one click.
 - This data contains the document's text: keep it in the page's memory only, never in any storage.

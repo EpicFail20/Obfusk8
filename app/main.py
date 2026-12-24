@@ -3026,9 +3026,11 @@ def _get_note_part(document: WordDocument, note_kind: str):
 
 def _collect_docx_image_parts(document: WordDocument) -> list:
     """
-    Returns the list of distinct image parts referenced from the
+    Returns the list of distinct image parts displayed from the
     body, headers/footers, and footnotes/endnotes —
     the same parts already traversed for text, see _iter_docx_paragraphs.
+    A relation that no element of its part uses draws nothing: its picture
+    is left out (EXT-94, _undisplayed_docx_images).
     Covers both "inline" (wp:inline) and floating
     (wp:anchor) images: the search happens at the OPC relations
     level (image reltype), not via document.inline_shapes which only exposes the
@@ -3042,6 +3044,11 @@ def _collect_docx_image_parts(document: WordDocument) -> list:
     occurrences at once (safe behavior — over-redacting is never
     the problem, unlike the reverse).
     """
+    return _docx_image_parts(document)[0]
+
+
+def _docx_image_parts(document: WordDocument) -> tuple[list, set]:
+    """The displayed image parts, and the part names of the pictures drawn nowhere."""
     parts_to_scan = [document.part]
     seen_part_ids = {id(document.part)}
     for section in document.sections:
@@ -3062,11 +3069,21 @@ def _collect_docx_image_parts(document: WordDocument) -> list:
     note_parts = {kind: _get_note_part(document, kind) for kind in NOTE_RELTYPES}
     for part in docx_objects.image_parts(document, {k: v for k, v in note_parts.items() if v[0] is not None}):
         images_by_partname[part.partname] = part
+    undisplayed = {}
     for part in parts_to_scan:
-        for rel in part.rels.values():
+        unused = hidden_content.undisplayed_image_ids(part)
+        for rid, rel in part.rels.items():
             if rel.reltype == IMAGE_RELTYPE and not rel.is_external:
-                images_by_partname[rel.target_part.partname] = rel.target_part
-    return list(images_by_partname.values())
+                target = undisplayed if rid in unused else images_by_partname
+                target[rel.target_part.partname] = rel.target_part
+    return list(images_by_partname.values()), {name for name in undisplayed if name not in images_by_partname}
+
+
+def _undisplayed_docx_images(document: WordDocument) -> int:
+    """EXT-94: pictures related to the document but drawn nowhere. Not offered
+    for review, since D-082 removes them from the final file; the reviewer is
+    told how many (docx_hidden_images_note)."""
+    return len(_docx_image_parts(document)[1])
 
 
 _DOCX_IMAGE_PLACEHOLDER_FORMATS = {"image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg"}
@@ -3191,7 +3208,7 @@ def _checked_kept_objects(
     return {int(i) for i in kept}
 
 
-def _build_docx_images_review_section(document: WordDocument) -> str:
+def _build_docx_images_review_section(document: WordDocument, hidden_images: int = 0) -> str:
     """
     Builds the "document images" section of the DOCX review screen:
     one checkbox per distinct image, UNCHECKED by default — a
@@ -3200,8 +3217,10 @@ def _build_docx_images_review_section(document: WordDocument) -> str:
     not analyzed by NER, see the warning displayed just before).
     """
     parts = _collect_docx_image_parts(document)[:MAX_DOCX_IMAGES]
+    note = STRINGS["docx_hidden_images_note"].format(count=hidden_images)
+    hidden_note = f'<p style="color:#a15c00; font-size:0.85em;">{note}</p>' if hidden_images else ""
     if not parts:
-        return ""
+        return hidden_note
 
     cards = []
     for part in parts:
@@ -3238,6 +3257,7 @@ def _build_docx_images_review_section(document: WordDocument) -> str:
     <div style="margin: 0 0 16px 0; padding:12px; background:#f8f8f8; border-radius:4px;">
       <p style="margin-top:0;">{STRINGS["docx_images_found_intro"].format(count=len(parts))}</p>
       {"".join(cards)}
+      {hidden_note}
     </div>
     """
 
@@ -4895,6 +4915,7 @@ def _docx_review_data(
         "truncated": truncated,
         "zones": _text_review_zones(clusters, {block["id"] for block in shown}),
         "images": images,
+        "hidden_images": _undisplayed_docx_images(document),
         "objects": objects,
     }
 
@@ -5532,7 +5553,9 @@ def _handle_detect_docx(raw, theme, selected_theme, job_id, filename_hash, user_
             f'border-radius:4px;">{STRINGS["docx_truncated_note"].format(max_rows=MAX_REVIEW_ROWS)}</p>'
         )
 
-    images_html = _build_docx_objects_review_section(objects_review) + _build_docx_images_review_section(document)
+    images_html = _build_docx_objects_review_section(objects_review) + _build_docx_images_review_section(
+        document, _undisplayed_docx_images(document)
+    )
 
     return _build_text_review_page(
         job_id=job_id,

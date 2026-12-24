@@ -442,6 +442,7 @@ def test_docx_blocs_et_images(app: FastAPI) -> None:
     assert (zone["start"], zone["end"]) == (10, 10 + len(NAME))
     (image,) = review["images"]
     assert image == {"index": 0, "content_type": "image/png", "bytes": len(_png_bytes()), "previewable": True}
+    assert review["hidden_images"] == 0  # EXT-94: pictures drawn nowhere, counted, not offered
     status, headers, body = _call(app, "GET", f"{BASE}/{review['job_id']}/images/0", headers=_headers(origin=None))
     assert (status, headers["content-type"], body) == (200, "image/png", _png_bytes())
     assert _call(app, "GET", f"{BASE}/{review['job_id']}/images/1", headers=_headers(origin=None))[0] == 404

@@ -286,6 +286,8 @@ def strip_pdf(doc: Any) -> None:
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+# Old Word files name a VML shape's picture by o:relid instead of r:id (EXT-94).
+_O_RELID = "{urn:schemas-microsoft-com:office:office}relid"
 _MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
 _VML = "{urn:schemas-microsoft-com:vml}"
 _OFFICE = "{urn:schemas-microsoft-com:office:office}"
@@ -546,10 +548,28 @@ def _drop_references(root: Any, rids: set[str]) -> None:
                 _remove(element)
 
 
-def _strip_part(part: Any) -> None:
+def _part_root(part: Any) -> Any:
     root = part.element if isinstance(part, XmlPart) else None
     if root is None and str(part.partname).endswith(".xml"):
         root = parse_xml(part.blob)
+    return root
+
+
+def undisplayed_image_ids(part: Any) -> set[str]:
+    """The image relations of a part that no element of the part uses: Word
+    draws them nowhere, and strip_docx drops them from the final file (D-082,
+    EXT-94). A part that is not XML keeps all of its relations."""
+    root = _part_root(part)
+    return set() if root is None else _unused_images(part, root)
+
+
+def _unused_images(part: Any, root: Any) -> set[str]:
+    used = {value for e in root.iter() for key, value in e.attrib.items() if key.startswith(_R) or key == _O_RELID}
+    return {rid for rid, rel in part.rels.items() if rel.reltype.endswith("/image") and rid not in used}
+
+
+def _strip_part(part: Any) -> None:
+    root = _part_root(part)
     gone = {
         rid for rid, rel in part.rels.items() if rel.is_external or rel.reltype.rsplit("/", 1)[1] not in _KEPT_RELATIONS
     }
@@ -557,8 +577,7 @@ def _strip_part(part: Any) -> None:
         _crop_images(part, root)
         _drop_references(root, gone)
         _strip_attributes(root)
-        used = {value for e in root.iter() for key, value in e.attrib.items() if key.startswith(_R)}
-        gone |= {rid for rid, rel in part.rels.items() if rel.reltype.endswith("/image") and rid not in used}
+        gone |= _unused_images(part, root)  # after the references dropped above
         if not isinstance(part, XmlPart):
             part._blob = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
     for rid in gone:
