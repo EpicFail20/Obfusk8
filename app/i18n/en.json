@@ -178,6 +178,8 @@
   "manual_zones_not_supported": "This format does not take drawn zones: nothing is generated.",
   "selected_image_unknown": "An image chosen for redaction does not exist in this document: nothing is generated. Reload the review page.",
   "docx_too_many_images": "The document holds {count} images; at most {max_images} can be offered for redaction. Split the document.",
+  "generation_timeout": "Generation too long (over {max_seconds} s): nothing is generated. Your review is kept: try again, or split the document into several shorter ones.",
+  "generation_failed": "The generation of the document stopped: nothing is generated. Your review is kept: try again; if the problem persists, give the time of the attempt to the administrator.",
   "redaction_incomplete": "A requested redaction could not be applied: nothing is generated. Your review is kept: try again; if the problem persists, cancel this document and report it.",
   "manual_terms_not_supported": "Adding a text to redact is only possible for a DOCX or a CSV: nothing is generated.",
   "manual_term_invalid": "Invalid search request.",

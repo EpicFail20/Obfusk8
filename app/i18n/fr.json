@@ -178,6 +178,8 @@
   "manual_zones_not_supported": "Ce format ne prend pas de zones dessinées : rien n'est généré.",
   "selected_image_unknown": "Une image choisie pour le masquage n'existe pas dans ce document : rien n'est généré. Rechargez la page de révision.",
   "docx_too_many_images": "Le document contient {count} images ; au plus {max_images} peuvent être proposées au masquage. Découpez le document.",
+  "generation_timeout": "Génération trop longue (plus de {max_seconds} s) : rien n'est généré. Votre révision est conservée : réessayez, ou découpez le document en plusieurs documents plus courts.",
+  "generation_failed": "La génération du document s'est interrompue : rien n'est généré. Votre révision est conservée : réessayez ; si le problème persiste, communiquez l'heure de l'essai à l'administrateur.",
   "redaction_incomplete": "Un masquage demandé n'a pas pu être appliqué : rien n'est généré. Votre révision est conservée : réessayez ; si le problème persiste, annulez ce document et signalez-le.",
   "manual_terms_not_supported": "L'ajout d'un texte à masquer n'est possible que pour un DOCX ou un CSV : rien n'est généré.",
   "manual_term_invalid": "Requête de recherche invalide.",

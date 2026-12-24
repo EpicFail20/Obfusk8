@@ -4660,6 +4660,18 @@ def _run_analysis(raw, upload_filename, theme, job_id, render, user_sub, size_mb
 # admitted document waits on its thread, never in an unbounded queue.
 MAX_CONCURRENT_ANALYSES = max(1, int(os.environ.get("MAX_CONCURRENT_ANALYSES", "1")))
 _ANALYSIS_EXECUTOR = ThreadPoolExecutor(max_workers=max(1, MAX_PENDING_JOBS), thread_name_prefix="analysis")
+# EXT-93 (decision of 2026-12-24): the generations wait on their own threads,
+# their work in a child process (_generate_isolated): a long generation no
+# longer holds the document thread, so other agents' previews go on. At most
+# MAX_CONCURRENT_ANALYSES at once (each child holds a document in memory).
+_GENERATION_EXECUTOR = ThreadPoolExecutor(max_workers=MAX_CONCURRENT_ANALYSES, thread_name_prefix="generation")
+
+
+async def _run_generation_work(function, *args):
+    """Runs a generation (_finalize_document_sync) on a generation thread."""
+    return await asyncio.get_running_loop().run_in_executor(_GENERATION_EXECUTOR, function, *args)
+
+
 _ANALYSIS_TURNS = threading.Condition()
 _ANALYSING_USERS: set[str] = set()  # under _ANALYSIS_TURNS
 # Equity (decision of 2026-12-24): the waiting analyses, in arrival order, and
@@ -6042,6 +6054,88 @@ def _checked_terms_and_objects(
     return (term_intervals, term_count), _checked_kept_objects(job, kept_ids, confirmed_ids, term_objects)
 
 
+def _generate_kind(
+    job: dict,
+    job_id: str,
+    kind: str,
+    excluded_set: set,
+    manual_zones_data: list,
+    redacted_image_id_set: set,
+    kept_objects: set,
+    term_intervals: tuple[dict, int],
+) -> tuple[dict, Path, int]:
+    """The final file of a job, by kind (in the generation's child process)."""
+    if kind == "pdf":
+        return _finalize_pdf_job(job, job_id, excluded_set, manual_zones_data)
+    if kind == "docx":
+        return _finalize_docx_job(
+            job, job_id, excluded_set, redacted_image_id_set, kept_objects=kept_objects, term_intervals=term_intervals
+        )
+    if kind == "csv":
+        return _finalize_csv_job(job, job_id, excluded_set, term_intervals)
+    if kind == "image":
+        return _finalize_image_job(job, job_id, excluded_set, manual_zones_data)
+    raise HTTPException(status_code=400, detail=STRINGS["unknown_document_type"])  # pragma: no cover - defensive
+
+
+def _generate_in_child(*args: Any) -> tuple:
+    """In the child process: _generate_kind's outcome, a redaction that could
+    not be applied handed back as such (_RedactionIncomplete is not sent
+    across processes); a refusal (HTTPException) goes back by itself."""
+    try:
+        summary, output_path, manual_count = _generate_kind(*args)
+    except _RedactionIncomplete:
+        return ("incomplete",)
+    return ("done", summary, str(output_path), manual_count)
+
+
+def _generate_isolated(job: dict, job_id: str, *args: Any) -> tuple[dict, Path, int]:
+    """EXT-93 (decision of 2026-12-24): the final file is written by a child
+    process, as the analysis is (document_worker), killed at the deadline
+    (MAX_DETECTION_SECONDS: the generation of a dense 100-page PDF took
+    13.6 s, D-093). Measured on the lot, the file is the one generated before
+    (test_generation_isolated.py). On any failure no partial file stays."""
+    try:
+        outcome = document_worker.run_isolated(
+            "main",
+            "_generate_in_child",
+            (job, job_id, *args),
+            MAX_DETECTION_SECONDS + DETECTION_KILL_MARGIN_SECONDS,
+        )
+    except document_worker.WorkTimedOut as exc:
+        _drop_partial_outputs(job_id)
+        log.warning("Job %s : génération arrêtée à l'échéance (%d s), processus tué", job_id, MAX_DETECTION_SECONDS)
+        raise HTTPException(
+            status_code=500, detail=STRINGS["generation_timeout"].format(max_seconds=MAX_DETECTION_SECONDS)
+        ) from exc
+    except (document_worker.WorkCrashed, RuntimeError) as exc:
+        _drop_partial_outputs(job_id)
+        log.error("Job %s : la génération s'est arrêtée sans réponse (%s)", job_id, type(exc).__name__)
+        raise HTTPException(status_code=500, detail=STRINGS["generation_failed"]) from exc
+    except BaseException:
+        _drop_partial_outputs(job_id)
+        raise
+    if outcome[0] == "incomplete":
+        raise _RedactionIncomplete
+    _, summary, output_path, manual_count = outcome
+    return summary, Path(output_path), manual_count
+
+
+def _drop_partial_outputs(job_id: str) -> None:
+    """A generation stopped midway may have begun its file (named after the job)."""
+    for path in WORKDIR.glob(f"{job_id}-*"):
+        path.unlink(missing_ok=True)
+
+
+def _requeue_failed(job_id: str, job: dict) -> None:
+    """EXT-93: a generation that failed gives the job back to the queue; the
+    reviewer keeps the review, and the expiry still purges it (D-015)."""
+    with _PENDING_JOBS_LOCK:
+        PENDING_JOBS[job_id] = job
+        metrics.PENDING_JOBS.set(len(PENDING_JOBS))
+    log.warning("Job %s (%s) : génération en échec, révision conservée", job_id, job.get("kind"))
+
+
 def _requeue_incomplete(job_id: str, job: dict) -> None:
     """D-092: a redaction that could not be applied gives the job back to the queue."""
     with _PENDING_JOBS_LOCK:
@@ -6545,10 +6639,11 @@ async def finalize_document(
     with no image container), produces the final file in its
     original format.
 
-    Runs on the document thread (EXT-07, D-019, see _run_document_work).
+    Runs on a generation thread, its PyMuPDF and python-docx work in a child
+    process (EXT-93, _generate_isolated): the document thread stays free.
     """
     _require_same_origin(request)
-    return await _run_document_work(
+    return await _run_generation_work(
         functools.partial(
             _finalize_document_sync,
             manual_term_ids=manual_term_ids,
@@ -6657,29 +6752,19 @@ def _finalize_document_sync(
     kind = job.get("kind", "pdf")
     theme = job["theme"]
     try:
-        if kind == "pdf":
-            summary, output_path, manual_count = _finalize_pdf_job(job, job_id, excluded_set, manual_zones_data)
-        elif kind == "docx":
-            summary, output_path, manual_count = _finalize_docx_job(
-                job,
-                job_id,
-                excluded_set,
-                redacted_image_id_set,
-                kept_objects=kept_objects,
-                term_intervals=term_intervals,
-            )
-        elif kind == "csv":
-            summary, output_path, manual_count = _finalize_csv_job(job, job_id, excluded_set, term_intervals)
-        elif kind == "image":
-            summary, output_path, manual_count = _finalize_image_job(job, job_id, excluded_set, manual_zones_data)
-        else:  # pragma: no cover - defensive, should never happen
-            raise HTTPException(status_code=400, detail=STRINGS["unknown_document_type"])
+        summary, output_path, manual_count = _generate_isolated(
+            job, job_id, kind, excluded_set, manual_zones_data, redacted_image_id_set, kept_objects, term_intervals
+        )
     except _RedactionIncomplete as exc:
         # A checked request that could still not be applied: nothing leaves (EXT-89). The job goes back
         # to the queue (D-092): the reviewer keeps the review, can retry or cancel, and the expiry
         # still purges it (D-015). Nothing was written: every _RedactionIncomplete is raised before the save.
         _requeue_incomplete(job_id, job)
         raise HTTPException(status_code=500, detail=STRINGS["redaction_incomplete"]) from exc
+    except BaseException:
+        # EXT-93: any other failure of the generation (refusal, deadline, crash) gives the review back too.
+        _requeue_failed(job_id, job)
+        raise
 
     # D-073: counted per zone shown (the per-kind summaries count detections,
     # and a word read twice by the OCR was counted twice); manual zones and
@@ -7150,6 +7235,7 @@ DOCUMENTS_API_SETTINGS = documents_api.DocumentsApiSettings.from_env()
 def _documents_api_deps() -> documents_api.DocumentsApiDeps:
     return documents_api.DocumentsApiDeps(
         run_document_work=_run_document_work,
+        run_generation_work=_run_generation_work,
         start_analysis=lambda request, raw, filename, theme, job_id: _start_analysis(
             request, raw, filename, theme, job_id, render=False
         ),

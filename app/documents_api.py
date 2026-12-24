@@ -17,7 +17,7 @@ Document API of the browser extension (/api/v1/documents, D-068).
 The extension's "Documents" tab drives the existing document flow through
 this router: same detection (`main._detect_document_sync`, the function
 behind /api/detect), same review data, same finalization
-(`main._finalize_document_sync`), same document thread, same quotas (one
+(`main._finalize_document_sync`, its generation off the document thread, EXT-93), same quotas (one
 per user, shared with the web interface), same audit file. What differs
 is only the access:
 
@@ -146,6 +146,8 @@ class DocumentsApiDeps:
 
     # Runs a function on the single document thread (D-019).
     run_document_work: Callable[..., Awaitable[Any]]
+    # Runs a generation on a generation thread, its work in a child process (EXT-93).
+    run_generation_work: Callable[..., Awaitable[Any]]
     # main._start_analysis with render=False (passe finale lot 2): admits the document (size, identity,
     # quota: refused at once) and starts its analysis in the background: (request, raw, filename, theme, job_id).
     start_analysis: Callable[[Request, bytes, str | None, str, str], None]
@@ -584,7 +586,7 @@ class _DocumentsApi:
             payload = await self._read_json(request, FinalizeRequest)
             job = self.deps.pending_job(job_id, request, False)
             excluded, zones, images = self._form_fields(job, payload)
-            out = await self.deps.run_document_work(
+            out = await self.deps.run_generation_work(
                 self.deps.finalize,
                 request,
                 job_id,
