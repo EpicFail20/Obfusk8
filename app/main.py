@@ -4410,7 +4410,19 @@ _DOCUMENT_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="docum
 async def _run_document_work(function, *args):
     """Runs `function(*args)` on the document thread without blocking the
     event loop; its return value or exception is the route's."""
-    return await asyncio.get_running_loop().run_in_executor(_DOCUMENT_EXECUTOR, function, *args)
+    return await asyncio.get_running_loop().run_in_executor(_DOCUMENT_EXECUTOR, _then_empty_store, function, *args)
+
+
+def _then_empty_store(function, *args):
+    """On the document thread: the work, then MuPDF's store of decoded images
+    emptied. Every preview reopens its document, so the store is never hit
+    again, yet it kept the decoded pages: 618 MB left in the app container once
+    every document was deleted (measured 2026-12-24), about 470 MB of them
+    after the previews of a few colour scans (test_document_thread_memory.py)."""
+    try:
+        return function(*args)
+    finally:
+        fitz.TOOLS.store_shrink(100)
 
 
 @app.post("/api/detect")
