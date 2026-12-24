@@ -269,7 +269,7 @@ def test_queue_never_empty_does_not_hold_a_document_for_ever(monkeypatch: pytest
     then it is served before any of them."""
     clock = [1000.0]
     monkeypatch.setattr(main, "MAX_CONCURRENT_ANALYSES", 1)
-    monkeypatch.setattr(main.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
     main._LAST_TURNS[ALICE] = 1
     main._WAITING_ANALYSES.append(main._WaitingAnalysis("a2", ALICE, clock[0]))
     served: list[tuple[str, float]] = []
@@ -290,13 +290,13 @@ def test_overdue_documents_keep_one_analysis_per_agent(monkeypatch: pytest.Monke
     """EXT-96: overdue or not, an agent never has two analyses running; the
     oldest overdue document of another agent goes instead."""
     monkeypatch.setattr(main, "MAX_CONCURRENT_ANALYSES", 2)
-    long_ago = main.time.monotonic() - 10 * main.OVERDUE_ANALYSIS_SECONDS
+    long_ago = time.monotonic() - 10 * main.OVERDUE_ANALYSIS_SECONDS
     main._ANALYSING_USERS.add(ALICE)
     main._WAITING_ANALYSES.extend(
         [
             main._WaitingAnalysis("a2", ALICE, long_ago),
             main._WaitingAnalysis("b1", BOB, long_ago + 1),
-            main._WaitingAnalysis("c1", "id-fictif-carole", main.time.monotonic()),
+            main._WaitingAnalysis("c1", "id-fictif-carole", time.monotonic()),
         ]
     )
     assert main._next_analysis() == "b1"

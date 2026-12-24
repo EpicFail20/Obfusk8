@@ -44,9 +44,9 @@ import uvloop
 from fastapi import HTTPException, Request, UploadFile
 
 import main
-from tests.web_analysis import detect_review
 from tests.doc_headers import TEST_ORIGIN, doc_headers
 from tests.test_main_units import _asgi_request, _FakeRequest, _multipart_file_body, _SyncUpload
+from tests.web_analysis import detect_review
 
 ALICE = "alice@exemple.invalid"
 BOB = "bob@exemple.invalid"

@@ -443,6 +443,9 @@ def worst(args: argparse.Namespace, journal: Journal, agents: list[Agent]) -> No
     reached = 0
     while reached < 0.8 * args.heavy_pages and any(thread.is_alive() for thread in running):
         time.sleep(2)
+        # Each page is rendered by a child process that holds the document (EXT-95).
+        for index in range(half):
+            load.previews(session, agents[index], f"{DOCS}/{jobs[index]}/pages", 2, "worst", "previews")
         if half in jobs:
             state = load.request(session, agents[half], "GET", f"{DOCS}/{jobs[half]}?progress=1").json()
             reached = (
@@ -459,9 +462,10 @@ def worst(args: argparse.Namespace, journal: Journal, agents: list[Agent]) -> No
             )
 
     generating = together(generate, range(half))
-    for index in range(half, 2 * half):
-        if index in jobs:
-            load.previews(session, agents[index], f"{DOCS}/{jobs[index]}/pages", 2, "worst", "previews")
+    while filled and any(thread.is_alive() for thread in generating):
+        for agent, job in filled[:3]:
+            load.previews(session, agent, f"{DOCS}/{job}/pages", 1, "worst", "previews")
+        time.sleep(2)
     for thread in running + generating:
         thread.join()
     journal.enter("worst_after")

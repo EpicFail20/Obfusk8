@@ -9,18 +9,19 @@ the application's process, it stopped every other request.
 import asyncio
 import io
 import logging
+import time
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-import document_worker
 import pymupdf
 import pytest
 import uvloop
 from fastapi import HTTPException
 from PIL import Image
 
+import document_worker
 import main
 from tests.doc_headers import doc_headers
 from tests.test_main_units import _FakeRequest
@@ -54,15 +55,19 @@ def _job(raw: bytes) -> str:
     job_id = uuid.uuid4().hex
     with main._PENDING_JOBS_LOCK:
         main.PENDING_JOBS[job_id] = {
-            "kind": "pdf", "raw_pdf": raw, "user_sub": ALICE, "created_at": main.time.time(), "size_mb": 0.1,
+            "kind": "pdf", "raw_pdf": raw, "user_sub": ALICE, "created_at": time.time(), "size_mb": 0.1,
         }  # fmt: skip
     return job_id
+
+
+def _request() -> Any:
+    return _FakeRequest(doc_headers(ALICE))
 
 
 def _preview(job_id: str, page: int) -> Any:
     loop = uvloop.new_event_loop()
     try:
-        return loop.run_until_complete(main.preview_image(job_id, page, _FakeRequest(doc_headers(ALICE))))
+        return loop.run_until_complete(main.preview_image(job_id, page, _request()))
     finally:
         loop.close()
 
@@ -88,8 +93,13 @@ def test_rien_n_est_rendu_dans_le_processus_de_l_application(monkeypatch: pytest
     final = tmp_path / "final.pdf"
     final.write_bytes(raw)
     here: list[object] = []  # filled in this process only: a child has its own copy
-    real_open = main.fitz.open
-    monkeypatch.setattr(main.fitz, "open", lambda *a, **k: (here.append(1), real_open(*a, **k))[1])
+    real_open = pymupdf.open
+
+    def recording_open(*args: Any, **kwargs: Any) -> Any:
+        here.append(1)
+        return real_open(*args, **kwargs)
+
+    monkeypatch.setattr(pymupdf, "open", recording_open)
     before = sorted(p.name for folder in (main.WORKDIR, Path("/tmp")) for p in folder.iterdir())  # noqa: S108
     assert _preview(job_id, 1).status_code == 200
     assert main._render_page_isolated(str(final), 1) == bytes(_preview(job_id, 1).body)
@@ -110,20 +120,25 @@ def test_page_inexistante_et_document_illisible(caplog: pytest.LogCaptureFixture
 
 def test_rendu_bloque_arrete_a_l_echeance(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(main, "PREVIEW_DEADLINE_SECONDS", 0.3)
-    monkeypatch.setattr(main, "_render_page", lambda source, page: main.time.sleep(30))
-    started = main.time.monotonic()
+    monkeypatch.setattr(main, "_render_page", lambda source, page: time.sleep(30))
+    started = time.monotonic()
     with pytest.raises(HTTPException) as late:
         main._render_page_isolated(b"", 0)
-    assert late.value.status_code == 400 and main.time.monotonic() - started < 5
+    assert late.value.status_code == 400 and time.monotonic() - started < 5
 
 
 def test_la_boucle_sert_pendant_les_apercus(monkeypatch: pytest.MonkeyPatch) -> None:
     """Whatever the time a page takes, the event loop keeps serving."""
-    monkeypatch.setattr(main, "_render_page", lambda source, page: main.time.sleep(0.5) or b"png")
+
+    def slow(source: bytes, page: int) -> bytes:
+        time.sleep(0.5)
+        return b"png"
+
+    monkeypatch.setattr(main, "_render_page", slow)
     job_id = _job(_pdf())
 
     async def scenario() -> int:
-        shown = asyncio.gather(*(main.preview_image(job_id, 0, _FakeRequest(doc_headers(ALICE))) for _ in range(2)))
+        shown = asyncio.gather(*(main.preview_image(job_id, 0, _request()) for _ in range(2)))
         ticks = 0
         while not shown.done():
             await asyncio.sleep(0.01)
