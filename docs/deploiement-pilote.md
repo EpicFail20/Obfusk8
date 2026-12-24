@@ -7,8 +7,8 @@ sortant et Edge restent à valider avec la DSI.
 
 ## 1. Machine
 
-Linux, 4 vCPU, 8 Go de mémoire au minimum pour la configuration actuelle (`app` à 2 CPU et 2 Go) ; la taille cible (`app` à 4 Go,
-4 CPU, 3 analyses simultanées, D-094) demande au moins 6 vCPU et 8 Go, **à mesurer**. Docker et Compose à jour. Une seule pile par machine. Ports 80 et 443 ouverts aux postes des
+Linux ; **8 vCPU et 16 Go de mémoire pour 50 agents** (mesuré, D-097), 4 vCPU et 8 Go au minimum pour la configuration par défaut
+(`app` à 2 CPU et 2 Go). Autres tailles : « Dimensionnement », section 4. Docker et Compose à jour. Une seule pile par machine. Ports 80 et 443 ouverts aux postes des
 agents, rien d'autre ; SSH réservé à l'administration.
 Mémoire : prévoir un swap ou de la marge ; si `/tmp` est en mémoire (tmpfs), n'y mettre aucun gros fichier, car un manque de mémoire
 arrête d'abord l'analyseur (EXT-25). Le dépôt se clone dans un dossier nommé `obfusk8` (nom du projet Compose, attendu par le
@@ -60,23 +60,43 @@ ENABLE_MANUAL_TERMS=true      # obligatoire au pilote : sans lui, une valeur man
 ENABLE_SECURITY_EVENTS=true
 SECURITY_EVENTS_RETENTION_DAYS=<durée fixée par la DPO>
 AUDIT_ADMIN_GROUPS=<identifiant d'objet du groupe Entra ID autorisé à consulter l'audit ; vide = personne>
-MAX_CONCURRENT_ANALYSES=2     # recommandé : un long document d'un agent ne fait pas attendre l'analyse d'un autre (D-093)
+APP_CPUS=6.0                  # ces cinq lignes : 50 agents sur 8 vCPU et 16 Go ; autres tailles : tableau « Dimensionnement »
+APP_MEMORY=8G
+MAX_CONCURRENT_ANALYSES=5
+MAX_PENDING_MB=1000
+MAX_PENDING_JOBS=150
 ```
 
 **Documents longs** (D-093). Valeurs par défaut de `docker-compose.yml`, réglables dans `.env` et décrites dans `env.fr.example` :
 PDF jusqu'à 120 pages et 50 Mo ; coût estimé `MAX_PDF_ANALYSIS_CHARS` 400 000 (environ 120 pages de texte dense, ou 50 pages
 numérisées) ; analyse arrêtée à `MAX_DETECTION_SECONDS` 300 s, sans résultat partiel ; révision gardée `JOB_REVIEW_TTL_SECONDS`
-3 600 s. Mesuré au laboratoire à travers la chaîne : 100 pages denses en 44 s, 50 pages numérisées en 134 s. Le service `app` a 2 CPU
-et 2 Go (les documents en attente restent en mémoire) ; sur une machine de 4 vCPU, l'analyseur garde ses 1,5 CPU. Garder
+3 600 s. Mesuré au laboratoire à travers la chaîne : 100 pages denses en 44 s, 50 pages numérisées en 134 s. Garder
 `OMP_THREAD_LIMIT=1` (EXT-91 : sans lui, l'OCR d'une page peut dépasser son échéance). Un plafond relevé s'accompagne du label
 `upload-bodylimit` (`MAX_UPLOAD_MB` + 2 Mo).
 
 **Documents en attente en mémoire** (D-094). `MAX_PENDING_JOBS` (20, réglable) borne leur nombre, `MAX_PENDING_MB` la mémoire
 qu'ils occupent dans le service `app` (fichier, détections, zones, page de révision ; une analyse en cours compte deux fois son
 fichier) : au-delà, un nouveau document est refusé aussitôt (« réessayez dans quelques minutes »), aucune révision en cours n'est
-jamais supprimée. **Valeur provisoire** (200) : la taille cible (4 Go, 4 CPU, 3 analyses simultanées) reste à mesurer ; d'ici là, ne
-relever ni `MAX_PENDING_MB` ni `MAX_CONCURRENT_ANALYSES` sans relever la mémoire du service `app`. La génération du fichier final a son
+jamais supprimée. Ne relever ni
+`MAX_PENDING_MB` ni `MAX_CONCURRENT_ANALYSES` sans relever la mémoire du service `app` (tableau ci-dessous). La génération du fichier final a son
 propre processus, arrêté à `MAX_DETECTION_SECONDS` ; en cas d'échec, la révision est conservée (EXT-93).
+
+**Dimensionnement** (D-096, D-097). Profil : par agent, 1 prompt par minute et 1 document de 10 pages toutes les 10 minutes (30 % de
+pages numérisées), relecture de 10 minutes ; pointe : trois fois ce débit pendant 15 minutes. Objectif : 95 % des documents de 10
+pages prêts en moins de 60 s à la pointe, aucun refus au débit moyen, prompts sous 1 s.
+
+| Agents | Machine | `APP_CPUS`, `APP_MEMORY` | `MAX_CONCURRENT_ANALYSES` | `MAX_PENDING_MB` | `MAX_PENDING_JOBS` | Statut |
+|---|---|---|---|---|---|---|
+| 20 | 6 vCPU, 8 Go | 4.0, 4G | 3 | 400 | 60 | **Extrapolé** : 73 pages par minute à la pointe, 135 mesurées à cette taille |
+| **50** | **8 vCPU, 16 Go** | **6.0, 8G** | **5** | **1000** | **150** | **Mesuré** : 95e centile 12,1 s au débit moyen, 40,3 s à la pointe ; aucun refus ; prompts 0,14 s |
+| 100, sans pointe | 8 vCPU, 16 Go | 6.0, 8G | 5 | 1000 | 150 | **Extrapolé** : débit inférieur à la pointe mesurée |
+| 100, avec pointe | plus d'une VM de cette taille, ou une VM bien plus grande | – | – | – | – | **Non mesuré** : environ 360 pages par minute, 175 mesurées ([étude multi-VM](etude-multi-vm.md)) |
+
+Avec ces réglages, le pire cas mémoire mesuré laisse au moins 25 % de la mémoire d'`app` libre (à 4 Go, estimé en partie). À 50 agents, la pointe est proche du débit
+maximal de la machine. L'analyseur garde 1,5 CPU et 2 Go (0,3 CPU utilisé). `MAX_PENDING_JOBS` au-delà de 150 demande de relever aussi
+`pids` dans `docker-compose.yml` (232 atteints sur 256). `MAX_CONCURRENT_PREVIEWS` (2) : aperçus de pages préparés en même temps.
+**Adresse commune** (NAT, Citrix) : les limites de débit web par adresse sont réglées pour la pointe de 50 agents derrière une même
+adresse ; au-delà, relever `upload-ratelimit` et `preview-ratelimit`, jamais les limites par agent (`-user-`).
 
 Ne **pas** définir `COMPOSE_PROFILES` : `lab` démarrerait Keycloak. **Certificats** : ceux de l'établissement, dans `traefik/certs/`, déclarés
 dans `traefik/dynamic/` à la place de `lab-tls.yml`.

@@ -60,7 +60,7 @@ dépendance peut déclencher un appel système bloqué (`EPERM` peu parlant) : t
 ce profil (uvloop implicite, EXT-11) : tout code qui crée sa boucle ou son sélecteur s'exécute sous le profil. Un changement de version
 de Python, même corrective, impose la trace complète.
 
-**Ressources** (D-093) : `app` a 2 CPU, 2 Go, 256 processus et **un seul worker** : un traitement bloquant pénalise tous les
+**Ressources** (D-093, D-097) : `app` a par défaut 2 CPU et 2 Go (50 agents : 6 CPU, 8 Go, `docs/deploiement-pilote.md`), 256 processus et **un seul worker** : un traitement bloquant pénalise tous les
 utilisateurs ; les analyses tournent dans des processus fils, `MAX_CONCURRENT_ANALYSES` à la fois, une par agent. `presidio-analyzer` :
 1,5 CPU, 2 Go. Coûts des PDF longs : `benchmarks/documents/pdf_long_bench.py`.
 

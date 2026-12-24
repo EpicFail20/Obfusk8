@@ -95,6 +95,7 @@ Flux décrits dans [`architecture.md`](architecture.md#3-flux).
 | [D-094](#d-094--compléments-de-perfpdf-longs-avant-fusion--décisions-humaines-du-2026-12-24) | En vigueur (validée le 2026-12-24) | Compléments de perf/pdf-longs : images DOCX (EXT-94), plafond en mégaoctets des documents en attente, équité de la file, ordre de la passe 2 (EXT-92). |
 | [D-095](#d-095--répartir-le-traitement-sur-plusieurs-vm--décision-humaine-du-2026-12-24-étude) | Étude (mise en œuvre après mesures et validation) | Plusieurs VM de traitement derrière une entrée, pour 50 agents : aiguillage par identifiant, quotas par VM, TLS mutuel, journaux locaux de référence. |
 | [D-096](#d-096--dimensionner-une-vm-pour-50-agents--décisions-humaines-du-2026-12-24) | En vigueur (validée le 2026-12-24) | Une seule VM d'abord, mesurée à 50 agents ; plafonds mémoire par taille du service `app` (4 Go et 8 Go). |
+| [D-097](#d-097--quatre-correctifs-de-charge-ext-95-à-ext-98--décisions-humaines-du-2026-12-24) | En vigueur (à valider) | Aperçus dans un processus fils, attente bornée dans la file, limites web par adresse à 50 agents, maintien des connexions. |
 
 ## Extension (côté serveur)
 
@@ -375,3 +376,40 @@ Historique des phases : [`historique.md`](historique.md).
   `ANALYZER_MEMORY` et `ANALYZER_WORKERS` les rendent réglables.
 - **Alternatives écartées** : un second analyseur (0,2 CPU utilisé, il n'apporterait rien) ; réduire la marge mémoire sous 25 %
   (refusé, D-094).
+
+### D-097 — Quatre correctifs de charge (EXT-95 à EXT-98) — décisions humaines du 2026-12-24
+
+- **Décision humaine (2026-12-24)** : corriger les quatre défauts trouvés par le test de charge avant de conclure sur le
+  dimensionnement ; les limites par adresse des routes web authentifiées peuvent être relevées à la pointe de 50 agents, celle par
+  utilisateur restant la protection ; page de connexion et routes sans authentification inchangées.
+- **EXT-95, aperçus** : chaque page est rendue par un processus fils (`document_worker`, sous seccomp), `MAX_CONCURRENT_PREVIEWS` à la
+  fois (2). Comparaison sur une page numérisée en couleur, PNG de mêmes pixels :
+
+  | Option | Durée par page | Reste du processus bloqué |
+  |---|---|---|
+  | Avant : rendu et PNG par MuPDF dans `app` | 434 ms | 376 ms d'affilée (PNG), 62 ms (rendu) |
+  | Compression seule plus rapide (Pillow, niveau 1) dans `app` | 180 ms | 61 ms, le rendu gardant le verrou |
+  | **Retenu : processus fils et Pillow niveau 1** | ~240 ms, deux à la fois | **4 ms** (`/health`, serveur réel) |
+
+  PNG gardé (contrat de l'API) ; fichier 13 % plus gros. Un aperçu de page de texte prend ~100 ms au lieu de ~50. Les autres étapes
+  (dépôt, analyse, lecture de la révision, génération, termes, DOCX, CSV) ne bloquent jamais plus de 22 ms (`blocking_probe.py`).
+- **EXT-96, file** : l'équité de D-094 décide tant que personne n'attend depuis plus de 30 s ; au-delà, le plus ancien passe d'abord.
+- **EXT-97, adresse commune** : dépôts, générations et annulations 45 par minute et par adresse (50 d'avance), aperçus 200 (500
+  d'avance). Par agent : 5 par minute (10 d'avance) inchangé ; aperçus 120 (150 d'avance), limite **ajoutée**, car seule l'adresse les
+  bornait.
+- **EXT-98, réponses 502** : `uvicorn --timeout-keep-alive 100`, Traefik gardant une connexion inactive 90 s. Reproduit
+  (`keepalive_probe.sh`) : 27 réponses 502 sur 540 avec 5 s quand `app` se fige par moments, 0 avec 100 s.
+- **Mesures avec les correctifs** (même profil que D-096) :
+
+  | `app` | Document de 10 pages prêt, 95e centile : moyen, pointe | Refus (503) : moyen, pointe | Prompts, 95e centile : moyen, pointe | Réponses 502 |
+  |---|---|---|---|---|
+  | 4 CPU, 4 Go, 3 analyses, 400 Mo | 15,1 s, 192 s | 0, 92 | 0,05 s, 0,10 s | 0 |
+  | **6 CPU, 8 Go, 5 analyses, 1 000 Mo** | **12,1 s, 40,3 s** | **0, 0** | **0,05 s, 0,14 s** | **0** |
+
+- **Taille retenue pour 50 agents : 6 CPU, 8 Go, 5 analyses** sur une VM de 8 vCPU et 16 Go, la plus petite des deux qui tient
+  l'objectif. Pire cas mémoire avec les aperçus : 5 237 Mio pour une limite de 6 144 (à 4 Go : 2 724 mesurés sans aperçus, environ 2 980 estimés avec, limite de 3 072). La pointe de 50 agents est proche du débit
+  maximal (175 pages par minute pour environ 180 demandées).
+- **File** : à 4 CPU en pointe, presque tout document attend plus de 30 s, la file revient donc à l'ordre d'arrivée : attente maximale
+  de 927 s à 191 s, mais 95e centile de 150 s à 192 s.
+- **Alternatives écartées** : aperçu en JPEG (contrat PNG, pertes sur le texte) ; faire renvoyer les POST par Traefik (un dépôt ou une
+  génération pourrait être fait deux fois) ; servir la file par ordre d'arrivée seulement (un agent la remplirait).
