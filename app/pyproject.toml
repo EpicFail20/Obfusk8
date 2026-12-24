@@ -27,6 +27,9 @@ known-first-party = ["main", "metrics", "supervision", "antivirus", "branding", 
 # End-to-end scripts: HTTP status literals and typographic characters are
 # exactly what they check.
 "**/e2e/*" = ["PLR2004", "RUF001"]
+# Load test: the same, plus reproducible pseudo-random documents and offsets
+# (S311) and the host's own docker command (S603, S607).
+"**/load/*" = ["PLR2004", "RUF001", "S311", "S603", "S607", "E402", "PLR0917"]
 
 [tool.mypy]
 python_version = "3.14"
@@ -47,7 +50,7 @@ data_file = "/tmp/.coverage"
 
 [[tool.mypy.overrides]]
 # Calls into PyMuPDF (untyped) to build and read synthetic PDFs.
-module = ["e2e_document_flow", "doc_zones_snapshot", "pdf_localization_bench", "doc_quality_bench", "e2e_pdf_localization"]
+module = ["e2e_document_flow", "doc_zones_snapshot", "pdf_localization_bench", "doc_quality_bench", "e2e_pdf_localization", "agents_load"]
 disallow_untyped_calls = false
 warn_return_any = false
 
