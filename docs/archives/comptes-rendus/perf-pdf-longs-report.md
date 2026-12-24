@@ -182,3 +182,50 @@ cd ~/obfusk8 && git switch feat/text-api && git merge --ff-only perf/pdf-longs
 # extension
 cd ~/obfusk8-extension && git switch main && git merge --ff-only perf/pdf-longs
 ```
+
+## 11. Compléments avant fusion (2026-12-24, D-094)
+
+Demandés par l'humain après validation du lot : EXT-94, mémoire, équité, EXT-92 ; puis, le même jour, taille cible portée à 4 Go,
+4 CPU et 3 analyses (mesure reportée à la VM agrandie), plafond au coût réel, mémoire non rendue, EXT-93.
+
+**Observé**
+
+- **EXT-94** : retrait voulu de l'image du DOCX de test (liée, dessinée nulle part ; D-082). En vérifiant les positions, une image VML
+  désignée par `o:relid` disparaissait du fichier final depuis 04e5d14, masquée ou non : corrigé. Huit positions, masquée et non
+  masquée (`test_docx_images_kept.py`). Le contrôle `check_final_document.py`, lancé à la main, n'était pas dans la liste de clôture
+  de D-082 : `e2e-lab` le lance désormais et échoue avec lui (vérifié en échec sur les fichiers de la clôture précédente).
+- **Équité** : une analyse par agent était déjà la règle ; une place libérée allait au hasard (test en échec une fois sur deux).
+  File par agent servi le moins récemment.
+- **Mémoire, première mesure à 2 Go** (arrêtée sur décision) : 15 documents de 48 Mio en révision et 1 à 2 analyses : pic de
+  2,06 Go sur 2,15. Un processus d'analyse d'un scan couleur à 300 dpi prend ~470 à 520 Mo (20 ou 50 pages). Un document en
+  révision coûte 1,2 à 1,65 fois son fichier (58 à 79 Mio pour 48 Mio, 8 000 détections). L'annonce de « 2 copies en plus par
+  analyse » était fausse (zones mémoire voisines fusionnées, mal comptées) : pendant l'analyse, le parent ne garde que le fichier ;
+  le résultat revenu le remplace.
+- **Mémoire non rendue** : 618 Mo restaient après suppression de tous les documents. Cause : cache d'images décodées de MuPDF
+  rempli par les aperçus (467 Mo pour 3 tours d'aperçus de 20 pages couleur, rendus par `store_shrink(100)`). Avant correctif,
+  essai de cycles (4 scans de 20 pages par cycle : dépôt, analyse, aperçus, génération, suppression) : 316, 444 puis 505 Mio après
+  suppression. Après correctif, 12 cycles : 398, 423, puis un palier de 429 à 431 Mio du 6ᵉ au 12ᵉ cycle, alors que le pic en
+  révision reste à 431 Mio : la mémoire est réutilisée d'un cycle à l'autre, pas de fuite. `malloc_trim(0)` en rend encore 89 Mio
+  (pages libres gardées par l'allocateur) ; le reste (342 contre 227 Mio au départ) est le tas de Python après usage.
+- **Plafond au coût réel** : chaque document compte ce qu'il garde (objets parcourus), une analyse deux fois son fichier ; refus à
+  l'entrée ; valeur provisoire 200 Mo.
+- **EXT-93** : génération dans un processus fils, hors du fil documents ; fichier identique ; révision rendue à tout échec.
+- **EXT-92** : 35 cas identiques avec l'ordre entre deux graines ; 0 écart de zones contre la référence.
+
+**Supposé, à mesurer** sur la VM agrandie : pire cas mémoire avec 3 analyses et 3 générations, valeur définitive de
+`MAX_PENDING_MB`, dimensionnement (au moins 6 vCPU et 8 Go estimés).
+
+**Clôture** (observé, 2026-12-24) : serveur 1 369 tests (`app/run-tests.sh`, sous seccomp) ; couverture des lignes ajoutées
+144/152 (les 2 refus au démarrage sont testés dans un sous-processus) ; ruff (une remarque de plus dans `main.py`, nombre de paramètres
+de `_generate_kind`, comme les autres fonctions de génération), mypy strict, bandit inchangés ; `e2e_documents_api.py` `flow` 65 OK
+0 échec (le banc rejoue désormais un 429 de Traefik, atteint plus tôt depuis que l'analyse est plus rapide), `cap` et `equity` 0 échec ;
+`e2e_document_flow.py` 8/8, aucune valeur exposée ; 16 combinaisons de zones identiques ; page de révision web 0 échec ;
+`pdf_long_bench.py` 35 cas ; extension `check` 228, `browser` 104 et `browser-firefox` 29 par version (`SLOW=1`), `e2e-lab` 6/6 et
+contrôle des fichiers finaux 0 échec, `e2e-lab-firefox` 3/3 par version ; journaux : 633 valeurs, 0 retrouvée. Un test Firefox
+(mode forcé, `guard.js` interrompu par le délai de Firefox) a échoué une fois sous la charge de l'essai de cycles ; rejoué seul, vert.
+
+**Revue sécurité** : aucune nouvelle route ; le plafond refuse à l'entrée et ne retire rien ; la génération isolée ajoute un processus
+fils par génération (même mécanisme que l'analyse, sous seccomp, essais de bout en bout sous le profil bloquant), bornée par
+`MAX_CONCURRENT_ANALYSES` et l'échéance ; les fichiers partiels sont effacés ; `store_shrink` ne fait que libérer de la mémoire.
+Exposition d'un secret de laboratoire jetable (D-049) : les mots de passe des comptes de test sont apparus une fois dans la sortie
+d'une commande de la session (lecture d'étiquettes mal découpée), rien n'a été écrit ni envoyé.

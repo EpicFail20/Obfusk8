@@ -7,7 +7,8 @@ sortant et Edge restent à valider avec la DSI.
 
 ## 1. Machine
 
-Linux, 4 vCPU, 8 Go de mémoire au minimum, Docker et Compose à jour. Une seule pile par machine. Ports 80 et 443 ouverts aux postes des
+Linux, 4 vCPU, 8 Go de mémoire au minimum pour la configuration actuelle (`app` à 2 CPU et 2 Go) ; la taille cible (`app` à 4 Go,
+4 CPU, 3 analyses simultanées, D-094) demande au moins 6 vCPU et 8 Go, **à mesurer**. Docker et Compose à jour. Une seule pile par machine. Ports 80 et 443 ouverts aux postes des
 agents, rien d'autre ; SSH réservé à l'administration.
 Mémoire : prévoir un swap ou de la marge ; si `/tmp` est en mémoire (tmpfs), n'y mettre aucun gros fichier, car un manque de mémoire
 arrête d'abord l'analyseur (EXT-25). Le dépôt se clone dans un dossier nommé `obfusk8` (nom du projet Compose, attendu par le
@@ -67,8 +68,15 @@ PDF jusqu'à 120 pages et 50 Mo ; coût estimé `MAX_PDF_ANALYSIS_CHARS` 400 000
 numérisées) ; analyse arrêtée à `MAX_DETECTION_SECONDS` 300 s, sans résultat partiel ; révision gardée `JOB_REVIEW_TTL_SECONDS`
 3 600 s. Mesuré au laboratoire à travers la chaîne : 100 pages denses en 44 s, 50 pages numérisées en 134 s. Le service `app` a 2 CPU
 et 2 Go (les documents en attente restent en mémoire) ; sur une machine de 4 vCPU, l'analyseur garde ses 1,5 CPU. Garder
-`OMP_THREAD_LIMIT=1` (EXT-91 : sans lui, l'OCR d'une page peut dépasser son échéance). Un plafond relevé s'accompagne de la mémoire
-du service `app` (`MAX_PENDING_JOBS` × `MAX_UPLOAD_MB` au pire) et du label `upload-bodylimit` (`MAX_UPLOAD_MB` + 2 Mo).
+`OMP_THREAD_LIMIT=1` (EXT-91 : sans lui, l'OCR d'une page peut dépasser son échéance). Un plafond relevé s'accompagne du label
+`upload-bodylimit` (`MAX_UPLOAD_MB` + 2 Mo).
+
+**Documents en attente en mémoire** (D-094). `MAX_PENDING_JOBS` (20, réglable) borne leur nombre, `MAX_PENDING_MB` la mémoire
+qu'ils occupent dans le service `app` (fichier, détections, zones, page de révision ; une analyse en cours compte deux fois son
+fichier) : au-delà, un nouveau document est refusé aussitôt (« réessayez dans quelques minutes »), aucune révision en cours n'est
+jamais supprimée. **Valeur provisoire** (200) : la taille cible (4 Go, 4 CPU, 3 analyses simultanées) reste à mesurer ; d'ici là, ne
+relever ni `MAX_PENDING_MB` ni `MAX_CONCURRENT_ANALYSES` sans relever la mémoire du service `app`. La génération du fichier final a son
+propre processus, arrêté à `MAX_DETECTION_SECONDS` ; en cas d'échec, la révision est conservée (EXT-93).
 
 Ne **pas** définir `COMPOSE_PROFILES` : `lab` démarrerait Keycloak. **Certificats** : ceux de l'établissement, dans `traefik/certs/`, déclarés
 dans `traefik/dynamic/` à la place de `lab-tls.yml`.

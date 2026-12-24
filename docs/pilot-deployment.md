@@ -8,7 +8,8 @@ network and Edge remain to be validated with the IT department.
 
 ## 1. Machine
 
-Linux, 4 vCPU, at least 8 GB of memory, up-to-date Docker and Compose. One stack per machine. Ports 80 and 443 open to the agents'
+Linux, 4 vCPU, at least 8 GB of memory for the current configuration (`app` at 2 CPUs and 2 GB); the target size (`app` at 4 GB,
+4 CPUs, 3 analyses at once, D-094) needs at least 6 vCPUs and 8 GB, **to be measured**. Up-to-date Docker and Compose. One stack per machine. Ports 80 and 443 open to the agents'
 workstations, nothing else; SSH for administration only.
 Memory: provide swap or headroom; if `/tmp` is in memory (tmpfs), put no large file there, as running out of memory stops the
 analyzer first (EXT-25). Clone the repository into a folder named `obfusk8` (the Compose project name, which routing expects);
@@ -68,8 +69,14 @@ MAX_CONCURRENT_ANALYSES=2     # recommended: one agent's long document does not 
 stopped at `MAX_DETECTION_SECONDS` 300 s, with no partial result; review kept `JOB_REVIEW_TTL_SECONDS` 3,600 s. Measured in the lab
 through the chain: 100 dense pages in 44 s, 50 scanned pages in 134 s. The `app` service has 2 CPUs and 2 GB (pending documents stay
 in memory); on a 4-vCPU machine the analyzer keeps its 1.5 CPUs. Keep `OMP_THREAD_LIMIT=1` (EXT-91: without it, the OCR of a page
-can go past its deadline). A raised ceiling goes with the `app` service's memory (`MAX_PENDING_JOBS` × `MAX_UPLOAD_MB` at worst) and
-the `upload-bodylimit` label (`MAX_UPLOAD_MB` + 2 MB).
+can go past its deadline). A raised ceiling goes with the `upload-bodylimit` label (`MAX_UPLOAD_MB` + 2 MB).
+
+**Pending documents in memory** (D-094). `MAX_PENDING_JOBS` (20, settable) bounds their number, `MAX_PENDING_MB` the memory they
+hold in the `app` service (file, detections, zones, review page; an analysis under way counts twice its file): beyond it a new
+document is refused at once ("try again in a few minutes"), no review under way is ever removed. **Provisional value** (200): the
+target size (4 GB, 4 CPUs, 3 analyses at once) is still to be measured; until then, do not raise `MAX_PENDING_MB` or
+`MAX_CONCURRENT_ANALYSES` without raising the `app` service's memory. The generation of the final file runs in its own process,
+stopped at `MAX_DETECTION_SECONDS`; if it fails, the review is kept (EXT-93).
 
 Do **not** set `COMPOSE_PROFILES`: `lab` would start Keycloak. **Certificates**: the organization's, in `traefik/certs/`, declared in
 `traefik/dynamic/` in place of `lab-tls.yml`.

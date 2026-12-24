@@ -92,6 +92,7 @@ Flux décrits dans [`architecture.md`](architecture.md#3-flux).
 | [D-082](archives/DECISIONS-detail.md#d-082--contenu-caché-des-fichiers-finaux-ext-81-à-ext-84--validé-par-lhumain-le-2026-12-21-changements-visibles-compris) | En vigueur | Contenu caché des fichiers finaux retiré par listes blanches (EXT-81 à EXT-84). |
 | [D-084](archives/DECISIONS-detail.md#d-084--graphiques-et-smartart-des-docx-retirés-sauf-choix-de-lagent-ext-83--jeu-indépendant--lot-6--décisions-humaines-du-2026-12-21) | En vigueur | Graphiques et SmartArt des DOCX retirés sauf choix de l'agent (EXT-83) ; jeu indépendant ; lot 6. |
 | [D-093](#d-093--documents-longs--plafond-relevé-en-corrigeant-la-cause--décision-humaine-du-2026-12-23-mise-en-œuvre-à-valider) | En vigueur (validée le 2026-12-24) | Documents longs : localisation et regroupement sans travail répété, analyses en file avec progression, plafonds relevés (100 pages denses, 50 numérisées). |
+| [D-094](#d-094--compléments-de-perfpdf-longs-avant-fusion--décisions-humaines-du-2026-12-24) | En vigueur (mise en œuvre à valider) | Compléments de perf/pdf-longs : images DOCX (EXT-94), plafond en mégaoctets des documents en attente, équité de la file, ordre de la passe 2 (EXT-92). |
 
 ## Extension (côté serveur)
 
@@ -288,3 +289,38 @@ Historique des phases : [`historique.md`](historique.md).
   `OMP_THREAD_LIMIT=1`.
 - **Validé par l'humain le 2026-12-24** : lot validé ; `MAX_CONCURRENT_ANALYSES` 1 par défaut, 2 au pilote et au laboratoire ; ligne
   « Ressources » de `CLAUDE.md` mise à jour ; EXT-93 accepté pour le pilote. Compléments avant la fusion : D-094.
+
+### D-094 — Compléments de perf/pdf-longs avant fusion — décisions humaines du 2026-12-24
+
+- **Contexte** : lot perf/pdf-longs validé (D-093) ; avant la fusion, l'humain demande (2026-12-24) de qualifier EXT-94, de mesurer le
+  pire cas mémoire du conteneur `app`, de garantir l'équité des places d'analyse, de stabiliser l'ordre de la passe 2 si une ligne
+  suffit (EXT-92), de signaler à la DPO la révision gardée 1 h, de revérifier le dimensionnement et de rendre `MAX_PENDING_JOBS` réglable ;
+  puis, le même jour : taille cible portée à **4 Go, 4 CPU et 3 analyses simultanées**, mesurée plus tard sur la VM agrandie ;
+  `MAX_PENDING_MB` prudent et **provisoire** d'ici là ; mémoire non rendue à expliquer ou corriger ; plafond au coût réel d'un document ;
+  EXT-93 (génération dans un processus séparé) et EXT-92 traités avant la fusion.
+- **Décision (mise en œuvre)** :
+  1. **Images DOCX (EXT-94)** : l'ancien attribut VML `o:relid` compte comme une référence (une telle image disparaissait du fichier
+     final depuis D-082) ; une image liée au document mais affichée nulle part n'est plus proposée à la révision, son retrait (voulu,
+     D-082 : invisible dans Word) est signalé à l'agent (page web, `hidden_images` de l'API, onglet Documents). `e2e-lab` de
+     l'extension contrôle le contenu des fichiers finaux et échoue avec lui.
+  2. **Équité** : une analyse par agent à la fois (inchangé) ; une place libérée va à l'agent servi le moins récemment, puis au
+     document le plus ancien.
+  3. **Mémoire** : `MAX_PENDING_MB` compte ce que chaque document en attente garde dans le processus `app` (fichier, détections,
+     zones, page de révision, objets parcourus une fois chacun) ; une analyse en cours réserve deux fois son fichier (mesuré : aucune
+     autre copie dans le parent). Refus à l'entrée (503, « Réessayez dans quelques minutes »), jamais une révision retirée. Valeur
+     **provisoire** de 200 Mo. Mémoire non rendue (618 Mo après suppression de tous les documents) : cache d'images décodées de
+     MuPDF, rempli par les aperçus du fil documents et jamais réutilisé ; vidé après chaque travail du fil documents.
+  4. **`MAX_PENDING_JOBS`** réglable dans `docker-compose.yml` (20 par défaut, au moins 1).
+  5. **EXT-92** : `_name_variants` renvoie ses variantes triées ; ordre identique entre deux graines de hachage sur les 35 cas du
+     banc, zones identiques à celles d'avant le tri.
+  6. **EXT-93** : génération sur un fil de génération (`MAX_CONCURRENT_ANALYSES` à la fois), son travail dans un processus fils tué à
+     `MAX_DETECTION_SECONDS` ; tout échec rend la révision et ne laisse aucun fichier partiel ; fichier final identique.
+- **Alternatives écartées** : réduire la marge mémoire sous 25 % (refusé par l'humain) ; retirer un document en attente pour faire de
+  la place (une révision en cours n'est jamais perdue) ; plafond en nombre de documents seulement (un document de 50 Mo et un de
+  50 Ko n'ont pas le même coût).
+- **Conséquences** : le fil documents ne sert plus qu'aux aperçus et aux recherches de termes ; jusqu'à `MAX_CONCURRENT_ANALYSES`
+  analyses et autant de générations peuvent tourner à la fois (processus fils, mémoire **à mesurer** sur la taille cible) ; un
+  agent dont la génération échoue garde sa révision ; un document refusé faute de place l'est avant tout envoi à l'analyse.
+- **À mesurer sur la VM agrandie** : pire cas mémoire (documents en révision, 3 analyses, générations), valeur définitive de
+  `MAX_PENDING_MB`, dimensionnement de la machine.
+
