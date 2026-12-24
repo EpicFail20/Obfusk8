@@ -346,7 +346,9 @@ def compare(args: argparse.Namespace) -> int:
             print(f"[ABSENT] {label}")
             differences += 1
             continue
-        ref_canonical, cur_canonical = canonical(reference[label]["snapshot"]), canonical(current[label]["snapshot"])
+        # --ordered (EXT-92): the snapshots as they are, detection order included.
+        prepare = (lambda snapshot: snapshot) if args.ordered else canonical
+        ref_canonical, cur_canonical = prepare(reference[label]["snapshot"]), prepare(current[label]["snapshot"])
         same = ref_canonical == cur_canonical
         ref_s, cur_s = reference[label]["total_seconds"], current[label]["total_seconds"]
         print(
@@ -420,6 +422,9 @@ def main_cli() -> int:
     compare_parser = sub.add_parser("compare")
     compare_parser.add_argument("reference")
     compare_parser.add_argument("current")
+    compare_parser.add_argument(
+        "--ordered", action="store_true", help="the order of the detections counts too (EXT-92)"
+    )
     ocr_parser = sub.add_parser("ocr-parallel")
     ocr_parser.add_argument("--pages", type=int, default=6)
     ocr_parser.add_argument("--workers", type=int, default=2)

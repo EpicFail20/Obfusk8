@@ -1699,7 +1699,7 @@ def _check_page_images_sane(page: "fitz.Page") -> None:
 PROPAGATED_ENTITY_TYPES = {"PERSON", "LOCATION"}
 
 
-def _name_variants(name: str) -> set[str]:
+def _name_variants(name: str) -> list[str]:
     """
     Generates plausible variants of an already-confirmed name, to
     find it elsewhere in the document even if its case or first-name/
@@ -1718,7 +1718,7 @@ def _name_variants(name: str) -> set[str]:
         variants.add(" ".join(order))
         variants.add(" ".join(w.title() for w in order))
         variants.add(" ".join(w.upper() for w in order))
-    return variants
+    return sorted(variants)  # EXT-92: the same order in every process, whatever the string hash
 
 
 # EXT-35: a detected entity is turned into rectangles by searching its text on
