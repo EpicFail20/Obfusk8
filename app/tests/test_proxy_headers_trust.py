@@ -69,6 +69,7 @@ def _production_config(app: Any) -> Config:
         proxy_headers=params["proxy_headers"],
         forwarded_allow_ips=params["forwarded_allow_ips"],
         server_header=params["server_header"],
+        timeout_keep_alive=params["timeout_keep_alive"],
     )
     config.load()
     return config
@@ -113,6 +114,13 @@ def _client_seen(peer: str, headers: list[tuple[bytes, bytes]]) -> tuple[Any, st
 def test_commande_de_production_desactive_les_entetes_de_proxy() -> None:
     assert "--no-proxy-headers" in _production_command()
     assert _production_config(lambda *_: None).proxy_headers is False
+
+
+def test_connexion_inactive_gardee_plus_longtemps_que_par_traefik() -> None:
+    """EXT-98: Traefik keeps an idle connection to `app` for 90 s (its default,
+    v3.7.23, pkg/config/dynamic/http_config.go). If uvicorn closes it first
+    (5 s by default), a POST sent at that moment gets a 502."""
+    assert _production_config(lambda *_: None).timeout_keep_alive > 90
 
 
 def test_x_forwarded_for_ignore_quelle_que_soit_la_source() -> None:

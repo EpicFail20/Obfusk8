@@ -123,4 +123,10 @@ EXPOSE 8000
 # observed failing before this flag). If the client address is ever needed,
 # the only acceptable setting is --forwarded-allow-ips limited to Traefik's
 # fixed address (10.89.18.10).
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
+#
+# --timeout-keep-alive (EXT-98): longer than the 90 s Traefik keeps an idle
+# connection to a server (its idleConnTimeout, default of v3.7), so that
+# Traefik always closes it first. With uvicorn's default (5 s), a request
+# sent on a connection uvicorn was closing got a 502 from Traefik, which does
+# not send a POST again.
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers", "--timeout-keep-alive", "100"]
