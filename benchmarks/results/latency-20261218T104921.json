@@ -1,0 +1,138 @@
+{
+  "generated_at": "2026-12-18T10:43:30+0000",
+  "api": {
+    "api_version": "1.0",
+    "detection_config": "d66186c6df4fa452",
+    "analyzer_recognizers": "51fa36bee769596e"
+  },
+  "stack": {
+    "git_commit": "93d5d5e",
+    "app_files_modified_since_commit": 0,
+    "images": {
+      "app": "ghcr.io/epicfail20/obfusk8-app:0.2.0-dev@sha256:064c2dba61ca9596bbfb3fe510fa69b80b7ea0dc452381dc958aedbeec865fea",
+      "presidio_analyzer": "ghcr.io/epicfail20/obfusk8-presidio-analyzer:0.2.0-dev@sha256:413ebf60e45608f8df48d0975c0cafc11f05c8077668d602c1e79277735ab3a2",
+      "traefik": "traefik:v3.7.20@sha256:8301d6f60957a422f98918aacf2b01482abde3e74ead3719aabdb7c64045fe28@sha256:8301d6f60957a422f98918aacf2b01482abde3e74ead3719aabdb7c64045fe28"
+    },
+    "analyzer": {
+      "presidio_analyzer": "2.2.364",
+      "python": "3.14.8",
+      "spacy": "3.8.16",
+      "fr_core_news_md": "3.8.0",
+      "en_core_web_lg": "3.8.0",
+      "regex": "2026.9.29"
+    },
+    "app": {
+      "python": "3.14.8",
+      "fastapi": "0.141.1",
+      "starlette": "1.7.0",
+      "pydantic": "2.13.5",
+      "anyio": "4.15.1",
+      "uvicorn": "0.54.0",
+      "requests": "2.34.2"
+    },
+    "theme_files_sha256_16": {
+      "app/themes/common.json": "48585f8b381e8e5c",
+      "app/themes/compta.json": "c4414dd9b5b28f1c",
+      "app/themes/it.json": "4253f78a9eec958f",
+      "app/themes/medical.json": "e7465bae5b218e49",
+      "app/themes/extension/secrets.json": "1622bc0b14b33411"
+    },
+    "seccomp": "filter (app-enforce.json)"
+  },
+  "per_size": {
+    "analyze": {
+      "200": {
+        "n": 20,
+        "p50_ms": 19.0,
+        "p95_ms": 23.1,
+        "max_ms": 23.1
+      },
+      "1000": {
+        "n": 20,
+        "p50_ms": 39.9,
+        "p95_ms": 43.7,
+        "max_ms": 43.7
+      },
+      "5000": {
+        "n": 20,
+        "p50_ms": 166.9,
+        "p95_ms": 171.3,
+        "max_ms": 171.3
+      },
+      "10000": {
+        "n": 20,
+        "p50_ms": 367.6,
+        "p95_ms": 393.5,
+        "max_ms": 393.5
+      },
+      "20000": {
+        "n": 20,
+        "p50_ms": 916.4,
+        "p95_ms": 1055.4,
+        "max_ms": 1055.4
+      }
+    },
+    "pseudonymize": {
+      "1000": {
+        "n": 10,
+        "p50_ms": 40.4,
+        "p95_ms": 43.2,
+        "max_ms": 43.2
+      },
+      "10000": {
+        "n": 10,
+        "p50_ms": 368.1,
+        "p95_ms": 385.6,
+        "max_ms": 385.6
+      }
+    }
+  },
+  "contention": {
+    "rounds": 1,
+    "documents_per_round": 3,
+    "document_detect": {
+      "alone": {
+        "n": 3,
+        "p50_ms": 1456.9,
+        "p95_ms": 1497.3,
+        "max_ms": 1497.3
+      },
+      "with_prompt_flow": {
+        "n": 3,
+        "p50_ms": 1504.4,
+        "p95_ms": 1615.2,
+        "max_ms": 1615.2
+      },
+      "prompt_flow_rate_per_s": 0.94,
+      "processing_seconds_total": 4.6
+    },
+    "prompts_2000_chars": {
+      "outside_document_processing": {
+        "n": 98,
+        "p50_ms": 70.1,
+        "p95_ms": 81.2,
+        "max_ms": 92.4
+      },
+      "overlapping_document_processing": {
+        "n": 4,
+        "p50_ms": 95.7,
+        "p95_ms": 257.1,
+        "max_ms": 257.1
+      }
+    },
+    "health": {
+      "outside_document_processing": {
+        "n": 408,
+        "p50_ms": 3.0,
+        "p95_ms": 4.4,
+        "max_ms": 6.7
+      },
+      "overlapping_document_processing": {
+        "n": 17,
+        "p50_ms": 3.2,
+        "p95_ms": 5.5,
+        "max_ms": 5.5
+      }
+    }
+  }
+}

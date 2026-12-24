@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 CARROLAGGI Xavier
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
 # -----------------------------------------------------------------------------
 # Generates the ./secrets/ folder used by docker-compose (top-level "secrets:").
 # To be run ONCE from the project root (where docker-compose.yml is located).

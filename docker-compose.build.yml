@@ -1,0 +1,41 @@
+# ---------------------------------------------------------------------------
+# Local build of the images built from this repository (D-040).
+# docker-compose.yml pins images by digest, and Compose refuses to build an
+# image whose reference contains a digest ("build tag cannot contain a
+# digest", observed on 2026-10-05): the build context therefore lives here.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml build
+#   docker compose up -d
+#
+# `pull_policy: build`: never pull these tags from a registry, always build
+# them from the Dockerfiles of this checkout.
+# ---------------------------------------------------------------------------
+
+# Python of BOTH built images, defined here only (Python phase, D-043 point 5,
+# D-052 point 5): the PYTHON_BASE build argument of app/Dockerfile and
+# presidio/analyzer-build/Dockerfile, which have no default (a build without
+# it fails). python:3.14.11-slim = Python 3.14.11 on Debian 13 (trixie), latest
+# stable Python (python.org, released 2026-12-08), digest checked on Docker Hub
+# on 2026-12-18 (maintenance phase, D-065): 3.14.9 to 3.14.11 fix CVEs of
+# Python itself (libexpat, tarfile, ssl, socket.getaddrinfo, asyncio TLS
+# memory growth...). Same cp314 wheels: the three hash locks install unchanged
+# (pip --require-hashes in the new base, 2026-12-18). Changing it means regenerating both
+# hash locks and updating the "python" version of versions.json and
+# app/analyzer_versions.json (docs/maintenance-dependances.md); the analyzer
+# build and app/tests/test_python_base.py fail otherwise. The publishing
+# workflow (.github/workflows/docker-publish.yml) reads this line.
+x-python-base: &python-base "python:3.14.11-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76"
+
+services:
+  app:
+    build:
+      context: ./app
+      args:
+        PYTHON_BASE: *python-base
+    pull_policy: build
+  presidio-analyzer:
+    build:
+      context: ./presidio/analyzer-build
+      args:
+        PYTHON_BASE: *python-base
+    pull_policy: build

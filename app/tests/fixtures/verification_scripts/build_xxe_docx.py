@@ -21,7 +21,7 @@ with zipfile.ZipFile(BASE, "r") as zin:
 
 # --- document.xml with a DOCTYPE + external entity pointing to a
 # canary file on the shared volume, and to /etc/passwd ---
-malicious_doc = b'''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+malicious_doc = b"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <!DOCTYPE w:document [
   <!ENTITY xxe1 SYSTEM "file:///data/tmp/xxe_canary_secret.txt">
   <!ENTITY xxe2 SYSTEM "file:///etc/passwd">
@@ -32,12 +32,12 @@ malicious_doc = b'''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:p><w:r><w:t>Nom fictif pour test : Robert LECLERC, ne le 05/05/1985</w:t></w:r></w:p>
 <w:sectPr/>
 </w:body>
-</w:document>'''
+</w:document>"""
 contents["word/document.xml"] = malicious_doc
 
 # --- footnotes.xml with the same kind of payload, to test the custom
 # parsing path (_get_note_part -> docx.oxml.parse_xml) ---
-malicious_footnotes = b'''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+malicious_footnotes = b"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <!DOCTYPE w:footnotes [
   <!ENTITY xxe3 SYSTEM "file:///data/tmp/xxe_canary_secret.txt">
 ]>
@@ -45,7 +45,7 @@ malicious_footnotes = b'''<?xml version="1.0" encoding="UTF-8" standalone="yes"?
 <w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote>
 <w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>
 <w:footnote w:id="1"><w:p><w:r><w:t>Note: &xxe3;</w:t></w:r></w:p></w:footnote>
-</w:footnotes>'''
+</w:footnotes>"""
 contents["word/footnotes.xml"] = malicious_footnotes
 
 with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as zout:

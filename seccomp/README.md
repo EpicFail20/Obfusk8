@@ -86,14 +86,14 @@ PDF), sans toucher aux autres services du stack.
 
 ## Fichiers
 
-- `app-audit.json` — **profil actuellement déployé** sur le service "app"
-  (`docker-compose.yml`). Action par défaut `SCMP_ACT_LOG` : ne bloque
+- `app-audit.json` — profil de **diagnostic**, plus déployé (voir le statut
+  ci-dessous). Action par défaut `SCMP_ACT_LOG` : ne bloque
   strictement rien, journalise seulement les syscalls hors de la liste
   autorisée (visibles via `dmesg` / `journalctl -k`, entrées
   `audit: type=1326 ... subj=docker-default ... syscall=<numéro>`).
 - `app-enforce.json` — même liste de syscalls, action par défaut
-  `SCMP_ACT_ERRNO` (blocage réel, retourne `ENOSYS`). **Pas encore appliqué
-  au service "app"** — voir statut ci-dessous.
+  `SCMP_ACT_ERRNO` (blocage réel, retourne `ENOSYS`). **Profil déployé** sur
+  le service "app" (`docker-compose.yml`, `seccomp=./seccomp/app-enforce.json`).
 
 ## Résultat de la vérification en mode journalisation (étape 4)
 
@@ -116,7 +116,64 @@ service "app", avec `app-enforce.json`, complète un cycle démarrage →
 Les trois syscalls du tableau ci-dessus y apparaissent bien en `ENOSYS`,
 sans conséquence observable (comportement de repli déjà démontré).
 
-## Statut : prêt pour un passage en blocage réel, à activer manuellement
+## Statut actuel (phase 2 bis, 2026-10-05) : blocage réel en service
+
+`app-enforce.json` est appliqué au service "app" (`docker-compose.yml`) ; vérifié sur le conteneur en service : `Seccomp: 2` dans
+`/proc/1/status` (EXT-12). La section suivante décrit l'état **historique** qui a précédé la bascule.
+
+### Dépendance implicite à uvloop (EXT-11)
+
+Le profil autorise `epoll_pwait`, utilisé par **uvloop** (libuv), mais **ni `epoll_wait`, ni `select`, ni `shutdown`**. Or la boucle
+`asyncio` de la bibliothèque standard (`selectors.EpollSelector`) appelle `epoll_wait` : sous ce profil, elle échoue dès son premier tour
+(`OSError: [Errno 38] Function not implemented`, observé avec `python -c "import asyncio; asyncio.run(asyncio.sleep(0))"`).
+
+La production fonctionne **uniquement** parce qu'uvicorn choisit uvloop quand il est installé (`uvicorn[standard]`, `uvloop` épinglé dans
+`app/requirements.lock`). Conséquences :
+
+- ne jamais lancer uvicorn avec `--loop asyncio`, ni retirer `uvicorn[standard]` ou `uvloop` des dépendances ;
+- tout code ou test qui crée sa propre boucle doit utiliser `uvloop.new_event_loop()` (c'est le cas du harnais de
+  `app/tests/test_text_api.py`) et être exécuté sous ce profil (`app/run-tests.sh`) ;
+- une mise à jour d'uvicorn, d'uvloop ou d'anyio impose de rejouer la suite et les tests de bout en bout sous `app-enforce.json` ; en cas
+  d'échec, suivre la méthode ci-dessus (`app-audit.json`, `dmesg | grep 'audit: type=1326'`) plutôt que d'ajouter `epoll_wait` à l'aveugle.
+
+### Passage à Python 3.14 (phase « Python », 2026-10-07, D-052) : aucun appel système ajouté
+
+Méthode ci-dessus rejouée sur l'image `app` en Python 3.14.8 : `app` sous `app-audit.json` (surcharge Compose hors dépôt,
+`security_opt: !override`), scénarios `e2e_text_api.py` (29/29), `e2e_document_flow.py` (PDF, DOCX, CSV, image, avec et sans thème,
+finalisation et téléchargement), `e2e_availability.py quota` (quota, annulation, refus d'origine), puis redémarrage propre
+(« Application shutdown complete » puis « startup complete »). Journal du noyau (`dmesg -T | grep 'audit: type=1326'`), filtré sur
+la session :
+
+| Syscall | Origine | Décision |
+|---|---|---|
+| `io_uring_setup` (425), `io_uring_enter` (426) | uvloop/libuv, comme en 3.12 | Non ajoutés (repli sur epoll, déjà connu) |
+| `openat2` (437) | `runc:[2:INIT]`, comme en 3.12 | Non ajouté (repli sur `openat`, déjà connu) |
+| **`open` (2)**, **nouveau**, une fois par démarrage de l'interpréteur | Allocateur **mimalloc** intégré à CPython depuis 3.13 : `unix_detect_overcommit()` lit `/proc/sys/vm/overcommit_memory` par `syscall(SYS_open, …)` (`Objects/mimalloc/prim/unix/prim.c`, étiquette v3.14.8). Identifié par l'adresse de l'instruction (fonction `syscall` de la libc, `/proc/<pid>/maps`) et par des démarrages minimaux sous `app-audit.json` : `python -c pass` en 3.14 → 1 `open` ; avec `PYTHONMALLOC=malloc` → 0 ; en 3.12 → 0 | **Non ajouté.** Refusé (`ENOSYS`), mimalloc garde sa valeur par défaut (« overcommit » vrai), identique à ce que donne la valeur du noyau de l'hôte (`0`, surcommission heuristique). L'autre `open` direct de ce fichier (`/dev/urandom`) n'est qu'un repli si `getrandom` manque, or `getrandom` est autorisé |
+
+Confirmé en blocage réel (`app-enforce.json`) : suite complète (`app/run-tests.sh`, 559 tests), puis toute la pile de bout en bout et les
+bancs. Si l'hôte passe un jour en `vm.overcommit_memory=2`, mimalloc ne le saura pas ; l'interpréteur utilise par défaut l'allocateur
+`pymalloc`, pas mimalloc, pour les objets Python (observé : `PYTHONMALLOCSTATS=1` affiche les statistiques de pymalloc) : conséquence attendue nulle, à revoir seulement si `PYTHONMALLOC=mimalloc` était adopté.
+
+### Passage à Python 3.14.11 (maintenance de sécurité, 2026-12-18, D-065) : aucun appel système ajouté
+
+Méthode du §9 de `docs/maintenance-dependances.md` rejouée sur l'image `app` reconstruite sur `python:3.14.11-slim` : `app` sous
+`app-audit.json` (surcharge Compose hors dépôt, `security_opt: !override`), scénarios `e2e_text_api.py` (34/34),
+`e2e_document_flow.py` (8 cas, finalisation et téléchargement), `e2e_availability.py quota` (0 échec), puis redémarrage propre
+(« Application shutdown complete » puis « startup complete »). Journal du noyau (`journalctl -k`) filtré sur la session : 73 entrées
+`type=1326`.
+
+| Syscall | Origine | Décision |
+|---|---|---|
+| `io_uring_setup` (425), `io_uring_enter` (426) | uvloop/libuv, comme avant | Non ajoutés (repli sur epoll, déjà connu) |
+| `openat2` (437) | `runc:[2:INIT]`, comme avant | Non ajouté (déjà connu) |
+| `open` (2), une fois par démarrage | mimalloc (`unix_detect_overcommit`), comme en 3.14.8 | Non ajouté (déjà connu) |
+| **`sysinfo` (99)**, **nouveau**, une fois par démarrage de l'interpréteur | mimalloc 2.5.2, intégré à CPython 3.14.10 (gh-159111, commit `1bcc0d165a`) : `unix_detect_physical_memory()` (`Objects/mimalloc/prim/unix/prim.c`, étiquette v3.14.11 ; absent de v3.14.8) appelé par `_mi_prim_mem_init()`. Identifié par des démarrages minimaux sous `app-audit.json`, délai d'écriture du journal compris : `python -c pass` sur l'image 3.14.8 → `open` seul ; sur 3.14.11 → `open` et `sysinfo`, aussi avec `PYTHONMALLOC=malloc` (l'initialisation de mimalloc a lieu quand même) | **Non ajouté.** Refusé (`ENOSYS`), le champ `physical_memory_in_kib` garde sa valeur par défaut (32 Gio, `MI_DEFAULT_PHYSICAL_MEMORY_IN_KIB`) : c'est exactement le comportement de 3.14.8, qui ne lisait pas cette valeur. Aucun lecteur de ce champ trouvé dans `os.c`, `arena.c`, `segment.c`, `init.c`, `options.c`, `stats.c`, `page.c`, `heap.c`, `alloc.c`, `bitmap.c` (v3.14.11) ; l'interpréteur utilise pymalloc par défaut. `sysinfo` n'est pas un appel sensible (lecture seule : mémoire, charge, durée de fonctionnement), mais l'autoriser n'apporte rien |
+
+Confirmé en blocage réel (`app-enforce.json`) : suite complète (`app/run-tests.sh`, 817 tests), puis la pile de bout en bout et les bancs
+(compte rendu de la phase). À revoir si mimalloc devient l'allocateur des objets Python (`PYTHONMALLOC=mimalloc`) ou si une version
+de CPython se met à dépendre de cette valeur.
+
+## Historique : prêt pour un passage en blocage réel, à activer manuellement
 
 **Aucun syscall légitime manquant n'a été détecté.** Sur la base de ce qui
 précède, le profil semble prêt à passer en blocage réel. Conformément à la
@@ -181,6 +238,10 @@ inoffensif (bascule silencieuse vers `openat`, déjà autorisé), confirmé de
 nouveau ici sans régression.
 
 ## Mise à jour : outillage de test (`docker compose run app pytest` sous blocage réel)
+
+> **Phase 2 bis (EXT-09, D-016)** : `pytest` et les tests ne sont plus dans l'image ; la commande `docker compose run app pytest`
+> ci-dessous est historique. La suite se lance avec `app/run-tests.sh` (conteneur jetable de l'image de production, tests et outils
+> montés en lecture seule, même profil `app-enforce.json`). Les appels système ajoutés pour `pytest` restent nécessaires à cette méthode.
 
 Gap distinct de tout ce qui précède : **syscalls nécessaires à `pytest`
 lui-même**, jamais appelés par le code applicatif — jusqu'ici invisibles
@@ -267,6 +328,34 @@ documentation.
 - `cap_drop: ALL` + `no-new-privileges:true` : aucune capability, aucune élévation via un binaire setuid.
 - Système de fichiers racine en lecture seule : impossible de déposer un nouveau binaire exécutable n'importe où sur le `PATH` ou ailleurs sur la partie en lecture seule.
 - `/tmp` en `noexec` (voir plus haut) : même avec une capacité d'écriture arbitraire dans `/tmp`, rien n'y est exécutable.
-- Réseaux `app-internal`/`backend` tous deux `internal: true`, sans route sortante vers Internet — un reverse shell lancé depuis le conteneur ne peut pas téléphoner vers l'extérieur ; seul un pivot vers `presidio-analyzer`/`presidio-anonymizer` (déjà accessibles en HTTP depuis `app` de toute façon) resterait possible.
+- Réseaux `app-internal`/`backend` tous deux `internal: true`, sans route sortante vers Internet — un reverse shell lancé depuis le conteneur ne peut pas téléphoner vers l'extérieur ; seul un pivot vers `presidio-analyzer` (déjà accessible en HTTP depuis `app` de toute façon) resterait possible.
 
 **Angle non couvert, laissé en observation (pas un défaut introduit par ce changement)** : `/data/tmp`/`/data/audit` (bind mounts `ext4`, distincts du `tmpfs` `/tmp`) ne sont **pas** montés `noexec` — confirmé par `mount`. Ce n'est pas un vecteur direct via le flux d'upload actuel (l'appli n'y écrit que des documents ré-encodés par Pillow/PyMuPDF/python-docx, jamais des octets bruts arbitraires nommés par l'attaquant), et ce n'est pas spécifique à l'ajout du sous-processus (ces montages étaient déjà ainsi avant). Mais la capacité de sous-processus rend ce genre de détail plus pertinent qu'avant : si un attaquant obtenait un jour une primitive d'écriture de fichier arbitraire dans `/data/tmp`, il pourrait maintenant l'exécuter. Ajouter `noexec`/`nosuid` à ces deux montages serait une amélioration défensive raisonnable, mais modifier des montages bind existants en production est un changement d'infrastructure distinct, non trivial à faire sans risquer de casser l'écriture des fichiers de sortie — **laissé à la décision de l'utilisateur**, pas fait ici.
+
+## Mise à jour : processus fils d'un document (passe finale, lot 2, EXT-75, 2026-12-20)
+
+**Besoin.** La détection d'un document tourne désormais dans un processus fils tué à l'échéance (`app/document_worker.py`), créé par
+la méthode `forkserver` de `multiprocessing` : un serveur de fork (copie propre de l'application, un seul fil) est lancé une fois, et
+chaque document est un fork de ce serveur. Les fils et le suivi des ressources de `multiprocessing` tournent sous le même profil.
+
+**Méthode** (celle de ce document) : `app` sous `app-audit.json` (surcharge Compose hors dépôt, `security_opt: !override`), démarrage
+puis scénarios rejoués (`benchmarks/e2e/e2e_document_flow.py`, 8 cas ; `benchmarks/e2e/e2e_documents_api.py flow`), puis
+`sudo dmesg | grep 'audit: type=1326'`. Comparaison avec l'image d'avant le lot (`obfusk8-local:avant-final2-app`) sur le même scénario,
+pour séparer les appels nouveaux des appels déjà connus.
+
+**Appels nouveaux, ajoutés aux deux profils** (aucun dans la liste des appels sensibles : `ptrace`, `mount`, `bpf`, `unshare`,
+`setns`, `keyctl`, `perf_event_open`, `process_vm_*`) :
+
+| Appel | Émis par | Raison |
+|---|---|---|
+| `sendmsg` (46) | fil des documents (`document_0`) | passage des descripteurs du fils au serveur de fork (`SCM_RIGHTS` sur un socket Unix) |
+| `epoll_wait` (232) | serveur de fork et ses fils (`python3.14`) | boucle d'attente du serveur de fork (`selectors`) ; `epoll_pwait` était déjà autorisé |
+| `open` (2) | démarrage de l'application, serveur de fork | ancienne forme d'`openat` (déjà autorisé), même effet ; une fois par processus |
+| `sysinfo` (99) | démarrage de l'application, serveur de fork | lecture d'informations système (mémoire) par la bibliothèque C ; une fois par processus |
+
+**Déjà connus, inchangés** : `openat2` (runc), `io_uring_setup` et `io_uring_enter` (uvicorn), refusés volontairement ; l'image d'avant
+le lot montre aussi `unlinkat` et `rmdir`, une fois chacun pendant le balayage des fichiers temporaires (préexistant, non traité ici).
+
+**Vérifié en blocage réel** (`app-enforce.json`) : 8 cas web sans valeur exposée ; arrêt à l'échéance observé (échéance abaissée le
+temps de la mesure à 8 s plus 1 s de marge, PDF texte dense de 10 pages : fils tué à 9,1 s, code de sortie -9, message du PDF trop long,
+aucun fils restant). Mémoire de `app` au repos : 163 Mio (71 Mio avant : le serveur de fork précharge l'application).

@@ -4,6 +4,8 @@ Ce document résume les principales protections mises en place dans ce projet, l
 
 Il s'agit d'une **synthèse volontairement résumée** d'un audit de sécurité interne, itératif et approfondi. Les détails techniques permettant de reproduire une faille ne sont pas publiés ici, y compris pour les points déjà corrigés — seuls la nature du risque et le principe du correctif sont donnés.
 
+Architecture détaillée (composants, flux, modèle de menace, chaque mesure et le test qui la vérifie) : [`docs/architecture.md`](./docs/architecture.md) ; constats ouverts et risques acceptés : [`docs/FINDINGS.md`](./docs/FINDINGS.md) ; périmètre du test d'intrusion : [`docs/perimetre-pentest.md`](./docs/perimetre-pentest.md).
+
 ## Sommaire
 
 - [Principes de conception](#principes-de-conception)
@@ -14,6 +16,7 @@ Il s'agit d'une **synthèse volontairement résumée** d'un audit de sécurité 
 - [Réseau et exposition](#réseau-et-exposition)
 - [Gestion des dépendances](#gestion-des-dépendances)
 - [Supervision et détection](#supervision-et-détection)
+- [API texte pour l'extension de navigateur (désactivée par défaut)](#api-texte-pour-lextension-de-navigateur-désactivée-par-défaut)
 - [Limites connues et risques acceptés](#limites-connues-et-risques-acceptés)
 - [Recommandations avant mise en production](#recommandations-avant-mise-en-production)
 - [Signaler une vulnérabilité](#signaler-une-vulnérabilité)
@@ -59,15 +62,19 @@ Chaque document uploadé passe par plusieurs couches de validation indépendante
 - Vérification de propriétaire sur les points d'accès sensibles (aperçu et finalisation d'un document), pour qu'un identifiant de tâche connu ou deviné ne suffise pas à accéder au document d'un autre utilisateur.
 - Protection contre le contournement du reverse proxy par un composant interne compromis, via un secret partagé vérifié à chaque requête.
 - Protection CSRF sur les cookies de session (attribut `SameSite`), vérifiée sur les navigateurs qui n'appliquent pas de politique stricte par défaut.
+- Contrôle d'origine sur toutes les requêtes qui modifient un état (envoi, finalisation, annulation d'un document) : l'en-tête `Origin`
+  (à défaut `Referer`) doit être exactement celui de l'application, ce que `SameSite` ne garantit pas pour un autre site du même domaine ;
+  l'annulation exige en plus un en-tête propre à l'interface. Une requête sans identité est refusée.
+- Consultation du journal d'audit réservée aux membres d'un groupe d'administrateurs désigné par l'établissement ; fermée à tous tant qu'aucun groupe n'est désigné. L'appartenance est fournie par le fournisseur d'identité, jamais par le navigateur.
 
 ## Réseau et exposition
 
 - Séparation des réseaux internes : les services qui n'ont pas besoin d'accès sortant vers Internet en sont techniquement privés, même en cas de compromission applicative.
-- Seul le reverse proxy est exposé publiquement ; tous les autres services communiquent exclusivement sur des réseaux internes non routables depuis l'extérieur.
+- Seul le reverse proxy est exposé, et uniquement sur l'adresse `BIND_ADDRESS` (jamais sur toutes les interfaces) ; tous les autres services communiquent exclusivement sur des réseaux internes non routables depuis l'extérieur.
 
 ## Gestion des dépendances
 
-- Toutes les dépendances (paquets applicatifs et images de base) sont épinglées à une version précise plutôt que de suivre une étiquette flottante comme `latest`, pour un comportement reproductible et pour éviter qu'une mise à jour amont introduise une régression ou une vulnérabilité sans contrôle préalable.
+- Toutes les dépendances sont épinglées plutôt que de suivre une étiquette flottante comme `latest`, pour un comportement reproductible et pour éviter qu'une mise à jour amont introduise une régression ou une vulnérabilité sans contrôle préalable : images Docker par **condensat** `sha256` (`docker-compose.yml`, `FROM` des Dockerfiles), paquets Python de l'image applicative par un verrou complet **avec empreintes** (`app/requirements.lock`, `--require-hashes`), modèle spaCy de l'analyseur par empreinte, actions GitHub par commit. Les images ne contiennent ni outil de test ni gestionnaire de paquets Python (`pip` retiré après l'installation).
 - Un audit complet des dépendances directes et transitives a été mené (paquets applicatifs et images Docker), avec correction des vulnérabilités critiques identifiées disposant d'un correctif amont.
 - Un script de veille automatisée existe pour détecter les nouvelles vulnérabilités sur les dépendances réellement utilisées — voir [Limites connues](#limites-connues-et-risques-acceptés).
 
@@ -76,17 +83,39 @@ Chaque document uploadé passe par plusieurs couches de validation indépendante
 - Des métriques techniques (volumes traités, causes de rejet, disponibilité des services internes) sont exposées au format Prometheus standard, sans aucune donnée personnelle.
 - Un mécanisme d'alerte optionnel peut relayer les événements de sécurité significatifs (antivirus, disponibilité des services, espace disque) vers votre collecteur syslog/SIEM.
 
+## API texte pour l'extension de navigateur (désactivée par défaut)
+
+Une API d'analyse et de pseudonymisation de texte (`/api/v1/`) prépare une future extension de navigateur. Elle n'existe que si
+`ENABLE_EXTENSION_API=true` ; désactivée, le comportement de l'application est inchangé. Contrat et modèle de menace :
+[`docs/api-extension.md`](./docs/api-extension.md).
+
+- Même chaîne d'authentification et même secret de passerelle que le reste de l'application, avec un routeur dédié : limitation de débit
+  **par utilisateur authentifié** et plafond de taille appliqué à la fois en bordure et dans l'application.
+- Aucun paramètre client ne peut affaiblir la détection : ni seuil, ni liste d'entités à ignorer, ni reconnaisseur fourni par le client ;
+  tout champ inconnu est refusé.
+- Sans état : rien n'est conservé après la réponse, il n'existe pas de point de restauration. Les journaux et le journal d'audit (séparé,
+  `audit-extension.log`) ne reçoivent que des métadonnées, jamais le texte ni les valeurs détectées (vérifié par des tests).
+- Détection des secrets fréquents dans les prompts (clés privées, jetons, chaînes de connexion, mots de passe affectés, clés de grands
+  fournisseurs), des numéros de carte et de sécurité sociale et des adresses électroniques internes, actifs quel que soit le thème.
+- Bornes anti-épuisement propres : une seule analyse de texte à la fois, file d'attente bornée, délai maximal.
+
 ## Limites connues et risques acceptés
 
 Ce projet documente honnêtement ce qui reste ouvert plutôt que de le passer sous silence :
 
 - **Certificat TLS** : le déploiement de référence est fourni avec un certificat auto-signé, adapté uniquement à un usage de test. Un certificat de confiance est indispensable avant toute mise en production.
 - **Dimensionnement en charge réelle** : le dimensionnement des ressources (calcul, réplicas) n'a pas été validé par un test de charge complet dans toutes les configurations possibles.
-- **Contrôle d'accès fin sur le journal d'audit** : tout utilisateur authentifié peut actuellement consulter les métadonnées d'audit (jamais le contenu des documents), sans distinction de rôle. Amélioration prévue, non bloquante pour un usage en confiance restreinte.
-- **Rate limiting applicatif** : le rate limiting est actuellement assuré au niveau du reverse proxy plutôt que dans l'application elle-même — suffisant en pratique, mais moins granulaire qu'un contrôle applicatif dédié.
+- **Limitation par utilisateur** : chaque utilisateur a un quota de documents en attente de révision (3 par défaut) dans l'application, et
+  une limitation de débit par utilisateur s'ajoute à celle par adresse IP au niveau du reverse proxy. Plusieurs comptes coordonnés restent
+  bornés par le plafond commun de documents en attente, qu'ils peuvent encore saturer.
 - **Sauvegarde et haute disponibilité** : le déploiement de référence ne couvre pas la sauvegarde automatisée ni la tolérance de panne — à mettre en place selon vos propres exigences de continuité.
 - **Veille de vulnérabilités continue** : un outillage existe mais n'est pas encore un processus entièrement automatisé et validé en conditions réelles — une vigilance manuelle périodique reste recommandée en complément.
 - **Qualité de détection** : comme tout système basé sur des modèles de reconnaissance d'entités, la détection n'est pas garantie exhaustive à 100 %, en particulier sur des mises en page ou des formulations inhabituelles. C'est pourquoi l'étape de révision humaine avant validation finale est obligatoire, pas optionnelle.
+- **API texte (si activée)** : la révision humaine des détections, obligatoire pour les documents, ne peut pas être imposée par le serveur
+  pour un prompt ; elle incombera à l'extension. La réponse de pseudonymisation contient, par nécessité, les valeurs d'origine pour la
+  restauration côté client. Pendant le traitement d'un document, les requêtes de texte attendent (le traitement des documents occupe le
+  processus unique de l'application). Les numéros de carte sont détectés sans contrôle de la clé de Luhn (plus de faux positifs, pas de
+  faux négatifs ajoutés).
 - **Pentest externe** : cette synthèse reflète un audit interne itératif, pas un test d'intrusion mené par un tiers indépendant — fortement recommandé en complément avant tout traitement de données réelles sensibles.
 
 ## Recommandations avant mise en production
@@ -104,7 +133,7 @@ Si vous découvrez une vulnérabilité dans ce projet, merci de la signaler de m
 
 - https://github.com/EpicFail20/obfusk8/security/advisories/new
 - Nous nous engageons à accuser réception dans un délai raisonnable et à vous tenir informé de l'avancement du correctif avant toute divulgation publique.
-- Une fois un correctif publié, nous documentons la nature du risque et la remédiation dans le [`CHANGELOG.md`](./CHANGELOG.md), dans le même esprit résumé que ce document.
+- Une fois un correctif publié, nous documentons la nature du risque et la remédiation dans les notes de version de l'étiquette concernée ([Releases GitHub](../../releases)), dans le même esprit résumé que ce document.
 
 ---
 

@@ -45,7 +45,7 @@ for name, pattern in PATTERNS.items():
         t0 = time.time()
         compiled.search(s)
         elapsed = time.time() - t0
-        print(f"  n={n:>6} len={len(s):>6} -> {elapsed*1000:.2f} ms")
+        print(f"  n={n:>6} len={len(s):>6} -> {elapsed * 1000:.2f} ms")
         if elapsed > 2.0:
             print("  !!! DEPASSE 2s, arret de la montee en charge pour ce motif")
             break

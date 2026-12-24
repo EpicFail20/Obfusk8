@@ -1,0 +1,18 @@
+# LAB ONLY (D-054 point 2): server certificate signed by the lab CA
+# (traefik/generate-lab-cert.sh), served instead of Traefik's default
+# certificate, which is regenerated at every start and names no service.
+# Without the files (script not run), Traefik logs an error and keeps
+# serving its default certificate. Pilot/production: replace with the
+# establishment's certificate (same keys, other files).
+# keycloak.lab.local (lab Keycloak in HTTPS behind Traefik, D-062 point 2):
+# its own certificate from the same lab CA, picked by SNI; every other name
+# gets the default certificate below.
+tls:
+  certificates:
+    - certFile: /etc/traefik/certs/lab-keycloak.pem
+      keyFile: /etc/traefik/certs/lab-keycloak.key
+  stores:
+    default:
+      defaultCertificate:
+        certFile: /etc/traefik/certs/lab-server.pem
+        keyFile: /etc/traefik/certs/lab-server.key

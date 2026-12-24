@@ -15,6 +15,20 @@ networks:
   app-internal:
     driver: bridge
     internal: true   # app, oauth2-proxy, keycloak — no direct internet access.
+    # Fixed addressing (phase 2 bis): Traefik gets 10.89.18.10, the only
+    # address oauth2-proxy trusts for X-Forwarded-* (trusted_proxy_ips in
+    # oauth2-proxy/oauth2-proxy.cfg — keep both in sync). Dynamic addresses
+    # are confined to ip_range, so no other container can ever receive it.
+    # The subnet is OUTSIDE Docker's default address pools (172.17.0.0/12 and
+    # 192.168.0.0/16): a subnet taken from them collided on the first
+    # deployment with a network of this same stack that Docker had just
+    # allocated dynamically ("networks have overlapping IPv4", observed on
+    # 2026-10-05). Change it (and the two addresses) only if it collides with
+    # a network the host routes to.
+    ipam:
+      config:
+        - subnet: 10.89.18.0/24
+          ip_range: 10.89.18.128/25
                       # WARNING WHEN MOVING TO ENTRA ID: oauth2-proxy will then need
                       # to reach the Microsoft servers. Revisit this network at that
                       # point (move it to a dedicated non-internal network).
@@ -27,7 +41,13 @@ networks:
 
 volumes:
   traefik-certs:
-  keycloak-data:
+  # Keycloak 26.8 (phase 2 bis): fresh volume, realm imported from an export
+  # of the 26.0 instance. The dev-file H2 database of 26.0 cannot be migrated
+  # (Keycloak upgrading guide: "Migration is not supported with the default H2
+  # based dev-file database type"; its default credentials changed). The old
+  # `keycloak-data` volume is left untouched (rollback: see the phase 2 bis
+  # report), never declared here any more.
+  keycloak-data-v26-8:
 
 secrets:
   oauth2_client_secret:
@@ -54,7 +74,16 @@ services:
   # VOLUMES, SECRETS, SWARM...) stays blocked by default (403).
   # -------------------------------------------------------------------------
   docker-socket-proxy:
-    image: tecnativa/docker-socket-proxy:v0.5.0
+    # Pinned by digest (EXT-01). Release v0.6.0 (2026-11-17) deprecated the version tags: only lts, latest and 3.4
+    # (HAProxy 3.4, rebuilt weekly with `apk upgrade`) are published. 3.4 of 2026-12-13, checked on the official registry
+    # on 2026-12-18 (docs/DEPENDENCIES.md, maintenance phase D-065): 22 fixable Alpine HIGH of v0.5.0 -> 3, busybox
+    # CVE-2026-124747 (wget over FTP, never run: only HAProxy runs); fix expected from a weekly rebuild (unverified). Same
+    # environment defaults and same entrypoint as v0.5.0; the HAProxy template now also matches the Podman /libpod/
+    # variant of each allowed path, under the same variable, and denies risky Podman routes. Probed through this
+    # proxy with the variables below: same answers as v0.5.0 for every Docker path, 403 kept for every write; the
+    # 6 GET /libpod/ variants of our allowed categories now reach the Docker engine, which answers 404 (no such
+    # API on Docker): no right added on this host. Re-pin the digest at each monthly review.
+    image: tecnativa/docker-socket-proxy:3.4@sha256:c515059ceacd2c91caae8c89476d2bdd16d5380cd87fd408dabc11a1ba106c78
     restart: unless-stopped
     logging:
       driver: json-file
@@ -76,7 +105,14 @@ services:
   # Reverse proxy + internal TLS
   # -------------------------------------------------------------------------
   traefik:
-    image: traefik:v3.7.13   # v3.6 EOL since v3.6.25 (2026-07-31, no more patches); 3.7 is the maintained stable line
+    # v3.6 EOL since v3.6.25 (2026-07-31, no more patches); 3.7 is the maintained stable line.
+    # Pinned by digest (EXT-01): v3.7.23, latest 3.7 patch release (2026-12-17), checked on the official registry on
+    # 2026-12-18 (docs/DEPENDENCIES.md, maintenance phase D-065). 3.7.20 carried 21 HIGH fixable by trivy (Go stdlib,
+    # x/net, busybox, OpenSSL of its Alpine base); 3.7.21 and 3.7.23 fix 7 Traefik HIGH advisories, none on a feature we
+    # use (mTLS options, TCP routers, WASM plugins, Kubernetes providers, compress middleware). Earlier: 3.7.20 fixed
+    # GHSA-cp28-5662-543f (dot-segments /..;x/, could route around the dedicated routers) and GHSA-fh26-gfpp-7xxx (SNI
+    # check skipped over HTTP/2). 3.8 (minor) left to the usual cadence (D-062 point 0).
+    image: traefik:v3.7.23@sha256:a403779c9b2fccbfb5f23155847e2d9ba316f452b695ca7652fb7598c442c502
     restart: unless-stopped
     logging:
       driver: json-file
@@ -106,27 +142,58 @@ services:
       - "--entrypoints.web.http.redirections.entrypoint.scheme=https"
       - "--log.level=INFO"
       - "--accesslog=true"
+      # EXT-71 (agreement D2, D-078): a header whose name aliases one Traefik
+      # manages (X_Auth_Request_User, X.Auth.Request.User) is deleted on every
+      # entry point; by default it was forwarded as is.
+      - "--global.aliasheadersstrategy=delete"
       - "--global.checknewversion=false"
       - "--global.sendanonymoususage=false"
+    # Published on BIND_ADDRESS only, never on 0.0.0.0 / [::] (EXT-56):
+    # a bare "443:443" also listened on the VM's global IPv6 address.
+    # Unset -> 127.0.0.1 (safe default); set the LAN address in .env for
+    # access from other workstations.
     ports:
-      - "443:443"
-      - "80:80"
+      - "${BIND_ADDRESS:-127.0.0.1}:443:443"
+      - "${BIND_ADDRESS:-127.0.0.1}:80:80"
+      # No 8080 any more (EXT-54 closed, D-062 point 2): the lab Keycloak is
+      # served in HTTPS on 443 (Host keycloak.lab.local), like the application.
     volumes:
       - ./traefik/dynamic:/etc/traefik/dynamic:ro
       - ./traefik/certs:/etc/traefik/certs:ro
     networks:
-      - frontend
-      - app-internal
-      - docker-proxy
+      frontend: {}
+      app-internal:
+        # Fixed: the only peer oauth2-proxy trusts for X-Forwarded-* (see
+        # networks.app-internal and trusted_proxy_ips in oauth2-proxy/oauth2-proxy.cfg).
+        ipv4_address: 10.89.18.10
+        # Lab Keycloak in HTTPS (D-062 point 2): oauth2-proxy reaches the issuer
+        # https://keycloak.lab.local through Traefik, the only TLS end, and
+        # verifies its certificate against the lab CA (provider_ca_files).
+        # The Keycloak container itself no longer carries this alias.
+        aliases:
+          - keycloak.lab.local
+      docker-proxy: {}
     depends_on:
       - docker-socket-proxy
 
   # -------------------------------------------------------------------------
-  # Keycloak - simulates Entra ID in lab via the standard OIDC protocol
-  # Admin console: http://<vm-ip>:8080 (LAB ONLY)
+  # Keycloak - LAB ONLY identity provider (D-046): development mode (start-dev,
+  # HTTP, H2 database), never in a pilot or in production, which use the
+  # establishment's identity provider. Started only with the `lab` profile
+  # (`docker compose --profile lab up -d`, or COMPOSE_PROFILES=lab in .env).
+  # Login: https://keycloak.lab.local, through Traefik (TLS, lab CA, D-062
+  # point 2); admin console restricted to KEYCLOAK_ADMIN_ALLOWED_IPS.
   # -------------------------------------------------------------------------
   keycloak:
-    image: quay.io/keycloak/keycloak:26.0
+    profiles: ["lab"]
+    # Pinned by digest (EXT-01): 26.8.3 (2026-12-15), latest release, checked on the official registry on 2026-12-18
+    # (docs/DEPENDENCIES.md, maintenance phase D-065); security fixes of 26.8.1 to 26.8.3 (D-062, D-065). Same 26.8
+    # volume (patch releases); data saved before each upgrade.
+    # 26.0.8 (the former floating `26.0`) carried CVE-2026-18963,
+    # unauthenticated account takeover, fixed in 26.7.2 (D-040). The dev-file
+    # H2 database is not migrated across versions (see the volume below):
+    # upgrade by realm export (old version) and --import-realm (new version).
+    image: quay.io/keycloak/keycloak:26.8.4@sha256:787cf57bff6f1b363a17e15bb87e08b9807159c67c22dc643cf794b740157504
     restart: unless-stopped
     logging:
       driver: json-file
@@ -144,18 +211,59 @@ services:
         exec /opt/keycloak/bin/kc.sh start-dev
     environment:
       - KC_BOOTSTRAP_ADMIN_USERNAME=admin
-      - KC_HOSTNAME=http://keycloak.lab.local:8080
+      # HTTPS through Traefik (D-062 point 2): Keycloak still listens in HTTP
+      # inside app-internal (start-dev), and builds its URLs from this
+      # hostname; with X-Forwarded-Proto from Traefik it sees a secure
+      # context, so its cookies get Secure ("Non-secure context detected"
+      # warning gone).
+      - KC_HOSTNAME=https://keycloak.lab.local
+      # Behind Traefik: client address taken from X-Forwarded-For (the login
+      # events used to show the Docker gateway only, EXT-56), trusted ONLY
+      # from Traefik's fixed address — by default Keycloak trusts these
+      # headers from any address (keycloak.org/server/reverseproxy).
+      - KC_PROXY_HEADERS=xforwarded
+      - KC_PROXY_TRUSTED_ADDRESSES=10.89.18.10
     secrets:
       - keycloak_admin_password
-    ports:
-      - "8080:8080"   # admin console exposed directly for the lab
+    # No published port: Traefik serves it on 443 (Host keycloak.lab.local).
+    # app-internal only: no outbound access (EXT-55).
     volumes:
-      - keycloak-data:/opt/keycloak/data
+      - keycloak-data-v26-8:/opt/keycloak/data
     networks:
-      frontend: {}   # needed for publishing port 8080 (browser -> login)
-      app-internal:
-        aliases:
-          - keycloak.lab.local   # so oauth2-proxy can reach it internally
+      app-internal: {}
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=obfusk8_app-internal"
+      - "traefik.http.routers.keycloak.rule=Host(`keycloak.lab.local`)"
+      - "traefik.http.routers.keycloak.entrypoints=websecure"
+      - "traefik.http.routers.keycloak.tls=true"
+      - "traefik.http.routers.keycloak.middlewares=keycloak-ratelimit,keycloak-bodylimit"
+      - "traefik.http.routers.keycloak.service=keycloak"
+      # Admin console and master realm (where the admin signs in): only from
+      # KEYCLOAK_ADMIN_ALLOWED_IPS (keycloak.org/server/reverseproxy, "Exposed
+      # path recommendations": do not expose /admin). The agents only need
+      # /realms/<realm>/ to sign in; the console is for the lab administrator
+      # on the local network. Unset -> 127.0.0.1/32 only (nobody through
+      # Traefik): fail closed. Higher priority than the `keycloak` router.
+      - "traefik.http.routers.keycloak-admin.rule=Host(`keycloak.lab.local`) && (PathPrefix(`/admin`) || PathPrefix(`/realms/master`))"
+      - "traefik.http.routers.keycloak-admin.priority=100"
+      - "traefik.http.routers.keycloak-admin.entrypoints=websecure"
+      - "traefik.http.routers.keycloak-admin.tls=true"
+      - "traefik.http.routers.keycloak-admin.middlewares=keycloak-admin-allowlist,keycloak-ratelimit,keycloak-bodylimit"
+      - "traefik.http.routers.keycloak-admin.service=keycloak"
+      - "traefik.http.middlewares.keycloak-admin-allowlist.ipallowlist.sourcerange=${KEYCLOAK_ADMIN_ALLOWED_IPS:-127.0.0.1/32}"
+      - "traefik.http.services.keycloak.loadbalancer.server.port=8080"
+      # Per client address. A sign-in costs about ten requests, an admin
+      # console page load more (static assets): bounds a password-guessing
+      # or flooding client without hindering the console (values checked
+      # against a measured console load, see the phase report).
+      - "traefik.http.middlewares.keycloak-ratelimit.ratelimit.average=300"
+      - "traefik.http.middlewares.keycloak-ratelimit.ratelimit.period=1m"
+      - "traefik.http.middlewares.keycloak-ratelimit.ratelimit.burst=300"
+      # Login forms and admin API calls are small; 10 MiB leaves room for a
+      # realm partial import through the console.
+      - "traefik.http.middlewares.keycloak-bodylimit.buffering.maxRequestBodyBytes=10485760"
+      - "traefik.http.middlewares.keycloak-bodylimit.buffering.memRequestBodyBytes=1048576"
     # Without this, `depends_on` (on the oauth2-proxy side) only waits for the
     # CONTAINER to start, not for the HTTP port to respond — Keycloak (JVM) takes
     # significantly longer to initialize than oauth2-proxy waits before attempting its
@@ -175,7 +283,9 @@ services:
   # OIDC authentication in front of the app (Keycloak in lab, Entra ID in prod)
   # -------------------------------------------------------------------------
   oauth2-proxy:
-    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.4   # v7.6.0 was far behind (CVE + no cookie_secret_file)
+    # Pinned by digest (EXT-01): v7.15.6, latest release, checked on the official registry on 2026-11-29 (docs/DEPENDENCIES.md);
+    # fixes 18 CVEs of 7.15.5 (D-062). 7.15.5 already fixed GHSA-63jm-59jj-478j and GHSA-wr5q-7wxw-x568 (authentication bypasses).
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
     restart: unless-stopped
     logging:
       driver: json-file
@@ -203,15 +313,50 @@ services:
       # fichier .cfg, qui doit être retirée pour éviter tout conflit
       # entre les deux sources (même piège que .env vs Docker secret).
       - OAUTH2_PROXY_REDIRECT_URL=https://${APP_DOMAIN}/oauth2/callback
+      # EXT-45: allowed post-login redirect targets (the `rd` parameter).
+      # Without it, oauth2-proxy rejected every absolute `rd` (back to `/`
+      # after login); with it, only this exact host on the default HTTPS
+      # port — no subdomain, no other host: no open redirect. Derived from
+      # APP_DOMAIN for the same reason as the redirect URL above.
+      - OAUTH2_PROXY_WHITELIST_DOMAINS=${APP_DOMAIN}
+      # Phase "option 2" (D-057): the browser extension's OWN OIDC access
+      # token, sent as `Authorization: Bearer`. ENABLE_EXTENSION_OIDC=false
+      # (default): Authorization is ignored, sessions only (observed on a
+      # throwaway v7.15.5: a valid token gets 401, exactly as today).
+      # true: oauth2-proxy verifies signature (issuer's JWKS), issuer, expiry
+      # and the audience, which must be EXACTLY EXTENSION_OIDC_AUDIENCE (or
+      # this proxy's own client id, EXT-66): a token of the same issuer issued
+      # to another application is refused (403, proven on the throwaway trial
+      # of the phase). Never a broad audience ("account", one shared with
+      # other applications) and never oidc_extra_audiences.
+      # true with an empty issuer: oauth2-proxy refuses to start (observed).
+      # Set in the environment only, never also in oauth2-proxy.cfg.
+      - OAUTH2_PROXY_SKIP_JWT_BEARER_TOKENS=${ENABLE_EXTENSION_OIDC:-false}
+      - OAUTH2_PROXY_EXTRA_JWT_ISSUERS=${EXTENSION_OIDC_ISSUER:-}=${EXTENSION_OIDC_AUDIENCE:-}
+      # An invalid token gets 403 instead of falling back to the session
+      # cookie: a request that reaches `app` with a bearer token was
+      # authenticated BY that token (EXTENSION_REQUIRE_BEARER relies on it).
+      - OAUTH2_PROXY_BEARER_TOKEN_LOGIN_FALLBACK=false
     secrets:
       - oauth2_client_secret
       - oauth2_cookie_secret
     volumes:
       - ./oauth2-proxy/oauth2-proxy.cfg:/etc/oauth2-proxy.cfg:ro
+      # Lab CA certificate (public; written by traefik/generate-lab-cert.sh):
+      # the lab issuer is https://keycloak.lab.local through Traefik, verified
+      # against it (provider_ca_files, D-062 point 2).
+      - ./traefik/certs/lab-ca.pem:/etc/oauth2-proxy/lab-ca.pem:ro
     command: ["--config=/etc/oauth2-proxy.cfg"]
     depends_on:
       keycloak:
         condition: service_healthy
+        # Lab profile only: without it oauth2-proxy starts alone and keeps
+        # failing its OIDC discovery until a real identity provider is
+        # configured (expected, see the deployment guides).
+        required: false
+      # The lab issuer is reached through Traefik (TLS end, D-062 point 2).
+      traefik:
+        condition: service_started
     networks:
       - app-internal
     labels:
@@ -221,13 +366,30 @@ services:
       - "traefik.http.middlewares.oauth2-errors.errors.statusRewrites.401=302"
       - "traefik.enable=true"
       - "traefik.http.routers.auth.rule=Host(`${APP_DOMAIN}`) && PathPrefix(`/oauth2`)"
+      # EXT-43 (passe finale, D-078): no 500 on the sign-in paths. oauth2-proxy
+      # answers 500 to a callback without parameters or with a malformed state
+      # (observed on v7.15.6, 2026-12-20; an account without a verified e-mail
+      # now gets 403). Any 500 of /oauth2 becomes a 403 showing oauth2-proxy's
+      # own error page (refused callback), whose footer explains the usual
+      # causes (oauth2-proxy.cfg). The cause stays in oauth2-proxy's log.
+      - "traefik.http.middlewares.auth-errors.errors.status=500"
+      - "traefik.http.middlewares.auth-errors.errors.service=auth@docker"
+      - "traefik.http.middlewares.auth-errors.errors.query=/oauth2/callback?error=sign_in_refused"
+      - "traefik.http.middlewares.auth-errors.errors.statusRewrites.500=403"
+      - "traefik.http.middlewares.auth-errors.errors.errorRequestHeaders="
+      - "traefik.http.routers.auth.middlewares=auth-errors"
       - "traefik.http.routers.auth.entrypoints=websecure"
       - "traefik.http.routers.auth.tls=true"
       - "traefik.http.services.auth.loadbalancer.server.port=4180"
       - "traefik.docker.network=obfusk8_app-internal"
       - "traefik.http.middlewares.oidc-auth.forwardauth.address=http://oauth2-proxy:4180/oauth2/auth"
       - "traefik.http.middlewares.oidc-auth.forwardauth.trustForwardHeader=true"
-      - "traefik.http.middlewares.oidc-auth.forwardauth.authResponseHeaders=X-Auth-Request-User,X-Auth-Request-Email"
+      # X-Auth-Request-Groups (D-086): the groups of the session, read by
+      # GET /api/audit (AUDIT_ADMIN_GROUPS). Listing it here is what makes it
+      # trustworthy: forwardAuth deletes a client-supplied copy of every
+      # header of this list, then sets the one oauth2-proxy answered
+      # (forged header refused, benchmarks/e2e/e2e_audit_access.py).
+      - "traefik.http.middlewares.oidc-auth.forwardauth.authResponseHeaders=X-Auth-Request-User,X-Auth-Request-Email,X-Auth-Request-Groups"
       # Traefik 3.7 warns at startup if the auth server's response size
       # is not bounded (unbounded in-memory read).
       # oauth2-proxy responds empty (202) or with a small page (401); 1 MB is
@@ -248,7 +410,8 @@ services:
   # for an admin to know about or run a manual `chown` before first boot.
   # -------------------------------------------------------------------------
   fix-app-dirs-perms:
-    image: busybox:1.36
+    # Pinned by digest (EXT-01): 1.38.0, latest release, checked on the official registry on 2026-10-05 (docs/DEPENDENCIES.md).
+    image: busybox:1.38.0@sha256:fd7dc98638c8e305f4dc34e979f1c0fdfdcaeb0fbf8fcff77ae834b6da3d7e6e
     command: ["sh", "-c", "chown -R 1000:1000 /data/tmp /data/audit"]
     volumes:
       - /var/lib/anonymiseur/workdir:/data/tmp
@@ -261,8 +424,12 @@ services:
   # Application (frontend + API)
   # -------------------------------------------------------------------------
   app:
-    image: ghcr.io/epicfail20/obfusk8-app:main
-    build: ./app
+    # Built from this repository (D-040, tagging scheme): versioned tag, never
+    # `main`/`latest`. 0.2.0-dev is LOCAL ONLY (never published): build it with
+    #   docker compose -f docker-compose.yml -f docker-compose.build.yml build
+    # Once a release is published by the workflow, pin it here by digest
+    # (`:X.Y.Z@sha256:...`), like the third-party images.
+    image: ghcr.io/epicfail20/obfusk8-app:0.2.0-dev
     restart: unless-stopped
     logging:
       driver: json-file
@@ -299,30 +466,167 @@ services:
     # leaves a very wide margin while making exhaustion impossible.
     # (declared under deploy.resources.limits.pids: compose refuses the
     # short form `pids_limit` once deploy.resources.limits is already defined.)
+    # Resources (perf/pdf-longs, D-093, measured through the chain,
+    # docs/archives/comptes-rendus/perf-pdf-longs-report.md):
+    # - memory: pending documents are kept in memory until finalized
+    #   (MAX_PENDING_JOBS x MAX_UPLOAD_MB at worst) and each analysis runs in a
+    #   child process; the container peaked at 309 MiB for a dense 100-page
+    #   PDF, 404 MiB for 50 scanned pages, 385 MiB with two analyses at once:
+    #   2 GB with MAX_UPLOAD_MB=50;
+    # - CPU: while one agent's 30-page scan was analysed, another agent's
+    #   3-page scan took 8.3 s with MAX_CONCURRENT_ANALYSES=2 on 2 CPUs (its
+    #   time alone), 15.6 s on 1 CPU, 65.9 s queued with 1 analysis at a time.
     deploy:
       resources:
         limits:
-          cpus: "1.0"
-          memory: 1G
+          cpus: "2.0"
+          memory: 2G
           pids: 256
     environment:
       - PRESIDIO_ANALYZER_URL=http://presidio-analyzer:3000
-      - PRESIDIO_ANONYMIZER_URL=http://presidio-anonymizer:3000
       # UI_LANG: interface language, must match one of the files present
       # in app/i18n/ (currently "fr", "en") — see docs/traduire-interface.md.
       # Falls back to French if the file is missing or unreadable.
       # Configurable via .env (see env.example).
       - UI_LANG=${UI_LANG:-fr}
-      - MAX_UPLOAD_MB=${MAX_UPLOAD_MB:-25}
+      # perf/pdf-longs: 50 MB = a 50-page scan at 300 dpi in grayscale with
+      # room to spare (about 0.2 to 0.8 MB a page). Realign the upload-bodylimit
+      # label (MAX_UPLOAD_MB + 2 MB) if it changes.
+      - MAX_UPLOAD_MB=${MAX_UPLOAD_MB:-50}
       - FILE_TTL_SECONDS=${FILE_TTL_SECONDS:-180}
-      - JOB_REVIEW_TTL_SECONDS=${JOB_REVIEW_TTL_SECONDS:-600}
-      - MAX_PDF_PAGES=${MAX_PDF_PAGES:-70}
+      # perf/pdf-longs: reviewing 100 pages takes more than a few minutes; a
+      # review older than this is lost (the agent starts again).
+      - JOB_REVIEW_TTL_SECONDS=${JOB_REVIEW_TTL_SECONDS:-3600}
+      # 120: the 100-page target with room; a review loads every preview at
+      # once, under the preview-ratelimit burst (150).
+      - MAX_PDF_PAGES=${MAX_PDF_PAGES:-120}
+      # EXT-75 (D-069 point 2), perf/pdf-longs: estimated cost ceiling of a PDF,
+      # in characters (text of its text pages + PDF_OCR_PAGE_COST_CHARS per
+      # page read by the OCR), refused at the entrance. 400000 = about 120
+      # dense pages or 50 scanned pages. Measured values: see app/main.py.
+      - MAX_PDF_ANALYSIS_CHARS=${MAX_PDF_ANALYSIS_CHARS:-400000}
+      # Time limit of a document's detection (passe finale lot 2, EXT-75): the
+      # cooperative checks stop it at MAX_DETECTION_SECONDS with a precise
+      # message; the child process doing it is KILLED at MAX_DETECTION_SECONDS
+      # + DETECTION_KILL_MARGIN_SECONDS whatever it is doing (app/document_worker.py).
+      # 300 (perf/pdf-longs): 50 scanned pages at the 4.6 to 5.6 s measured per
+      # page, with a margin; a dense 100-page PDF takes about 20 s.
+      - MAX_DETECTION_SECONDS=${MAX_DETECTION_SECONDS:-300}
+      - DETECTION_KILL_MARGIN_SECONDS=${DETECTION_KILL_MARGIN_SECONDS:-10}
+      - PDF_OCR_PAGE_COST_CHARS=${PDF_OCR_PAGE_COST_CHARS:-8000}
+      # perf/pdf-longs: analyses running at once, each in its own child
+      # process, at most one per agent; the others wait for their turn (the
+      # waiting page and the extension say so). 1 = the previous order (a new
+      # setting stays off by default, CLAUDE.md §3); 2 is recommended for the
+      # pilot (measured: see the resources of this service above).
+      - MAX_CONCURRENT_ANALYSES=${MAX_CONCURRENT_ANALYSES:-1}
+      # perf/pdf-longs (EXT-91): Tesseract starts one OpenMP thread per CPU it
+      # sees (the host's, not this container's limit). Measured on the lab VM
+      # (4 vCPU, the host busy on one core): a scanned page went past the
+      # 60 s OCR timeout (refused) with or without seccomp and CPU quota; one
+      # thread reads it in 2.5 s, the same words. Parallelism comes from the
+      # analyses (MAX_CONCURRENT_ANALYSES), each Tesseract on one thread.
+      - OMP_THREAD_LIMIT=1
       - MAX_DOCX_PARAGRAPHS=${MAX_DOCX_PARAGRAPHS:-5000}
       - MAX_DOCX_UNCOMPRESSED_MB=${MAX_DOCX_UNCOMPRESSED_MB:-200}
       - MAX_DOCX_ZIP_RATIO=${MAX_DOCX_ZIP_RATIO:-100}
       - MAX_CSV_ROWS=${MAX_CSV_ROWS:-20000}
       - MAX_CSV_CELLS=${MAX_CSV_CELLS:-5000}
       - MAX_CSV_FIELD_CHARS=${MAX_CSV_FIELD_CHARS:-100000}
+      # --- Availability of the document flow (EXT-51, D-048) ---
+      # Documents pending review at once, all users, analyses included (503
+      # beyond). Settable since 2026-12-24 (decision of that day), so that the
+      # IT department adapts it to its agents; MAX_PENDING_MB bounds the
+      # memory whatever this value.
+      - MAX_PENDING_JOBS=${MAX_PENDING_JOBS:-20}
+      # Per-user quota of documents pending review (429 + Retry-After); the
+      # global MAX_PENDING_JOBS cap stays. 0 disables it. Enabled by default:
+      # it fixes a denial of service by one authenticated user.
+      - MAX_PENDING_JOBS_PER_USER=${MAX_PENDING_JOBS_PER_USER:-3}
+      # Megabytes the pending documents hold in memory, the ones being
+      # analysed included (decision of 2026-12-24): each one counts its file,
+      # detections, zones and review page as measured in the app process, an
+      # analysis under way twice its file. Beyond it a new document is refused
+      # at once (503, clear message); nothing admitted is ever dropped.
+      # PROVISIONAL value: with 2 GB, two analyses of a 50-page colour scan
+      # take ~470 MB each (measured 2026-12-24); to be measured again on the
+      # target size (4 GB, 4 CPUs, 3 analyses). 0 disables it. Enabled by
+      # default, like the per-user quota: it bounds memory, it is no feature.
+      - MAX_PENDING_MB=${MAX_PENDING_MB:-200}
+      # Cancellation of one's own pending documents (POST /api/cancel/{job_id}).
+      - ENABLE_JOB_CANCEL=${ENABLE_JOB_CANCEL:-true}
+      # --- Terms the reviewer adds to a DOCX or CSV (D-092) ---
+      # POST /api/terms/{job_id} and /api/v1/documents/{id}/terms: every
+      # occurrence of a text the detection missed is masked. false = routes
+      # absent, review pages unchanged.
+      - ENABLE_MANUAL_TERMS=${ENABLE_MANUAL_TERMS:-false}
+      - MAX_MANUAL_TERMS=${MAX_MANUAL_TERMS:-50}
+      - MAX_TERM_CHARS=${MAX_TERM_CHARS:-200}
+      - MAX_TERM_OCCURRENCES_SHOWN=${MAX_TERM_OCCURRENCES_SHOWN:-2000}
+      # Origin required on /api/detect, /api/finalize and /api/cancel
+      # (https://APP_DOMAIN, D-048 point 3). Unset = every such request is refused.
+      - APP_DOMAIN=${APP_DOMAIN}
+      # --- Text API for the browser extension (app/text_api.py) ---
+      # Contract and justification of every default: docs/api-extension.en.md.
+      # ENABLE_EXTENSION_API: false (default) = the /api/v1/ routes do not
+      # exist (404), the document flow is strictly unchanged.
+      - ENABLE_EXTENSION_API=${ENABLE_EXTENSION_API:-false}
+      # EXTENSION_ALLOWED_ORIGINS (phase 3, D-054): comma-separated
+      # chrome-extension://<id> origins allowed on /api/v1/, and Firefox's
+      # moz-extension://<UUID pinned by the enterprise policy>, accepted with
+      # a token only and only with ENABLE_EXTENSION_OIDC=true (D-074). Empty (default)
+      # = every analysis/pseudonymization refused (403). With the session
+      # cookie, any other extension holding a host permission on the server
+      # could otherwise call the API as the user. Malformed entry = startup fails.
+      - EXTENSION_ALLOWED_ORIGINS=${EXTENSION_ALLOWED_ORIGINS:-}
+      # Phase "option 2" (D-057): same switch as oauth2-proxy's above, read by
+      # the app only to refuse EXTENSION_REQUIRE_BEARER without it (startup
+      # fails: a session cookie plus a forged Authorization would pass).
+      - ENABLE_EXTENSION_OIDC=${ENABLE_EXTENSION_OIDC:-false}
+      # true (production, D-057 point 8): /api/v1/ refuses (401) any request
+      # without a bearer token, i.e. authenticated by the session cookie,
+      # which any extension holding a host permission could ride. false
+      # (default, lab): the session-mode extension keeps working.
+      - EXTENSION_REQUIRE_BEARER=${EXTENSION_REQUIRE_BEARER:-false}
+      # EXT-80, D-077: clients allowed to obtain the extension's token (the
+      # token's azp, or appid in an Entra ID v1.0 token), comma-separated. A
+      # token of another client is refused (403), even with the right audience.
+      # Empty with a required token (EXTENSION_REQUIRE_BEARER, or a Firefox
+      # origin): startup fails. Malformed entry = startup fails.
+      - EXTENSION_ALLOWED_AZP=${EXTENSION_ALLOWED_AZP:-}
+      # Document API of the extension (/api/v1/documents, app/documents_api.py,
+      # D-068). false (default) = the routes do not exist. true requires
+      # ENABLE_EXTENSION_API and ENABLE_EXTENSION_OIDC (startup fails
+      # otherwise): the access token is required on these routes everywhere,
+      # lab included, whatever EXTENSION_REQUIRE_BEARER says.
+      - ENABLE_DOCUMENTS_API=${ENABLE_DOCUMENTS_API:-false}
+      # Security events of the extension (POST /api/v1/events, app/events_api.py,
+      # D-045 point 36, passe finale lot 4). false (default) = the route does
+      # not exist. true requires ENABLE_EXTENSION_OIDC. Dedicated journal
+      # AUDIT_DIR/security-events.log, rotated every night; the files older
+      # than SECURITY_EVENTS_RETENTION_DAYS are deleted (default 30: TO BE SET
+      # BY THE DPO, with the access to the journal and the agents' information).
+      - ENABLE_SECURITY_EVENTS=${ENABLE_SECURITY_EVENTS:-false}
+      - SECURITY_EVENTS_RETENTION_DAYS=${SECURITY_EVENTS_RETENTION_DAYS:-30}
+      # Groups allowed to read the audit log, GET /api/audit (D-086,
+      # app/audit_access.py), comma-separated, compared exactly with the
+      # groups oauth2-proxy passes (Keycloak: full path "/SG-…"; Entra ID:
+      # group object id). Empty (default) = the route answers 403 to everyone.
+      - AUDIT_ADMIN_GROUPS=${AUDIT_ADMIN_GROUPS:-}
+      # MAX_TEXT_CHARS: measured on this VM (analyzer alone): 0.71 s at
+      # 20000 characters, 2.7 s at 50000 — the analyzer has ONE worker shared
+      # with the document flow. If changed, recompute the text-bodylimit
+      # label below: 12 x MAX_TEXT_CHARS + 4096 bytes.
+      - MAX_TEXT_CHARS=${MAX_TEXT_CHARS:-20000}
+      # Total time of a text request (queue wait included), also the timeout
+      # of the call to presidio-analyzer: ~14x the time measured at the cap.
+      - MAX_TEXT_ANALYSIS_SECONDS=${MAX_TEXT_ANALYSIS_SECONDS:-10}
+      # Text analyses in progress at once: 1, since the single analyzer
+      # worker serializes them anyway; more would only lengthen the wait of
+      # document batches.
+      - MAX_TEXT_CONCURRENCY=${MAX_TEXT_CONCURRENCY:-1}
+      # Text requests allowed to wait for their turn; beyond, immediate 429.
+      - MAX_TEXT_QUEUE=${MAX_TEXT_QUEUE:-8}
       # IMPORTANT: the score CANNOT distinguish a real name from an
       # ordinary administrative word — both share the same fixed score
       # (0.85) assigned by Presidio's spaCy recognizer, which does not
@@ -389,42 +693,220 @@ services:
       - app-internal
       - backend
     labels:
+      # Sign-in redirect of the document routes: same as oauth2-errors, but
+      # for 401 (no session) ONLY. oauth2-errors (401-403) also rewrote the
+      # application's own 403 (EXT-47, request from another origin, D-048)
+      # into oauth2-proxy's sign-in page, whose Set-Cookie clears the
+      # session: any other site could sign the user out (observed on
+      # 2026-10-07, benchmarks/e2e/e2e_availability.py). A 403 from
+      # oauth2-proxy (account outside allowed_groups) is shown as is.
+      - "traefik.http.middlewares.doc-auth-errors.errors.status=401"
+      - "traefik.http.middlewares.doc-auth-errors.errors.service=auth@docker"
+      - "traefik.http.middlewares.doc-auth-errors.errors.query=/oauth2/sign_in?rd={url}"
+      - "traefik.http.middlewares.doc-auth-errors.errors.statusRewrites.401=302"
+      # Phase "option 2" (D-057 point 2): the extension's bearer token opens
+      # /api/v1/ only. oauth2-proxy's /oauth2/auth serves every router and
+      # reads a bearer token before the cookie, so the web routers drop any
+      # Authorization header BEFORE oidc-auth: a stolen extension token does
+      # not open the document flow, which authenticates by session only
+      # (empty value = header removed, Traefik 3.7 headers middleware). The
+      # web interface never sends Authorization: no visible change.
+      - "traefik.http.middlewares.strip-authorization.headers.customrequestheaders.Authorization="
       - "traefik.http.routers.app-upload.rule=Host(`${APP_DOMAIN}`) && (PathPrefix(`/api/detect`) || PathPrefix(`/api/finalize`))"
       - "traefik.http.routers.app-upload.entrypoints=websecure"
       - "traefik.http.routers.app-upload.tls=true"
       - "traefik.http.routers.app-upload.priority=100"
       - "traefik.http.routers.app.priority=1"
-      - "traefik.http.routers.app-upload.middlewares=oauth2-errors,oidc-auth,upload-ratelimit,upload-bodylimit,gateway-secret@file"
+      - "traefik.http.routers.app-upload.middlewares=doc-auth-errors,strip-authorization,oidc-auth,upload-ratelimit,upload-user-ratelimit,upload-bodylimit,gateway-secret@file"
       - "traefik.http.routers.app-upload.service=app"
       - "traefik.http.middlewares.upload-ratelimit.ratelimit.average=5"
       - "traefik.http.middlewares.upload-ratelimit.ratelimit.period=1m"
       - "traefik.http.middlewares.upload-ratelimit.ratelimit.burst=10"
+      # EXT-51 / D-048: the limit above is keyed on the client IP, so it is
+      # shared by every user behind one NAT or proxy and does nothing per
+      # user. Same values keyed on the identity oauth2-proxy sets (after
+      # oidc-auth in the chain, so never the client's own value), on the
+      # model of text-ratelimit (docs/api-extension.md §7). Both are kept.
+      - "traefik.http.middlewares.upload-user-ratelimit.ratelimit.average=5"
+      - "traefik.http.middlewares.upload-user-ratelimit.ratelimit.period=1m"
+      - "traefik.http.middlewares.upload-user-ratelimit.ratelimit.burst=10"
+      - "traefik.http.middlewares.upload-user-ratelimit.ratelimit.sourcecriterion.requestheadername=X-Auth-Request-User"
+      # Dedicated router for /api/cancel/{job_id} (EXT-51): same two rate
+      # limits, a minimal body cap (bodiless route; same value as
+      # MAX_CANCEL_BODY_BYTES in main.py), and no oauth2-errors: the review
+      # page calls it with fetch() and must get the real 401/403 status, not
+      # a redirect to the sign-in page.
+      - "traefik.http.routers.app-cancel.rule=Host(`${APP_DOMAIN}`) && PathPrefix(`/api/cancel/`)"
+      - "traefik.http.routers.app-cancel.entrypoints=websecure"
+      - "traefik.http.routers.app-cancel.tls=true"
+      - "traefik.http.routers.app-cancel.priority=100"
+      - "traefik.http.routers.app-cancel.middlewares=strip-authorization,oidc-auth,upload-ratelimit,upload-user-ratelimit,cancel-bodylimit,gateway-secret@file"
+      - "traefik.http.routers.app-cancel.service=app"
+      - "traefik.http.middlewares.cancel-bodylimit.buffering.maxRequestBodyBytes=4096"
+      - "traefik.http.middlewares.cancel-bodylimit.buffering.memRequestBodyBytes=4096"
+      # Dedicated router for /api/terms/{job_id} (D-092, human approval of
+      # 2026-12-23): the search of a term the reviewer selected on a DOCX or
+      # CSV review page. 60 a minute per user (a reviewer adds a handful of
+      # terms; MAX_MANUAL_TERMS caps a document at 50), a JSON body of 8 KiB at
+      # most (same value as MAX_TERMS_BODY_BYTES in main.py), and, like
+      # app-cancel, no oauth2-errors nor doc-auth-errors: the page calls it
+      # with fetch() and must get the real 401/403 status.
+      - "traefik.http.routers.app-terms.rule=Host(`${APP_DOMAIN}`) && PathPrefix(`/api/terms/`)"
+      - "traefik.http.routers.app-terms.entrypoints=websecure"
+      - "traefik.http.routers.app-terms.tls=true"
+      - "traefik.http.routers.app-terms.priority=100"
+      - "traefik.http.routers.app-terms.middlewares=strip-authorization,oidc-auth,terms-ratelimit,terms-bodylimit,gateway-secret@file"
+      - "traefik.http.routers.app-terms.service=app"
+      - "traefik.http.middlewares.terms-ratelimit.ratelimit.average=60"
+      - "traefik.http.middlewares.terms-ratelimit.ratelimit.period=1m"
+      - "traefik.http.middlewares.terms-ratelimit.ratelimit.burst=20"
+      - "traefik.http.middlewares.terms-ratelimit.ratelimit.sourcecriterion.requestheadername=X-Auth-Request-User"
+      - "traefik.http.middlewares.terms-bodylimit.buffering.maxRequestBodyBytes=8192"
+      - "traefik.http.middlewares.terms-bodylimit.buffering.memRequestBodyBytes=8192"
       # Request body size cap AT THE EDGE (defense in depth alongside
       # the same cap applied inside the application, see
       # MAX_REQUEST_BODY_BYTES in main.py): an oversized upload is
       # rejected with 413 by Traefik without ever reaching the app's
       # single worker. Without either of these two caps, a single 700 MB
       # upload killed the app container via OOM (reproduced on a throwaway container).
-      # 27 MB = MAX_UPLOAD_MB (25) + 2 MB of multipart/field overhead — to
+      # 52 MB = MAX_UPLOAD_MB (50) + 2 MB of multipart/field overhead — to
       # realign if MAX_UPLOAD_MB changes. Beyond memRequestBodyBytes,
       # Traefik buffers to /tmp (the traefik container's tmpfs).
-      - "traefik.http.middlewares.upload-bodylimit.buffering.maxRequestBodyBytes=28311552"
+      - "traefik.http.middlewares.upload-bodylimit.buffering.maxRequestBodyBytes=54525952"
       - "traefik.http.middlewares.upload-bodylimit.buffering.memRequestBodyBytes=1048576"
       # Dedicated router for /api/preview_image: CPU-bound rendering of a page of
       # the original document (get_pixmap), previously with no rate limiting
       # at all (only /api/detect and /api/finalize had any). Thresholds distinct from
       # upload-ratelimit: a review legitimately loads up to
-      # MAX_PDF_PAGES (70) previews at once, hence a large burst; the
+      # MAX_PDF_PAGES (120) previews at once, hence a large burst; the
       # average bounds continuous abuse. Same authentication as the rest.
       - "traefik.http.routers.app-preview.rule=Host(`${APP_DOMAIN}`) && PathPrefix(`/api/preview_image`)"
       - "traefik.http.routers.app-preview.entrypoints=websecure"
       - "traefik.http.routers.app-preview.tls=true"
       - "traefik.http.routers.app-preview.priority=100"
-      - "traefik.http.routers.app-preview.middlewares=oauth2-errors,oidc-auth,preview-ratelimit,gateway-secret@file"
+      - "traefik.http.routers.app-preview.middlewares=doc-auth-errors,strip-authorization,oidc-auth,preview-ratelimit,gateway-secret@file"
       - "traefik.http.routers.app-preview.service=app"
       - "traefik.http.middlewares.preview-ratelimit.ratelimit.average=120"
       - "traefik.http.middlewares.preview-ratelimit.ratelimit.period=1m"
       - "traefik.http.middlewares.preview-ratelimit.ratelimit.burst=150"
+      # Dedicated router for /api/analysis/ (passe finale lot 2): the state of a
+      # document analysed in the background, asked by the waiting page every
+      # 2 s (30 per minute for one document). Same authentication and sign-in
+      # redirect as the document routes; limited per user (one analysis at a
+      # time is the usual case; 120 per minute leaves room for a few tabs).
+      - "traefik.http.routers.app-analysis.rule=Host(`${APP_DOMAIN}`) && PathPrefix(`/api/analysis/`)"
+      - "traefik.http.routers.app-analysis.entrypoints=websecure"
+      - "traefik.http.routers.app-analysis.tls=true"
+      - "traefik.http.routers.app-analysis.priority=100"
+      - "traefik.http.routers.app-analysis.middlewares=doc-auth-errors,strip-authorization,oidc-auth,analysis-ratelimit,gateway-secret@file"
+      - "traefik.http.routers.app-analysis.service=app"
+      - "traefik.http.middlewares.analysis-ratelimit.ratelimit.average=120"
+      - "traefik.http.middlewares.analysis-ratelimit.ratelimit.period=1m"
+      - "traefik.http.middlewares.analysis-ratelimit.ratelimit.burst=60"
+      - "traefik.http.middlewares.analysis-ratelimit.ratelimit.sourcecriterion.requestheadername=X-Auth-Request-User"
+      # Dedicated router for the text API of the browser extension (/api/v1/,
+      # app/text_api.py, docs/api-extension.en.md §7). Same authentication
+      # chain as every other route. The routes only exist in the app when
+      # ENABLE_EXTENSION_API=true; otherwise this router just leads to a 404.
+      # No oauth2-errors here (phase 2, D-010 option 1, D-020): an
+      # unauthenticated request gets oauth2-proxy's own 401 (text/plain body
+      # "Unauthorized", relayed as is by forwardAuth) instead of the 302 to
+      # the HTML sign-in page, which an extension expecting JSON cannot use.
+      # oidc-auth and the gateway secret are still required; every other
+      # router keeps oauth2-errors and the browser redirect.
+      - "traefik.http.routers.app-text.rule=Host(`${APP_DOMAIN}`) && PathPrefix(`/api/v1/`)"
+      - "traefik.http.routers.app-text.entrypoints=websecure"
+      - "traefik.http.routers.app-text.tls=true"
+      - "traefik.http.routers.app-text.priority=100"
+      - "traefik.http.routers.app-text.middlewares=oidc-auth,text-ratelimit,text-bodylimit,gateway-secret@file"
+      - "traefik.http.routers.app-text.service=app"
+      # Per USER rather than per IP: a per-IP key penalizes everyone behind
+      # the same NAT/corporate proxy. text-ratelimit MUST stay after
+      # oidc-auth: forwardAuth deletes any client-supplied X-Auth-Request-User
+      # then sets the authenticated one (checked in Traefik 3.7 source,
+      # pkg/middlewares/auth/forward.go). 60/min, burst 20: one prompt costs
+      # one or two requests; above uploads (5/min), below previews (120/min).
+      - "traefik.http.middlewares.text-ratelimit.ratelimit.average=60"
+      - "traefik.http.middlewares.text-ratelimit.ratelimit.period=1m"
+      - "traefik.http.middlewares.text-ratelimit.ratelimit.burst=20"
+      - "traefik.http.middlewares.text-ratelimit.ratelimit.sourcecriterion.requestheadername=X-Auth-Request-User"
+      # Body cap AT THE EDGE, equal to the one applied in the app
+      # (text_api.TextApiSettings.max_body_bytes): 12 x MAX_TEXT_CHARS (20000)
+      # + 4096 = 244096 bytes — worst-case JSON escaping (12 bytes per code
+      # point) plus the envelope. Realign if MAX_TEXT_CHARS changes. Fully
+      # buffered in memory (memRequestBodyBytes = the cap): never on disk.
+      - "traefik.http.middlewares.text-bodylimit.buffering.maxRequestBodyBytes=244096"
+      - "traefik.http.middlewares.text-bodylimit.buffering.memRequestBodyBytes=244096"
+      # Document API of the extension (/api/v1/documents, D-068), two routers
+      # above app-text (priority 100), both without strip-authorization: the
+      # extension's access token is the authentication (oauth2-proxy verifies
+      # it, the app refuses a request without one). The routes only exist
+      # when ENABLE_DOCUMENTS_API=true; otherwise these routers lead to a 404.
+      # 1. Upload (POST /api/v1/documents only): the web upload's body cap
+      #    (upload-bodylimit, = MAX_REQUEST_BODY_BYTES of the app) and the
+      #    web upload's rate, per USER (5/min, burst 10).
+      - "traefik.http.routers.app-docs-upload.rule=Host(`${APP_DOMAIN}`) && Method(`POST`) && Path(`/api/v1/documents`)"
+      - "traefik.http.routers.app-docs-upload.entrypoints=websecure"
+      - "traefik.http.routers.app-docs-upload.tls=true"
+      - "traefik.http.routers.app-docs-upload.priority=120"
+      - "traefik.http.routers.app-docs-upload.middlewares=oidc-auth,docs-upload-ratelimit,upload-bodylimit,gateway-secret@file"
+      - "traefik.http.routers.app-docs-upload.service=app"
+      - "traefik.http.middlewares.docs-upload-ratelimit.ratelimit.average=5"
+      - "traefik.http.middlewares.docs-upload-ratelimit.ratelimit.period=1m"
+      - "traefik.http.middlewares.docs-upload-ratelimit.ratelimit.burst=10"
+      - "traefik.http.middlewares.docs-upload-ratelimit.ratelimit.sourcecriterion.requestheadername=X-Auth-Request-User"
+      # 2. Everything else under /api/v1/documents/ (review, page previews,
+      #    finalization, result, deletion): the preview rate (120/min, burst
+      #    150: a 50-page PDF shows 50 previews), per USER, and a 128 KiB body
+      #    cap = documents_api.MAX_JSON_BODY_BYTES (largest finalization body:
+      #    2000 excluded ids and 500 manual zones, < 96 KiB). Realign both if
+      #    one changes.
+      - "traefik.http.routers.app-docs.rule=Host(`${APP_DOMAIN}`) && PathPrefix(`/api/v1/documents/`)"
+      - "traefik.http.routers.app-docs.entrypoints=websecure"
+      - "traefik.http.routers.app-docs.tls=true"
+      - "traefik.http.routers.app-docs.priority=110"
+      - "traefik.http.routers.app-docs.middlewares=oidc-auth,docs-ratelimit,docs-bodylimit,gateway-secret@file"
+      - "traefik.http.routers.app-docs.service=app"
+      # Dedicated router for GET /api/audit (D-086): the route answers 403 to
+      # an agent outside AUDIT_ADMIN_GROUPS, so it must not sit behind the
+      # default router's oauth2-errors, which turns a 403 into the sign-in
+      # page and signs the agent out (EXT-57); doc-auth-errors redirects on
+      # 401 only. 30 a minute and per user (an administrator reads it by
+      # hand); a body of 4 KiB at most (bodiless route, same as
+      # cancel-bodylimit; the application also applies MAX_REQUEST_BODY_BYTES).
+      - "traefik.http.routers.app-audit.rule=Host(`${APP_DOMAIN}`) && Path(`/api/audit`)"
+      - "traefik.http.routers.app-audit.entrypoints=websecure"
+      - "traefik.http.routers.app-audit.tls=true"
+      - "traefik.http.routers.app-audit.priority=110"
+      - "traefik.http.routers.app-audit.middlewares=doc-auth-errors,strip-authorization,oidc-auth,audit-ratelimit,audit-bodylimit,gateway-secret@file"
+      - "traefik.http.routers.app-audit.service=app"
+      - "traefik.http.middlewares.audit-ratelimit.ratelimit.average=30"
+      - "traefik.http.middlewares.audit-ratelimit.ratelimit.period=1m"
+      - "traefik.http.middlewares.audit-ratelimit.ratelimit.burst=10"
+      - "traefik.http.middlewares.audit-ratelimit.ratelimit.sourcecriterion.requestheadername=X-Auth-Request-User"
+      - "traefik.http.middlewares.audit-bodylimit.buffering.maxRequestBodyBytes=4096"
+      - "traefik.http.middlewares.audit-bodylimit.buffering.memRequestBodyBytes=4096"
+      # Dedicated router for the extension's security events (passe finale lot
+      # 4): a few events an hour at most; 30 a minute and per user, a body of
+      # 1 KiB (the application refuses more than 512 bytes).
+      - "traefik.http.routers.app-events.rule=Host(`${APP_DOMAIN}`) && Path(`/api/v1/events`)"
+      - "traefik.http.routers.app-events.entrypoints=websecure"
+      - "traefik.http.routers.app-events.tls=true"
+      - "traefik.http.routers.app-events.priority=110"
+      - "traefik.http.routers.app-events.middlewares=oidc-auth,events-ratelimit,events-bodylimit,gateway-secret@file"
+      - "traefik.http.routers.app-events.service=app"
+      - "traefik.http.middlewares.events-ratelimit.ratelimit.average=30"
+      - "traefik.http.middlewares.events-ratelimit.ratelimit.period=1m"
+      - "traefik.http.middlewares.events-ratelimit.ratelimit.burst=20"
+      - "traefik.http.middlewares.events-ratelimit.ratelimit.sourcecriterion.requestheadername=X-Auth-Request-User"
+      - "traefik.http.middlewares.events-bodylimit.buffering.maxRequestBodyBytes=1024"
+      - "traefik.http.middlewares.events-bodylimit.buffering.memRequestBodyBytes=1024"
+      - "traefik.http.middlewares.docs-ratelimit.ratelimit.average=120"
+      - "traefik.http.middlewares.docs-ratelimit.ratelimit.period=1m"
+      - "traefik.http.middlewares.docs-ratelimit.ratelimit.burst=150"
+      - "traefik.http.middlewares.docs-ratelimit.ratelimit.sourcecriterion.requestheadername=X-Auth-Request-User"
+      - "traefik.http.middlewares.docs-bodylimit.buffering.maxRequestBodyBytes=131072"
+      - "traefik.http.middlewares.docs-bodylimit.buffering.memRequestBodyBytes=131072"
       # Dedicated router for /metrics: a Prometheus scraper cannot do
       # the oidc-auth OAuth dance (see main.py, /metrics endpoint) — but
       # Traefik remains exposed to the Internet (non-internal frontend network),
@@ -440,7 +922,7 @@ services:
       - "traefik.http.routers.app-metrics.middlewares=metrics-allowlist,gateway-secret@file"
       - "traefik.http.routers.app-metrics.service=app"
       - "traefik.http.middlewares.metrics-allowlist.ipallowlist.sourcerange=127.0.0.1/32"
-      - "traefik.http.routers.app.middlewares=oauth2-errors,oidc-auth,gateway-secret@file"
+      - "traefik.http.routers.app.middlewares=oauth2-errors,strip-authorization,oidc-auth,gateway-secret@file"
       - "traefik.docker.network=obfusk8_app-internal"
       - "traefik.enable=true"
       - "traefik.http.routers.app.rule=Host(`${APP_DOMAIN}`)"
@@ -452,15 +934,17 @@ services:
         condition: service_completed_successfully
       presidio-analyzer:
         condition: service_started
-      presidio-anonymizer:
-        condition: service_started
 
   # -------------------------------------------------------------------------
   # PII detection engine
   # -------------------------------------------------------------------------
   presidio-analyzer:
-    image: ghcr.io/epicfail20/obfusk8-presidio-analyzer:latest
-    build: ./presidio/analyzer-build
+    # Built from this repository (D-040, tagging scheme): versioned tag, never
+    # `main`/`latest`. 0.2.0-dev is LOCAL ONLY (never published): build it with
+    #   docker compose -f docker-compose.yml -f docker-compose.build.yml build
+    # Once a release is published by the workflow, pin it here by digest
+    # (`:X.Y.Z@sha256:...`), like the third-party images.
+    image: ghcr.io/epicfail20/obfusk8-presidio-analyzer:0.2.0-dev
     restart: unless-stopped
     logging:
       driver: json-file
@@ -486,34 +970,3 @@ services:
         limits:
           cpus: "1.5"
           memory: 2G
-
-  # -------------------------------------------------------------------------
-  # Anonymization engine
-  # -------------------------------------------------------------------------
-  presidio-anonymizer:
-    image: ghcr.io/data-privacy-stack/presidio-anonymizer:2.2.364
-    restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    read_only: true
-    tmpfs:
-      - /tmp:noexec,nosuid,nodev
-      - /home/presidio/.gunicorn:noexec,nosuid,nodev
-      - /run/lock:noexec,nosuid,nodev
-      - /var/tmp:noexec,nosuid,nodev
-    environment:
-      - PYTHONDONTWRITEBYTECODE=1
-    networks:
-      - backend
-    deploy:
-      resources:
-        limits:
-          cpus: "0.5"
-          memory: 512M

@@ -1,0 +1,49 @@
+{
+  "clientId": "obfusk8-extension",
+  "name": "Obfusk8 browser extension (LAB ONLY, option 2 of D-010)",
+  "description": "Public OIDC client of the lab extension, Chrome and Firefox: PKCE S256, exact redirects, web origins of the Chrome id and of the Firefox UUID pinned by policy, audience obfusk8-api, no refresh token. D-057, D-074.",
+  "protocol": "openid-connect",
+  "enabled": true,
+  "publicClient": true,
+  "standardFlowEnabled": true,
+  "implicitFlowEnabled": false,
+  "directAccessGrantsEnabled": false,
+  "serviceAccountsEnabled": false,
+  "consentRequired": false,
+  "fullScopeAllowed": false,
+  "redirectUris": [
+    "https://glaimpfdmfkidcgalcblojmkomplcgpa.chromiumapp.org/",
+    "https://0ec2d7d6850e20579e27250dc9f70b6655a13b56.extensions.allizom.org/"
+  ],
+  "webOrigins": [
+    "chrome-extension://glaimpfdmfkidcgalcblojmkomplcgpa",
+    "moz-extension://cb6d7ca9-a070-4495-8e61-ac768b744ee9"
+  ],
+  "attributes": {
+    "pkce.code.challenge.method": "S256",
+    "use.refresh.tokens": "false",
+    "access.token.lifespan": "300",
+    "post.logout.redirect.uris": "https://glaimpfdmfkidcgalcblojmkomplcgpa.chromiumapp.org/##https://0ec2d7d6850e20579e27250dc9f70b6655a13b56.extensions.allizom.org/",
+    "oauth2.device.authorization.grant.enabled": "false",
+    "oidc.ciba.grant.enabled": "false"
+  },
+  "defaultClientScopes": [
+    "basic",
+    "email",
+    "groups"
+  ],
+  "optionalClientScopes": [],
+  "protocolMappers": [
+    {
+      "name": "audience-obfusk8-api",
+      "protocol": "openid-connect",
+      "protocolMapper": "oidc-audience-mapper",
+      "config": {
+        "included.custom.audience": "obfusk8-api",
+        "access.token.claim": "true",
+        "id.token.claim": "false",
+        "introspection.token.claim": "true"
+      }
+    }
+  ]
+}

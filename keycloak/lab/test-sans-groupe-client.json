@@ -1,0 +1,41 @@
+{
+  "clientId": "obfusk8-test-sans-groupe",
+  "name": "TEST FIXTURE (LAB ONLY): audience obfusk8-api but no groups claim (no groups scope)",
+  "description": "Audience case of the server's bench (benchmarks/e2e/e2e_extension_oidc.py tokens, D-076): audience obfusk8-api but no groups claim (no groups scope). Lab only.",
+  "protocol": "openid-connect",
+  "enabled": true,
+  "publicClient": true,
+  "standardFlowEnabled": true,
+  "implicitFlowEnabled": false,
+  "directAccessGrantsEnabled": false,
+  "serviceAccountsEnabled": false,
+  "consentRequired": false,
+  "fullScopeAllowed": false,
+  "redirectUris": [
+    "https://glaimpfdmfkidcgalcblojmkomplcgpa.chromiumapp.org/sans-groupe"
+  ],
+  "webOrigins": [],
+  "attributes": {
+    "pkce.code.challenge.method": "S256",
+    "use.refresh.tokens": "false",
+    "access.token.lifespan": "300"
+  },
+  "defaultClientScopes": [
+    "basic",
+    "email"
+  ],
+  "optionalClientScopes": [],
+  "protocolMappers": [
+    {
+      "name": "audience-obfusk8-api",
+      "protocol": "openid-connect",
+      "protocolMapper": "oidc-audience-mapper",
+      "config": {
+        "included.custom.audience": "obfusk8-api",
+        "access.token.claim": "true",
+        "id.token.claim": "false",
+        "introspection.token.claim": "true"
+      }
+    }
+  ]
+}

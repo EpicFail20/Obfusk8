@@ -22,10 +22,30 @@ raw = open(FIXTURE, "rb").read()
 job_id = str(uuid.uuid4())
 
 PII_STRINGS = [
-    "DUPUIS", "Marc", "marc.dupuis@example-fictif.test", "06 22 33 44 55", "14/03/1972", "M772233114",
-    "LEFEBVRE", "Anne", "anne.lefebvre@example-fictif.test", "07 88 99 00 11", "29/07/1965", "A650729987",
-    "NOEL", "Chantal", "chantal.noel@example-fictif.test", "06 00 11 22 33", "01/01/1990", "N900101555",
-    "ROY", "Bernard", "bernard.roy@example-fictif.test", "06 44 55 66 77", "12/12/1955", "R551212333",
+    "DUPUIS",
+    "Marc",
+    "marc.dupuis@example-fictif.test",
+    "06 22 33 44 55",
+    "14/03/1972",
+    "M772233114",
+    "LEFEBVRE",
+    "Anne",
+    "anne.lefebvre@example-fictif.test",
+    "07 88 99 00 11",
+    "29/07/1965",
+    "A650729987",
+    "NOEL",
+    "Chantal",
+    "chantal.noel@example-fictif.test",
+    "06 00 11 22 33",
+    "01/01/1990",
+    "N900101555",
+    "ROY",
+    "Bernard",
+    "bernard.roy@example-fictif.test",
+    "06 44 55 66 77",
+    "12/12/1955",
+    "R551212333",
 ]
 
 m._handle_detect_csv(raw, "medical", m.THEMES.get("medical"), job_id, "hashcsv", "test@example.com", len(raw) / 1e6)

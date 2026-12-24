@@ -30,7 +30,10 @@ t0 = time.time()
 try:
     dets = m._detect_text_blocks(block_texts, theme=theme)
     elapsed = time.time() - t0
-    print(f"Termine sans erreur en {elapsed:.1f}s ({len(dets)} detections) -- INATTENDU, le budget aurait du interrompre avant", flush=True)
+    print(
+        f"Termine sans erreur en {elapsed:.1f}s ({len(dets)} detections) -- INATTENDU, le budget aurait du interrompre avant",
+        flush=True,
+    )
 except Exception as exc:
     elapsed = time.time() - t0
     print(f"Interrompu apres {elapsed:.1f}s: {type(exc).__name__}: {exc}", flush=True)

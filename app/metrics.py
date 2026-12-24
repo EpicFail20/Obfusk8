@@ -70,7 +70,7 @@ DETECTION_DURATION_SECONDS = Histogram(
 PRESIDIO_UP = Gauge(
     "anonymiseur_presidio_up",
     "Availability of the Presidio service (1 = reachable, 0 = unreachable)",
-    ["service"],  # "analyzer" or "anonymizer"
+    ["service"],  # "analyzer" (presidio-anonymizer removed in phase 2 bis, D-040)
 )
 
 AV_SCAN_RESULT = Counter(
@@ -83,6 +83,23 @@ DISK_FREE_BYTES = Gauge(
     "anonymiseur_disk_free_bytes",
     "Free disk space, by monitored volume",
     ["volume"],  # "workdir", "audit", "debug"
+)
+
+
+# Text API for the browser extension (text_api.py) — closed categories only:
+# route in {"analyze", "pseudonymize"}; outcome in {"ok", "too_large",
+# "invalid", "busy", "timeout", "analyzer_unavailable", "error", "forbidden",
+# "origin_refused", "bearer_required", "client_refused"}.
+TEXT_API_REQUESTS = Counter(
+    "anonymiseur_text_api_requests_total",
+    "Number of text API requests, by route and outcome",
+    ["route", "outcome"],
+)
+
+TEXT_API_DURATION_SECONDS = Histogram(
+    "anonymiseur_text_api_duration_seconds",
+    "Duration of text API requests (queue wait included), by route",
+    ["route"],
 )
 
 

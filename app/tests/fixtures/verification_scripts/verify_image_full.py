@@ -28,6 +28,7 @@ file:
   - by re-applying OCR to the output file and confirming that neither
     the name nor the date is recognized there anymore.
 """
+
 import importlib.util
 import io
 import sys

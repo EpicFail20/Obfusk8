@@ -1,0 +1,2 @@
+# Integration branches: commits refused, fast-forward only (D-088). Sourced by the hooks.
+PROTECTED="main feat/text-api"

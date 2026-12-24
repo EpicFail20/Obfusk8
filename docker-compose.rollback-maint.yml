@@ -1,0 +1,48 @@
+# ---------------------------------------------------------------------------
+# Rollback of the security maintenance phase of 2026-12 (D-065 point 4, see
+# docs/archives/comptes-rendus/phase-maintenance-report.md, "Retour arrière"). Runs the stack on the
+# images that were in service before the phase, kept under local tags (never
+# pushed, never pulled):
+#   docker compose -f docker-compose.yml -f docker-compose.rollback-maint.yml up -d
+# Back to the current images:
+#   docker compose up -d
+#
+# Image IDs at tagging time (2026-12-18; containerd image store, index
+# digests): app 0bc3e379... (EXT-46 build of feat/ext46), analyzer
+# 413ebf60..., traefik 8301d6f6... (v3.7.20), keycloak 7e66a96e... (26.8.2),
+# oauth2-proxy c3415e86... (v7.15.6), docker-socket-proxy 1f5038b5...
+# (v0.5.0), busybox fd7dc986... (1.38.0).
+# Keycloak: the keycloak-data-v26-8 volume was migrated to 26.8.3 at the first
+# start of 26.8.3 (lot 5). Do not start 26.8.2 on it: stop keycloak, restore
+# ~/obfusk8-backups/keycloak-data-v26-8-avant-maint-20261218.tgz (taken with
+# Keycloak stopped) into the volume, then start this override. Tested on
+# 2026-12-18 after the phase without Keycloak:
+#   docker compose -f docker-compose.yml -f docker-compose.rollback-maint.yml \
+#     up -d --no-deps app presidio-analyzer traefik docker-socket-proxy
+# Configuration stays the current one; a full configuration rollback is
+# `git checkout ad8d444 -- <files>`, outside this file.
+# `pull_policy: never`: these local tags must never be resolved on a registry
+# (a namespace such as obfusk8-local/ could be registered by anyone).
+# ---------------------------------------------------------------------------
+services:
+  app:
+    image: obfusk8-local:avant-maint-app
+    pull_policy: never
+  presidio-analyzer:
+    image: obfusk8-local:avant-maint-presidio-analyzer
+    pull_policy: never
+  traefik:
+    image: obfusk8-local:avant-maint-traefik
+    pull_policy: never
+  keycloak:
+    image: obfusk8-local:avant-maint-keycloak
+    pull_policy: never
+  oauth2-proxy:
+    image: obfusk8-local:avant-maint-oauth2-proxy
+    pull_policy: never
+  docker-socket-proxy:
+    image: obfusk8-local:avant-maint-docker-socket-proxy
+    pull_policy: never
+  fix-app-dirs-perms:
+    image: obfusk8-local:avant-maint-fix-app-dirs-perms
+    pull_policy: never

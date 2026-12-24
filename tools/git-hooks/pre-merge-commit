@@ -1,0 +1,6 @@
+#!/bin/sh
+# Copyright (C) 2026 CARROLAGGI Xavier
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A merge commit (git merge --no-ff) runs this hook, not pre-commit: same rule (D-088).
+exec "$(dirname "$0")/pre-commit" "$@"

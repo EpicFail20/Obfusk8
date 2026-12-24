@@ -1,0 +1,1668 @@
+{
+ "generated_at": "2026-12-18T09:43:26+0000",
+ "label": "depart",
+ "ext46": {
+  "names": {
+   "leaked": 247,
+   "covered": 305
+  },
+  "by_variant": {
+   "casse_mixte": {
+    "covered": 50,
+    "leaked": 22
+   },
+   "compose": {
+    "covered": 34,
+    "leaked": 38
+   },
+   "majuscules": {
+    "covered": 71,
+    "leaked": 1
+   },
+   "nom_prenom_minuscules": {
+    "leaked": 48,
+    "covered": 24
+   },
+   "prenom_nom_minuscules": {
+    "leaked": 27,
+    "covered": 45
+   },
+   "prenom_seul": {
+    "leaked": 42,
+    "covered": 18
+   },
+   "prenom_seul_majuscules": {
+    "leaked": 27,
+    "covered": 33
+   },
+   "sans_accents": {
+    "leaked": 42,
+    "covered": 30
+   },
+   "ville_minuscules": {
+    "covered": 6,
+    "leaked": 4
+   }
+  },
+  "by_template": {
+   "a_appele": {
+    "covered": 15,
+    "leaked": 9
+   },
+   "avec": {
+    "leaked": 23,
+    "covered": 25
+   },
+   "dis_a": {
+    "leaked": 11,
+    "covered": 13
+   },
+   "dr": {
+    "covered": 12,
+    "leaked": 6
+   },
+   "envoyer": {
+    "covered": 12,
+    "leaked": 12
+   },
+   "je_m_appelle": {
+    "covered": 10,
+    "leaked": 14
+   },
+   "je_suis": {
+    "leaked": 14,
+    "covered": 10
+   },
+   "libre_absent": {
+    "covered": 15,
+    "leaked": 9
+   },
+   "libre_chez": {
+    "leaked": 11,
+    "covered": 13
+   },
+   "libre_dossier": {
+    "leaked": 15,
+    "covered": 9
+   },
+   "libre_on_a_vu": {
+    "leaked": 11,
+    "covered": 13
+   },
+   "libre_parenthese": {
+    "covered": 13,
+    "leaked": 11
+   },
+   "libre_part": {
+    "leaked": 6,
+    "covered": 18
+   },
+   "libre_pour": {
+    "covered": 14,
+    "leaked": 10
+   },
+   "libre_virgule": {
+    "covered": 17,
+    "leaked": 7
+   },
+   "liste": {
+    "covered": 21,
+    "leaked": 27
+   },
+   "m_point": {
+    "covered": 18
+   },
+   "merci": {
+    "leaked": 13,
+    "covered": 11
+   },
+   "mme": {
+    "covered": 13,
+    "leaked": 5
+   },
+   "patient": {
+    "leaked": 11,
+    "covered": 7
+   },
+   "relancer": {
+    "leaked": 11,
+    "covered": 13
+   },
+   "signature": {
+    "leaked": 11,
+    "covered": 13
+   }
+  },
+  "traps": {
+   "clean": 106,
+   "hit": 5
+  },
+  "trap_hits": [
+   {
+    "id": "e46-0508",
+    "word": "france",
+    "types": [
+     "LOCATION"
+    ]
+   },
+   {
+    "id": "e46-0531",
+    "word": "LABORATOIRE",
+    "types": [
+     "LOCATION"
+    ]
+   },
+   {
+    "id": "e46-0531",
+    "word": "MIDI",
+    "types": [
+     "LOCATION"
+    ]
+   },
+   {
+    "id": "e46-0549",
+    "word": "maire",
+    "types": [
+     "PERSON"
+    ]
+   },
+   {
+    "id": "e46-0555",
+    "word": "france",
+    "types": [
+     "ORGANIZATION"
+    ]
+   }
+  ],
+  "other_predictions": {},
+  "leaks": [
+   {
+    "id": "e46-0001",
+    "variant": "prenom_nom_minuscules",
+    "text": "bonjour je suis olivier dubois, j'ai 42 ans et je voudrais un rdv"
+   },
+   {
+    "id": "e46-0003",
+    "variant": "prenom_nom_minuscules",
+    "text": "bonjour je suis gabriel lemaire, j'ai 42 ans et je voudrais un rdv"
+   },
+   {
+    "id": "e46-0005",
+    "variant": "prenom_nom_minuscules",
+    "text": "je m'appelle camille dubois et je travaille aux urgences"
+   },
+   {
+    "id": "e46-0006",
+    "variant": "prenom_nom_minuscules",
+    "text": "je m'appelle sébastien le goff et je travaille aux urgences"
+   },
+   {
+    "id": "e46-0007",
+    "variant": "prenom_nom_minuscules",
+    "text": "patient camille leroy, 67 ans, douleurs thoraciques depuis hier"
+   },
+   {
+    "id": "e46-0009",
+    "variant": "prenom_nom_minuscules",
+    "text": "patient victor brunet, 67 ans, douleurs thoraciques depuis hier"
+   },
+   {
+    "id": "e46-0012",
+    "variant": "prenom_nom_minuscules",
+    "text": "mme margaux barbier a rappelé pour son traitement"
+   },
+   {
+    "id": "e46-0017",
+    "variant": "prenom_nom_minuscules",
+    "text": "le dr hélène fournier est d'astreinte ce week-end"
+   },
+   {
+    "id": "e46-0019",
+    "variant": "prenom_nom_minuscules",
+    "text": "salut, tu peux relancer jules brunet pour le rdv de demain ?"
+   },
+   {
+    "id": "e46-0022",
+    "variant": "prenom_nom_minuscules",
+    "text": "dis à jérôme fournier que c'est ok pour jeudi"
+   },
+   {
+    "id": "e46-0023",
+    "variant": "prenom_nom_minuscules",
+    "text": "dis à arthur da silva que c'est ok pour jeudi"
+   },
+   {
+    "id": "e46-0028",
+    "variant": "prenom_nom_minuscules",
+    "text": "merci pour le retour.\ncordialement,\nhugo barbier"
+   },
+   {
+    "id": "e46-0032",
+    "variant": "prenom_nom_minuscules",
+    "text": "équipe de nuit :\n- camille garnier\n- sébastien barbier"
+   },
+   {
+    "id": "e46-0034",
+    "variant": "prenom_nom_minuscules",
+    "text": "réunion avec jules dubois et léa girard à 14h en salle 3"
+   },
+   {
+    "id": "e46-0034",
+    "variant": "prenom_nom_minuscules",
+    "text": "réunion avec jules dubois et léa girard à 14h en salle 3"
+   },
+   {
+    "id": "e46-0035",
+    "variant": "prenom_nom_minuscules",
+    "text": "réunion avec margaux lemaire et louis leroy à 14h en salle 3"
+   },
+   {
+    "id": "e46-0037",
+    "variant": "prenom_nom_minuscules",
+    "text": "merci claire le goff pour ton aide hier soir"
+   },
+   {
+    "id": "e46-0043",
+    "variant": "prenom_nom_minuscules",
+    "text": "on a vu inès lemaire hier en consultation, rien de grave"
+   },
+   {
+    "id": "e46-0044",
+    "variant": "prenom_nom_minuscules",
+    "text": "on a vu marie benali hier en consultation, rien de grave"
+   },
+   {
+    "id": "e46-0048",
+    "variant": "prenom_nom_minuscules",
+    "text": "camille benali sera absent toute la semaine prochaine"
+   },
+   {
+    "id": "e46-0049",
+    "variant": "prenom_nom_minuscules",
+    "text": "le dossier de victor benali est incomplet, il manque la carte vitale"
+   },
+   {
+    "id": "e46-0051",
+    "variant": "prenom_nom_minuscules",
+    "text": "le dossier de lucas rousseau est incomplet, il manque la carte vitale"
+   },
+   {
+    "id": "e46-0052",
+    "variant": "prenom_nom_minuscules",
+    "text": "visite à domicile chez anaïs boyer jeudi après-midi"
+   },
+   {
+    "id": "e46-0053",
+    "variant": "prenom_nom_minuscules",
+    "text": "visite à domicile chez céline brunet jeudi après-midi"
+   },
+   {
+    "id": "e46-0056",
+    "variant": "prenom_nom_minuscules",
+    "text": "ordonnance pour léa leroy à renouveler"
+   },
+   {
+    "id": "e46-0058",
+    "variant": "prenom_nom_minuscules",
+    "text": "message de la part de camille morel : il rappellera"
+   },
+   {
+    "id": "e46-0062",
+    "variant": "prenom_nom_minuscules",
+    "text": "le remplaçant (j'ai oublié, gabriel brunet je crois) arrive lundi"
+   },
+   {
+    "id": "e46-0067",
+    "variant": "nom_prenom_minuscules",
+    "text": "bonjour je suis girard sébastien, j'ai 42 ans et je voudrais un rdv"
+   },
+   {
+    "id": "e46-0068",
+    "variant": "nom_prenom_minuscules",
+    "text": "bonjour je suis kowalski hugo, j'ai 42 ans et je voudrais un rdv"
+   },
+   {
+    "id": "e46-0069",
+    "variant": "nom_prenom_minuscules",
+    "text": "bonjour je suis garcia arthur, j'ai 42 ans et je voudrais un rdv"
+   },
+   {
+    "id": "e46-0070",
+    "variant": "nom_prenom_minuscules",
+    "text": "je m'appelle fournier jules et je travaille aux urgences"
+   },
+   {
+    "id": "e46-0072",
+    "variant": "nom_prenom_minuscules",
+    "text": "je m'appelle dubois nathan et je travaille aux urgences"
+   },
+   {
+    "id": "e46-0073",
+    "variant": "nom_prenom_minuscules",
+    "text": "patient chevalier inès, 67 ans, douleurs thoraciques depuis hier"
+   },
+   {
+    "id": "e46-0074",
+    "variant": "nom_prenom_minuscules",
+    "text": "patient rousseau victor, 67 ans, douleurs thoraciques depuis hier"
+   },
+   {
+    "id": "e46-0075",
+    "variant": "nom_prenom_minuscules",
+    "text": "patient da silva sébastien, 67 ans, douleurs thoraciques depuis hier"
+   },
+   {
+    "id": "e46-0083",
+    "variant": "nom_prenom_minuscules",
+    "text": "le dr durand claire est d'astreinte ce week-end"
+   },
+   {
+    "id": "e46-0084",
+    "variant": "nom_prenom_minuscules",
+    "text": "le dr leroy rose est d'astreinte ce week-end"
+   },
+   {
+    "id": "e46-0086",
+    "variant": "nom_prenom_minuscules",
+    "text": "salut, tu peux relancer rousseau théo pour le rdv de demain ?"
+   },
+   {
+    "id": "e46-0087",
+    "variant": "nom_prenom_minuscules",
+    "text": "salut, tu peux relancer benali chloé pour le rdv de demain ?"
+   },
+   {
+    "id": "e46-0088",
+    "variant": "nom_prenom_minuscules",
+    "text": "dis à roux théo que c'est ok pour jeudi"
+   },
+   {
+    "id": "e46-0089",
+    "variant": "nom_prenom_minuscules",
+    "text": "dis à morel manon que c'est ok pour jeudi"
+   },
+   {
+    "id": "e46-0090",
+    "variant": "nom_prenom_minuscules",
+    "text": "dis à lemaire camille que c'est ok pour jeudi"
+   },
+   {
+    "id": "e46-0091",
+    "variant": "nom_prenom_minuscules",
+    "text": "brunet noémie a appelé ce matin, il faut le rappeler"
+   },
+   {
+    "id": "e46-0092",
+    "variant": "nom_prenom_minuscules",
+    "text": "lemaire lucas a appelé ce matin, il faut le rappeler"
+   },
+   {
+    "id": "e46-0093",
+    "variant": "nom_prenom_minuscules",
+    "text": "kowalski léa a appelé ce matin, il faut le rappeler"
+   },
+   {
+    "id": "e46-0094",
+    "variant": "nom_prenom_minuscules",
+    "text": "merci pour le retour.\ncordialement,\ndubois raphaël"
+   },
+   {
+    "id": "e46-0096",
+    "variant": "nom_prenom_minuscules",
+    "text": "merci pour le retour.\ncordialement,\nle goff gabriel"
+   },
+   {
+    "id": "e46-0097",
+    "variant": "nom_prenom_minuscules",
+    "text": "équipe de nuit :\n- nguyen manon\n- nguyen pierre"
+   },
+   {
+    "id": "e46-0097",
+    "variant": "nom_prenom_minuscules",
+    "text": "équipe de nuit :\n- nguyen manon\n- nguyen pierre"
+   },
+   {
+    "id": "e46-0098",
+    "variant": "nom_prenom_minuscules",
+    "text": "équipe de nuit :\n- brunet jules\n- durand camille"
+   },
+   {
+    "id": "e46-0098",
+    "variant": "nom_prenom_minuscules",
+    "text": "équipe de nuit :\n- brunet jules\n- durand camille"
+   },
+   {
+    "id": "e46-0099",
+    "variant": "nom_prenom_minuscules",
+    "text": "équipe de nuit :\n- garcia zoé\n- boyer inès"
+   },
+   {
+    "id": "e46-0100",
+    "variant": "nom_prenom_minuscules",
+    "text": "réunion avec lefèvre noémie et le goff françois à 14h en salle 3"
+   },
+   {
+    "id": "e46-0100",
+    "variant": "nom_prenom_minuscules",
+    "text": "réunion avec lefèvre noémie et le goff françois à 14h en salle 3"
+   },
+   {
+    "id": "e46-0101",
+    "variant": "nom_prenom_minuscules",
+    "text": "réunion avec girard anaïs et lemaire arthur à 14h en salle 3"
+   },
+   {
+    "id": "e46-0102",
+    "variant": "nom_prenom_minuscules",
+    "text": "réunion avec girard françois et morel zoé à 14h en salle 3"
+   },
+   {
+    "id": "e46-0103",
+    "variant": "nom_prenom_minuscules",
+    "text": "merci nguyen claire pour ton aide hier soir"
+   },
+   {
+    "id": "e46-0104",
+    "variant": "nom_prenom_minuscules",
+    "text": "merci fournier sébastien pour ton aide hier soir"
+   },
+   {
+    "id": "e46-0105",
+    "variant": "nom_prenom_minuscules",
+    "text": "merci garcia victor pour ton aide hier soir"
+   },
+   {
+    "id": "e46-0106",
+    "variant": "nom_prenom_minuscules",
+    "text": "peux-tu envoyer le compte rendu à durand léa ?"
+   },
+   {
+    "id": "e46-0107",
+    "variant": "nom_prenom_minuscules",
+    "text": "peux-tu envoyer le compte rendu à moreau manon ?"
+   },
+   {
+    "id": "e46-0109",
+    "variant": "nom_prenom_minuscules",
+    "text": "on a vu morel élodie hier en consultation, rien de grave"
+   },
+   {
+    "id": "e46-0110",
+    "variant": "nom_prenom_minuscules",
+    "text": "on a vu da silva noémie hier en consultation, rien de grave"
+   },
+   {
+    "id": "e46-0111",
+    "variant": "nom_prenom_minuscules",
+    "text": "on a vu dubois lucas hier en consultation, rien de grave"
+   },
+   {
+    "id": "e46-0112",
+    "variant": "nom_prenom_minuscules",
+    "text": "fournier inès sera absent toute la semaine prochaine"
+   },
+   {
+    "id": "e46-0113",
+    "variant": "nom_prenom_minuscules",
+    "text": "bernard noémie sera absent toute la semaine prochaine"
+   },
+   {
+    "id": "e46-0115",
+    "variant": "nom_prenom_minuscules",
+    "text": "le dossier de garnier élodie est incomplet, il manque la carte vitale"
+   },
+   {
+    "id": "e46-0116",
+    "variant": "nom_prenom_minuscules",
+    "text": "le dossier de girard olivier est incomplet, il manque la carte vitale"
+   },
+   {
+    "id": "e46-0117",
+    "variant": "nom_prenom_minuscules",
+    "text": "le dossier de le goff anaïs est incomplet, il manque la carte vitale"
+   },
+   {
+    "id": "e46-0122",
+    "variant": "nom_prenom_minuscules",
+    "text": "ordonnance pour le goff rose à renouveler"
+   },
+   {
+    "id": "e46-0127",
+    "variant": "nom_prenom_minuscules",
+    "text": "le remplaçant (j'ai oublié, morel françois je crois) arrive lundi"
+   },
+   {
+    "id": "e46-0128",
+    "variant": "nom_prenom_minuscules",
+    "text": "le remplaçant (j'ai oublié, lemaire jérôme je crois) arrive lundi"
+   },
+   {
+    "id": "e46-0129",
+    "variant": "nom_prenom_minuscules",
+    "text": "le remplaçant (j'ai oublié, morel élodie je crois) arrive lundi"
+   },
+   {
+    "id": "e46-0130",
+    "variant": "nom_prenom_minuscules",
+    "text": "question pour toi, chevalier jules, tu as le planning ?"
+   },
+   {
+    "id": "e46-0132",
+    "variant": "nom_prenom_minuscules",
+    "text": "question pour toi, garcia noémie, tu as le planning ?"
+   },
+   {
+    "id": "e46-0133",
+    "variant": "sans_accents",
+    "text": "bonjour je suis hugo fournier, j'ai 42 ans et je voudrais un rdv"
+   },
+   {
+    "id": "e46-0134",
+    "variant": "sans_accents",
+    "text": "bonjour je suis anais barbier, j'ai 42 ans et je voudrais un rdv"
+   },
+   {
+    "id": "e46-0137",
+    "variant": "sans_accents",
+    "text": "je m'appelle zoe leroy et je travaille aux urgences"
+   },
+   {
+    "id": "e46-0138",
+    "variant": "sans_accents",
+    "text": "je m'appelle jules da silva et je travaille aux urgences"
+   },
+   {
+    "id": "e46-0139",
+    "variant": "sans_accents",
+    "text": "patient marie boyer, 67 ans, douleurs thoraciques depuis hier"
+   },
+   {
+    "id": "e46-0141",
+    "variant": "sans_accents",
+    "text": "patient olivier kowalski, 67 ans, douleurs thoraciques depuis hier"
+   },
+   {
+    "id": "e46-0142",
+    "variant": "sans_accents",
+    "text": "mme chloe garcia a rappelé pour son traitement"
+   },
+   {
+    "id": "e46-0144",
+    "variant": "sans_accents",
+    "text": "mme victor morel a rappelé pour son traitement"
+   },
+   {
+    "id": "e46-0150",
+    "variant": "sans_accents",
+    "text": "le dr hugo gauthier est d'astreinte ce week-end"
+   },
+   {
+    "id": "e46-0152",
+    "variant": "sans_accents",
+    "text": "salut, tu peux relancer nathan gauthier pour le rdv de demain ?"
+   },
+   {
+    "id": "e46-0154",
+    "variant": "sans_accents",
+    "text": "dis à anais boyer que c'est ok pour jeudi"
+   },
+   {
+    "id": "e46-0161",
+    "variant": "sans_accents",
+    "text": "merci pour le retour.\ncordialement,\nfrancois mercier"
+   },
+   {
+    "id": "e46-0162",
+    "variant": "sans_accents",
+    "text": "merci pour le retour.\ncordialement,\nceline faure"
+   },
+   {
+    "id": "e46-0163",
+    "variant": "sans_accents",
+    "text": "équipe de nuit :\n- zoe da silva\n- celine durand"
+   },
+   {
+    "id": "e46-0163",
+    "variant": "sans_accents",
+    "text": "équipe de nuit :\n- zoe da silva\n- celine durand"
+   },
+   {
+    "id": "e46-0164",
+    "variant": "sans_accents",
+    "text": "équipe de nuit :\n- gabriel roux\n- claire garnier"
+   },
+   {
+    "id": "e46-0164",
+    "variant": "sans_accents",
+    "text": "équipe de nuit :\n- gabriel roux\n- claire garnier"
+   },
+   {
+    "id": "e46-0165",
+    "variant": "sans_accents",
+    "text": "équipe de nuit :\n- rose garcia\n- pierre leroy"
+   },
+   {
+    "id": "e46-0165",
+    "variant": "sans_accents",
+    "text": "équipe de nuit :\n- rose garcia\n- pierre leroy"
+   },
+   {
+    "id": "e46-0166",
+    "variant": "sans_accents",
+    "text": "réunion avec pierre nguyen et rose leroy à 14h en salle 3"
+   },
+   {
+    "id": "e46-0167",
+    "variant": "sans_accents",
+    "text": "réunion avec celine boyer et nathan benali à 14h en salle 3"
+   },
+   {
+    "id": "e46-0167",
+    "variant": "sans_accents",
+    "text": "réunion avec celine boyer et nathan benali à 14h en salle 3"
+   },
+   {
+    "id": "e46-0168",
+    "variant": "sans_accents",
+    "text": "réunion avec manon brunet et nathan nguyen à 14h en salle 3"
+   },
+   {
+    "id": "e46-0169",
+    "variant": "sans_accents",
+    "text": "merci camille garnier pour ton aide hier soir"
+   },
+   {
+    "id": "e46-0170",
+    "variant": "sans_accents",
+    "text": "merci camille faure pour ton aide hier soir"
+   },
+   {
+    "id": "e46-0171",
+    "variant": "sans_accents",
+    "text": "merci camille fournier pour ton aide hier soir"
+   },
+   {
+    "id": "e46-0173",
+    "variant": "sans_accents",
+    "text": "peux-tu envoyer le compte rendu à victor le goff ?"
+   },
+   {
+    "id": "e46-0174",
+    "variant": "sans_accents",
+    "text": "peux-tu envoyer le compte rendu à pierre boyer ?"
+   },
+   {
+    "id": "e46-0175",
+    "variant": "sans_accents",
+    "text": "on a vu lucas benali hier en consultation, rien de grave"
+   },
+   {
+    "id": "e46-0176",
+    "variant": "sans_accents",
+    "text": "on a vu rose boyer hier en consultation, rien de grave"
+   },
+   {
+    "id": "e46-0177",
+    "variant": "sans_accents",
+    "text": "on a vu lea lemaire hier en consultation, rien de grave"
+   },
+   {
+    "id": "e46-0180",
+    "variant": "sans_accents",
+    "text": "hugo brunet sera absent toute la semaine prochaine"
+   },
+   {
+    "id": "e46-0181",
+    "variant": "sans_accents",
+    "text": "le dossier de ines da silva est incomplet, il manque la carte vitale"
+   },
+   {
+    "id": "e46-0182",
+    "variant": "sans_accents",
+    "text": "le dossier de olivier kowalski est incomplet, il manque la carte vitale"
+   },
+   {
+    "id": "e46-0183",
+    "variant": "sans_accents",
+    "text": "le dossier de noemie morel est incomplet, il manque la carte vitale"
+   },
+   {
+    "id": "e46-0185",
+    "variant": "sans_accents",
+    "text": "visite à domicile chez victor chevalier jeudi après-midi"
+   },
+   {
+    "id": "e46-0186",
+    "variant": "sans_accents",
+    "text": "visite à domicile chez lucas benali jeudi après-midi"
+   },
+   {
+    "id": "e46-0187",
+    "variant": "sans_accents",
+    "text": "ordonnance pour nathan guerin à renouveler"
+   },
+   {
+    "id": "e46-0191",
+    "variant": "sans_accents",
+    "text": "message de la part de camille faure : il rappellera"
+   },
+   {
+    "id": "e46-0192",
+    "variant": "sans_accents",
+    "text": "message de la part de noemie durand : il rappellera"
+   },
+   {
+    "id": "e46-0194",
+    "variant": "sans_accents",
+    "text": "le remplaçant (j'ai oublié, marie benali je crois) arrive lundi"
+   },
+   {
+    "id": "e46-0197",
+    "variant": "sans_accents",
+    "text": "question pour toi, claire bernard, tu as le planning ?"
+   },
+   {
+    "id": "e46-0210",
+    "variant": "majuscules",
+    "text": "mme CAMILLE LEROY a rappelé pour son traitement"
+   },
+   {
+    "id": "e46-0266",
+    "variant": "compose",
+    "text": "bonjour je suis anne-sophie lefèvre, j'ai 42 ans et je voudrais un rdv"
+   },
+   {
+    "id": "e46-0267",
+    "variant": "compose",
+    "text": "bonjour je suis marie-claire barbier, j'ai 42 ans et je voudrais un rdv"
+   },
+   {
+    "id": "e46-0268",
+    "variant": "compose",
+    "text": "je m'appelle pierre-yves guérin et je travaille aux urgences"
+   },
+   {
+    "id": "e46-0269",
+    "variant": "compose",
+    "text": "je m'appelle marie-claire barbier et je travaille aux urgences"
+   },
+   {
+    "id": "e46-0270",
+    "variant": "compose",
+    "text": "je m'appelle marie-claire faure et je travaille aux urgences"
+   },
+   {
+    "id": "e46-0271",
+    "variant": "compose",
+    "text": "patient marie-hélène dubois, 67 ans, douleurs thoraciques depuis hier"
+   },
+   {
+    "id": "e46-0273",
+    "variant": "compose",
+    "text": "patient pierre-yves mercier, 67 ans, douleurs thoraciques depuis hier"
+   },
+   {
+    "id": "e46-0276",
+    "variant": "compose",
+    "text": "mme marie-claire brunet a rappelé pour son traitement"
+   },
+   {
+    "id": "e46-0281",
+    "variant": "compose",
+    "text": "le dr marie-hélène dubois-lefort est d'astreinte ce week-end"
+   },
+   {
+    "id": "e46-0282",
+    "variant": "compose",
+    "text": "le dr jean-pierre fournier est d'astreinte ce week-end"
+   },
+   {
+    "id": "e46-0284",
+    "variant": "compose",
+    "text": "salut, tu peux relancer pierre-yves leroy pour le rdv de demain ?"
+   },
+   {
+    "id": "e46-0285",
+    "variant": "compose",
+    "text": "salut, tu peux relancer anne-sophie lemaire pour le rdv de demain ?"
+   },
+   {
+    "id": "e46-0287",
+    "variant": "compose",
+    "text": "dis à marie-hélène rousseau que c'est ok pour jeudi"
+   },
+   {
+    "id": "e46-0291",
+    "variant": "compose",
+    "text": "pierre-yves dubois-lefort a appelé ce matin, il faut le rappeler"
+   },
+   {
+    "id": "e46-0294",
+    "variant": "compose",
+    "text": "merci pour le retour.\ncordialement,\nanne-sophie garnier"
+   },
+   {
+    "id": "e46-0295",
+    "variant": "compose",
+    "text": "équipe de nuit :\n- jean-pierre moreau\n- marie-hélène faure"
+   },
+   {
+    "id": "e46-0296",
+    "variant": "compose",
+    "text": "équipe de nuit :\n- jean-baptiste dubois-lefort\n- marie-claire nguyen"
+   },
+   {
+    "id": "e46-0296",
+    "variant": "compose",
+    "text": "équipe de nuit :\n- jean-baptiste dubois-lefort\n- marie-claire nguyen"
+   },
+   {
+    "id": "e46-0297",
+    "variant": "compose",
+    "text": "équipe de nuit :\n- marie-claire lefèvre\n- jean-pierre da silva"
+   },
+   {
+    "id": "e46-0298",
+    "variant": "compose",
+    "text": "réunion avec marie-claire girard et marie-claire brunet à 14h en salle 3"
+   },
+   {
+    "id": "e46-0299",
+    "variant": "compose",
+    "text": "réunion avec marie-claire le goff et marie-claire chevalier à 14h en salle 3"
+   },
+   {
+    "id": "e46-0299",
+    "variant": "compose",
+    "text": "réunion avec marie-claire le goff et marie-claire chevalier à 14h en salle 3"
+   },
+   {
+    "id": "e46-0300",
+    "variant": "compose",
+    "text": "réunion avec jean-pierre le goff et marie-claire garcia à 14h en salle 3"
+   },
+   {
+    "id": "e46-0303",
+    "variant": "compose",
+    "text": "merci pierre-yves le goff pour ton aide hier soir"
+   },
+   {
+    "id": "e46-0305",
+    "variant": "compose",
+    "text": "peux-tu envoyer le compte rendu à anne-sophie fournier ?"
+   },
+   {
+    "id": "e46-0306",
+    "variant": "compose",
+    "text": "peux-tu envoyer le compte rendu à pierre-yves fournier ?"
+   },
+   {
+    "id": "e46-0308",
+    "variant": "compose",
+    "text": "on a vu anne-sophie roux hier en consultation, rien de grave"
+   },
+   {
+    "id": "e46-0310",
+    "variant": "compose",
+    "text": "anne-sophie garnier sera absent toute la semaine prochaine"
+   },
+   {
+    "id": "e46-0313",
+    "variant": "compose",
+    "text": "le dossier de marie-claire le goff est incomplet, il manque la carte vitale"
+   },
+   {
+    "id": "e46-0314",
+    "variant": "compose",
+    "text": "le dossier de marie-claire roux-combaluzier est incomplet, il manque la carte vitale"
+   },
+   {
+    "id": "e46-0315",
+    "variant": "compose",
+    "text": "le dossier de marie-claire barbier est incomplet, il manque la carte vitale"
+   },
+   {
+    "id": "e46-0317",
+    "variant": "compose",
+    "text": "visite à domicile chez marie-claire roux-combaluzier jeudi après-midi"
+   },
+   {
+    "id": "e46-0318",
+    "variant": "compose",
+    "text": "visite à domicile chez pierre-yves garcia jeudi après-midi"
+   },
+   {
+    "id": "e46-0320",
+    "variant": "compose",
+    "text": "ordonnance pour jean-pierre durand à renouveler"
+   },
+   {
+    "id": "e46-0321",
+    "variant": "compose",
+    "text": "ordonnance pour marie-claire roux-combaluzier à renouveler"
+   },
+   {
+    "id": "e46-0324",
+    "variant": "compose",
+    "text": "message de la part de anne-sophie roux-combaluzier : il rappellera"
+   },
+   {
+    "id": "e46-0326",
+    "variant": "compose",
+    "text": "le remplaçant (j'ai oublié, pierre-yves durand je crois) arrive lundi"
+   },
+   {
+    "id": "e46-0327",
+    "variant": "compose",
+    "text": "le remplaçant (j'ai oublié, jean-baptiste boyer je crois) arrive lundi"
+   },
+   {
+    "id": "e46-0332",
+    "variant": "casse_mixte",
+    "text": "bonjour je suis Jérôme fournier, j'ai 42 ans et je voudrais un rdv"
+   },
+   {
+    "id": "e46-0337",
+    "variant": "casse_mixte",
+    "text": "patient élodie Leroy, 67 ans, douleurs thoraciques depuis hier"
+   },
+   {
+    "id": "e46-0338",
+    "variant": "casse_mixte",
+    "text": "patient camille Roux, 67 ans, douleurs thoraciques depuis hier"
+   },
+   {
+    "id": "e46-0350",
+    "variant": "casse_mixte",
+    "text": "salut, tu peux relancer Rose durand pour le rdv de demain ?"
+   },
+   {
+    "id": "e46-0357",
+    "variant": "casse_mixte",
+    "text": "élodie Roux a appelé ce matin, il faut le rappeler"
+   },
+   {
+    "id": "e46-0358",
+    "variant": "casse_mixte",
+    "text": "merci pour le retour.\ncordialement,\nCéline lefèvre"
+   },
+   {
+    "id": "e46-0359",
+    "variant": "casse_mixte",
+    "text": "merci pour le retour.\ncordialement,\nRose leroy"
+   },
+   {
+    "id": "e46-0363",
+    "variant": "casse_mixte",
+    "text": "équipe de nuit :\n- Margaux garcia\n- Anaïs fournier"
+   },
+   {
+    "id": "e46-0364",
+    "variant": "casse_mixte",
+    "text": "réunion avec Manon gauthier et théo Nguyen à 14h en salle 3"
+   },
+   {
+    "id": "e46-0365",
+    "variant": "casse_mixte",
+    "text": "réunion avec céline Mercier et Anaïs garcia à 14h en salle 3"
+   },
+   {
+    "id": "e46-0366",
+    "variant": "casse_mixte",
+    "text": "réunion avec Zoé garcia et claire Kowalski à 14h en salle 3"
+   },
+   {
+    "id": "e46-0367",
+    "variant": "casse_mixte",
+    "text": "merci rose Gauthier pour ton aide hier soir"
+   },
+   {
+    "id": "e46-0369",
+    "variant": "casse_mixte",
+    "text": "merci théo Gauthier pour ton aide hier soir"
+   },
+   {
+    "id": "e46-0370",
+    "variant": "casse_mixte",
+    "text": "peux-tu envoyer le compte rendu à olivier Bernard ?"
+   },
+   {
+    "id": "e46-0371",
+    "variant": "casse_mixte",
+    "text": "peux-tu envoyer le compte rendu à François barbier ?"
+   },
+   {
+    "id": "e46-0373",
+    "variant": "casse_mixte",
+    "text": "on a vu Hélène boyer hier en consultation, rien de grave"
+   },
+   {
+    "id": "e46-0377",
+    "variant": "casse_mixte",
+    "text": "Léa roux sera absent toute la semaine prochaine"
+   },
+   {
+    "id": "e46-0383",
+    "variant": "casse_mixte",
+    "text": "visite à domicile chez Hélène durand jeudi après-midi"
+   },
+   {
+    "id": "e46-0386",
+    "variant": "casse_mixte",
+    "text": "ordonnance pour camille Martin à renouveler"
+   },
+   {
+    "id": "e46-0392",
+    "variant": "casse_mixte",
+    "text": "le remplaçant (j'ai oublié, Chloé garcia je crois) arrive lundi"
+   },
+   {
+    "id": "e46-0393",
+    "variant": "casse_mixte",
+    "text": "le remplaçant (j'ai oublié, rose Bertrand je crois) arrive lundi"
+   },
+   {
+    "id": "e46-0396",
+    "variant": "casse_mixte",
+    "text": "question pour toi, François fournier, tu as le planning ?"
+   },
+   {
+    "id": "e46-0397",
+    "variant": "prenom_seul",
+    "text": "bonjour je suis marie, j'ai 42 ans et je voudrais un rdv"
+   },
+   {
+    "id": "e46-0398",
+    "variant": "prenom_seul",
+    "text": "bonjour je suis victor, j'ai 42 ans et je voudrais un rdv"
+   },
+   {
+    "id": "e46-0399",
+    "variant": "prenom_seul",
+    "text": "bonjour je suis pierre-yves, j'ai 42 ans et je voudrais un rdv"
+   },
+   {
+    "id": "e46-0400",
+    "variant": "prenom_seul",
+    "text": "je m'appelle marie-hélène et je travaille aux urgences"
+   },
+   {
+    "id": "e46-0401",
+    "variant": "prenom_seul",
+    "text": "je m'appelle arthur et je travaille aux urgences"
+   },
+   {
+    "id": "e46-0402",
+    "variant": "prenom_seul",
+    "text": "je m'appelle rose et je travaille aux urgences"
+   },
+   {
+    "id": "e46-0404",
+    "variant": "prenom_seul",
+    "text": "salut, tu peux relancer marie-hélène pour le rdv de demain ?"
+   },
+   {
+    "id": "e46-0406",
+    "variant": "prenom_seul",
+    "text": "dis à lucas que c'est ok pour jeudi"
+   },
+   {
+    "id": "e46-0407",
+    "variant": "prenom_seul",
+    "text": "dis à olivier que c'est ok pour jeudi"
+   },
+   {
+    "id": "e46-0408",
+    "variant": "prenom_seul",
+    "text": "dis à jean-baptiste que c'est ok pour jeudi"
+   },
+   {
+    "id": "e46-0409",
+    "variant": "prenom_seul",
+    "text": "rose a appelé ce matin, il faut le rappeler"
+   },
+   {
+    "id": "e46-0410",
+    "variant": "prenom_seul",
+    "text": "pierre-yves a appelé ce matin, il faut le rappeler"
+   },
+   {
+    "id": "e46-0411",
+    "variant": "prenom_seul",
+    "text": "margaux a appelé ce matin, il faut le rappeler"
+   },
+   {
+    "id": "e46-0412",
+    "variant": "prenom_seul",
+    "text": "merci pour le retour.\ncordialement,\narthur"
+   },
+   {
+    "id": "e46-0413",
+    "variant": "prenom_seul",
+    "text": "merci pour le retour.\ncordialement,\nfrançois"
+   },
+   {
+    "id": "e46-0415",
+    "variant": "prenom_seul",
+    "text": "équipe de nuit :\n- margaux\n- chloé"
+   },
+   {
+    "id": "e46-0415",
+    "variant": "prenom_seul",
+    "text": "équipe de nuit :\n- margaux\n- chloé"
+   },
+   {
+    "id": "e46-0416",
+    "variant": "prenom_seul",
+    "text": "équipe de nuit :\n- manon\n- jérôme"
+   },
+   {
+    "id": "e46-0416",
+    "variant": "prenom_seul",
+    "text": "équipe de nuit :\n- manon\n- jérôme"
+   },
+   {
+    "id": "e46-0417",
+    "variant": "prenom_seul",
+    "text": "équipe de nuit :\n- pierre-yves\n- rose"
+   },
+   {
+    "id": "e46-0417",
+    "variant": "prenom_seul",
+    "text": "équipe de nuit :\n- pierre-yves\n- rose"
+   },
+   {
+    "id": "e46-0418",
+    "variant": "prenom_seul",
+    "text": "réunion avec hugo et sébastien à 14h en salle 3"
+   },
+   {
+    "id": "e46-0418",
+    "variant": "prenom_seul",
+    "text": "réunion avec hugo et sébastien à 14h en salle 3"
+   },
+   {
+    "id": "e46-0420",
+    "variant": "prenom_seul",
+    "text": "réunion avec pierre-yves et anne-sophie à 14h en salle 3"
+   },
+   {
+    "id": "e46-0421",
+    "variant": "prenom_seul",
+    "text": "merci élodie pour ton aide hier soir"
+   },
+   {
+    "id": "e46-0423",
+    "variant": "prenom_seul",
+    "text": "merci jean-baptiste pour ton aide hier soir"
+   },
+   {
+    "id": "e46-0424",
+    "variant": "prenom_seul",
+    "text": "peux-tu envoyer le compte rendu à léa ?"
+   },
+   {
+    "id": "e46-0425",
+    "variant": "prenom_seul",
+    "text": "peux-tu envoyer le compte rendu à marie-hélène ?"
+   },
+   {
+    "id": "e46-0426",
+    "variant": "prenom_seul",
+    "text": "peux-tu envoyer le compte rendu à jules ?"
+   },
+   {
+    "id": "e46-0427",
+    "variant": "prenom_seul",
+    "text": "on a vu lucas hier en consultation, rien de grave"
+   },
+   {
+    "id": "e46-0430",
+    "variant": "prenom_seul",
+    "text": "céline sera absent toute la semaine prochaine"
+   },
+   {
+    "id": "e46-0433",
+    "variant": "prenom_seul",
+    "text": "le dossier de arthur est incomplet, il manque la carte vitale"
+   },
+   {
+    "id": "e46-0434",
+    "variant": "prenom_seul",
+    "text": "le dossier de marie-claire est incomplet, il manque la carte vitale"
+   },
+   {
+    "id": "e46-0436",
+    "variant": "prenom_seul",
+    "text": "visite à domicile chez margaux jeudi après-midi"
+   },
+   {
+    "id": "e46-0437",
+    "variant": "prenom_seul",
+    "text": "visite à domicile chez pierre-yves jeudi après-midi"
+   },
+   {
+    "id": "e46-0438",
+    "variant": "prenom_seul",
+    "text": "visite à domicile chez gabriel jeudi après-midi"
+   },
+   {
+    "id": "e46-0439",
+    "variant": "prenom_seul",
+    "text": "ordonnance pour manon à renouveler"
+   },
+   {
+    "id": "e46-0440",
+    "variant": "prenom_seul",
+    "text": "ordonnance pour margaux à renouveler"
+   },
+   {
+    "id": "e46-0441",
+    "variant": "prenom_seul",
+    "text": "ordonnance pour margaux à renouveler"
+   },
+   {
+    "id": "e46-0443",
+    "variant": "prenom_seul",
+    "text": "message de la part de marie-hélène : il rappellera"
+   },
+   {
+    "id": "e46-0448",
+    "variant": "prenom_seul",
+    "text": "question pour toi, marie-claire, tu as le planning ?"
+   },
+   {
+    "id": "e46-0450",
+    "variant": "prenom_seul",
+    "text": "question pour toi, arthur, tu as le planning ?"
+   },
+   {
+    "id": "e46-0451",
+    "variant": "prenom_seul_majuscules",
+    "text": "bonjour je suis ANAÏS, j'ai 42 ans et je voudrais un rdv"
+   },
+   {
+    "id": "e46-0454",
+    "variant": "prenom_seul_majuscules",
+    "text": "je m'appelle MANON et je travaille aux urgences"
+   },
+   {
+    "id": "e46-0455",
+    "variant": "prenom_seul_majuscules",
+    "text": "je m'appelle SÉBASTIEN et je travaille aux urgences"
+   },
+   {
+    "id": "e46-0457",
+    "variant": "prenom_seul_majuscules",
+    "text": "salut, tu peux relancer ARTHUR pour le rdv de demain ?"
+   },
+   {
+    "id": "e46-0458",
+    "variant": "prenom_seul_majuscules",
+    "text": "salut, tu peux relancer MANON pour le rdv de demain ?"
+   },
+   {
+    "id": "e46-0459",
+    "variant": "prenom_seul_majuscules",
+    "text": "salut, tu peux relancer ROSE pour le rdv de demain ?"
+   },
+   {
+    "id": "e46-0460",
+    "variant": "prenom_seul_majuscules",
+    "text": "dis à HÉLÈNE que c'est ok pour jeudi"
+   },
+   {
+    "id": "e46-0465",
+    "variant": "prenom_seul_majuscules",
+    "text": "ROSE a appelé ce matin, il faut le rappeler"
+   },
+   {
+    "id": "e46-0467",
+    "variant": "prenom_seul_majuscules",
+    "text": "merci pour le retour.\ncordialement,\nMANON"
+   },
+   {
+    "id": "e46-0469",
+    "variant": "prenom_seul_majuscules",
+    "text": "équipe de nuit :\n- CHLOÉ\n- MARIE"
+   },
+   {
+    "id": "e46-0469",
+    "variant": "prenom_seul_majuscules",
+    "text": "équipe de nuit :\n- CHLOÉ\n- MARIE"
+   },
+   {
+    "id": "e46-0470",
+    "variant": "prenom_seul_majuscules",
+    "text": "équipe de nuit :\n- JÉRÔME\n- THÉO"
+   },
+   {
+    "id": "e46-0471",
+    "variant": "prenom_seul_majuscules",
+    "text": "équipe de nuit :\n- VICTOR\n- ANAÏS"
+   },
+   {
+    "id": "e46-0472",
+    "variant": "prenom_seul_majuscules",
+    "text": "réunion avec HUGO et LÉA à 14h en salle 3"
+   },
+   {
+    "id": "e46-0474",
+    "variant": "prenom_seul_majuscules",
+    "text": "réunion avec ZOÉ et OLIVIER à 14h en salle 3"
+   },
+   {
+    "id": "e46-0475",
+    "variant": "prenom_seul_majuscules",
+    "text": "merci ÉLODIE pour ton aide hier soir"
+   },
+   {
+    "id": "e46-0478",
+    "variant": "prenom_seul_majuscules",
+    "text": "peux-tu envoyer le compte rendu à MARGAUX ?"
+   },
+   {
+    "id": "e46-0485",
+    "variant": "prenom_seul_majuscules",
+    "text": "ANAÏS sera absent toute la semaine prochaine"
+   },
+   {
+    "id": "e46-0486",
+    "variant": "prenom_seul_majuscules",
+    "text": "NOÉMIE sera absent toute la semaine prochaine"
+   },
+   {
+    "id": "e46-0488",
+    "variant": "prenom_seul_majuscules",
+    "text": "le dossier de ROSE est incomplet, il manque la carte vitale"
+   },
+   {
+    "id": "e46-0489",
+    "variant": "prenom_seul_majuscules",
+    "text": "le dossier de LÉA est incomplet, il manque la carte vitale"
+   },
+   {
+    "id": "e46-0491",
+    "variant": "prenom_seul_majuscules",
+    "text": "visite à domicile chez ARTHUR jeudi après-midi"
+   },
+   {
+    "id": "e46-0493",
+    "variant": "prenom_seul_majuscules",
+    "text": "ordonnance pour MANON à renouveler"
+   },
+   {
+    "id": "e46-0497",
+    "variant": "prenom_seul_majuscules",
+    "text": "message de la part de ANAÏS : il rappellera"
+   },
+   {
+    "id": "e46-0500",
+    "variant": "prenom_seul_majuscules",
+    "text": "le remplaçant (j'ai oublié, MARGAUX je crois) arrive lundi"
+   },
+   {
+    "id": "e46-0501",
+    "variant": "prenom_seul_majuscules",
+    "text": "le remplaçant (j'ai oublié, PIERRE je crois) arrive lundi"
+   },
+   {
+    "id": "e46-0502",
+    "variant": "prenom_seul_majuscules",
+    "text": "question pour toi, ÉLODIE, tu as le planning ?"
+   }
+  ]
+ },
+ "main": {
+  "masking": {
+   "covered": 991,
+   "leaked": 27,
+   "recall": 0.973
+  },
+  "masking_by_type": {
+   "ADDRESS": {
+    "covered": 62,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "CARD": {
+    "covered": 9,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "DATE": {
+    "covered": 71,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "EMAIL": {
+    "covered": 73,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "IBAN": {
+    "covered": 25,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "LOCATION": {
+    "covered": 42,
+    "leaked": 7,
+    "recall": 0.857
+   },
+   "NIR": {
+    "covered": 46,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "PATIENT_ID": {
+    "covered": 25,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "PERSON": {
+    "covered": 466,
+    "leaked": 20,
+    "recall": 0.959
+   },
+   "PHONE": {
+    "covered": 124,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "SECRET": {
+    "covered": 48,
+    "leaked": 0,
+    "recall": 1.0
+   }
+  },
+  "overlap": {
+   "tp": 993,
+   "fp": 132,
+   "fn": 25,
+   "precision": 0.883,
+   "recall": 0.975,
+   "f1": 0.927
+  },
+  "out_of_vocabulary": {
+   "URL": 176,
+   "ORGANIZATION": 26
+  },
+  "by_variant": {
+   "adresse_multiligne": {
+    "covered": 72,
+    "leaked": 2,
+    "recall": 0.973
+   },
+   "base": {
+    "covered": 244,
+    "leaked": 4,
+    "recall": 0.984
+   },
+   "chiffres_espaces": {
+    "covered": 90,
+    "leaked": 1,
+    "recall": 0.989
+   },
+   "espaces_insecables": {
+    "covered": 124,
+    "leaked": 4,
+    "recall": 0.969
+   },
+   "largeur_nulle": {
+    "covered": 126,
+    "leaked": 4,
+    "recall": 0.969
+   },
+   "majuscules": {
+    "covered": 121,
+    "leaked": 7,
+    "recall": 0.945
+   },
+   "nfd": {
+    "covered": 113,
+    "leaked": 3,
+    "recall": 0.974
+   },
+   "typographique": {
+    "covered": 101,
+    "leaked": 2,
+    "recall": 0.981
+   }
+  }
+ },
+ "supplementary": {
+  "masking": {
+   "covered": 267,
+   "leaked": 21,
+   "recall": 0.927
+  },
+  "masking_by_type": {
+   "ADDRESS": {
+    "covered": 36,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "CARD": {
+    "covered": 36,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "DATE": {
+    "covered": 108,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "IBAN": {
+    "covered": 36,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "NIR": {
+    "covered": 36,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "PERSON": {
+    "covered": 15,
+    "leaked": 21,
+    "recall": 0.417
+   }
+  },
+  "overlap": {
+   "tp": 269,
+   "fp": 105,
+   "fn": 19,
+   "precision": 0.752,
+   "recall": 0.934,
+   "f1": 0.833
+  },
+  "out_of_vocabulary": {
+   "ORGANIZATION": 3,
+   "IP_ADDRESS": 2,
+   "MEDICAL_LICENSE": 2
+  },
+  "by_variant": {
+   "adresse_code_postal": {
+    "covered": 36,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "carte_espace": {
+    "covered": 36,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "date_lettres_en": {
+    "covered": 36,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "date_lettres_fr": {
+    "covered": 36,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "date_tiret_typographique": {
+    "covered": 36,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "iban_espace": {
+    "covered": 36,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "nir_espace": {
+    "covered": 36,
+    "leaked": 0,
+    "recall": 1.0
+   },
+   "noms_minuscules": {
+    "covered": 15,
+    "leaked": 21,
+    "recall": 0.417
+   }
+  }
+ },
+ "secrets": {
+  "found": 21,
+  "total": 21,
+  "false_secret": 0,
+  "fp_texts_types": {
+   "PERSON": 1,
+   "DATE_TIME": 1,
+   "URL": 10,
+   "LOCATION": 3,
+   "ORGANIZATION": 2,
+   "EMAIL_ADDRESS": 1,
+   "PHONE_NUMBER": 1
+  }
+ },
+ "latency_ms": {
+  "ext46": {
+   "n": 572,
+   "p50": 9.2,
+   "p95": 10.5,
+   "max": 12.9
+  },
+  "main": {
+   "n": 257,
+   "p50": 12.2,
+   "p95": 16.5,
+   "max": 27.2
+  },
+  "supplementary": {
+   "n": 288,
+   "p50": 9.7,
+   "p95": 11.6,
+   "max": 13.8
+  },
+  "secrets": {
+   "n": 50,
+   "p50": 9.4,
+   "p95": 11.9,
+   "max": 13.1
+  }
+ }
+}

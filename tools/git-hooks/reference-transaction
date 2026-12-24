@@ -1,0 +1,23 @@
+#!/bin/sh
+# Copyright (C) 2026 CARROLAGGI Xavier
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Second lock behind pre-commit (D-088): cherry-pick, revert, rebase and am create commits WITHOUT running pre-commit
+# (observed on 2026-12-22 in a throwaway clone: a cherry-pick landed on main). This hook sees every branch update: a
+# protected branch may only move to a commit that another local or remote-tracking branch already holds, which is
+# what `git merge --ff-only <lot>` and `git pull --ff-only` do. Any new commit on it is refused, --no-verify included.
+. "$(dirname "$0")/protected-branches"
+[ "$1" = prepared ] || exit 0
+zero=0000000000000000000000000000000000000000
+status=0
+while read -r old new ref; do
+  case "$ref" in refs/heads/*) ;; *) continue ;; esac
+  branch=${ref#refs/heads/}
+  case " $PROTECTED " in *" $branch "*) ;; *) continue ;; esac
+  [ "$new" = "$zero" ] && continue # deletion
+  if [ -z "$(git for-each-ref --contains "$new" --format='%(refname)' refs/heads refs/remotes | grep -v -x -F "$ref")" ]; then
+    echo "reference-transaction: '$branch' may only move by fast-forward to a commit of another branch (git merge --ff-only <lot>)" >&2
+    status=1
+  fi
+done
+exit $status

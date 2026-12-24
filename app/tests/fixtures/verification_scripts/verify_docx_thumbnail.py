@@ -42,6 +42,7 @@ with zipfile.ZipFile(output_path) as z:
 
 # Reopen with python-docx to verify the file remains valid
 from docx import Document as WordDocument
+
 doc2 = WordDocument(str(output_path))
 print("\nRéouverture OK, paragraphes non vides:", sum(1 for p in doc2.paragraphs if p.text.strip()))
 

@@ -18,6 +18,7 @@ hyperlinks, comments, footnotes/endnotes, header/footer) + a text box
 (known limitation, not covered).
 All the data is fictitious, generated for this test.
 """
+
 import zipfile, shutil, sys
 import docx
 from docx.oxml import parse_xml
@@ -42,22 +43,22 @@ section.footer.paragraphs[0].text = "Contact urgence : Sylvie MERCIER"
 part = d.part
 r_id = part.relate_to("mailto:olivier.rousseau@example-fictif.test", RT.HYPERLINK, is_external=True)
 hyperlink_xml = (
-    f'<w:p {nsdecls("w", "r")}>'
+    f"<w:p {nsdecls('w', 'r')}>"
     f'<w:hyperlink r:id="{r_id}">'
-    f'<w:r><w:t>Contacter Olivier ROUSSEAU</w:t></w:r>'
-    f'</w:hyperlink>'
-    f'</w:p>'
+    f"<w:r><w:t>Contacter Olivier ROUSSEAU</w:t></w:r>"
+    f"</w:hyperlink>"
+    f"</w:p>"
 )
 hyperlink_p = parse_xml(hyperlink_xml)
 d.element.body.append(hyperlink_p)
 
 # --- tracked changes (deleted text, remains in the XML) ---
 del_xml = (
-    f'<w:p {nsdecls("w")}>'
+    f"<w:p {nsdecls('w')}>"
     f'<w:del w:id="900" w:author="testeur" w:date="2024-01-01T00:00:00Z">'
-    f'<w:r><w:delText>Nom supprimé en mode suivi : Frederic LAMBERT, né le 22/02/1990</w:delText></w:r>'
-    f'</w:del>'
-    f'</w:p>'
+    f"<w:r><w:delText>Nom supprimé en mode suivi : Frederic LAMBERT, né le 22/02/1990</w:delText></w:r>"
+    f"</w:del>"
+    f"</w:p>"
 )
 del_p = parse_xml(del_xml)
 d.element.body.append(del_p)
@@ -82,19 +83,19 @@ d.save(OUT)
 # --- footnotes.xml / endnotes.xml: python-docx 1.2.0 has no API for
 # this, manual injection at the zip level (same reltypes as
 # NOTE_RELTYPES in main.py) ---
-FOOTNOTES_XML = f'''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+FOOTNOTES_XML = f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:footnotes {nsdecls("w")}>
 <w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote>
 <w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>
 <w:footnote w:id="1"><w:p><w:r><w:t>Note de bas de page : Antoine BOUCHER, dossier F778899123</w:t></w:r></w:p></w:footnote>
-</w:footnotes>'''
+</w:footnotes>"""
 
-ENDNOTES_XML = f'''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+ENDNOTES_XML = f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:endnotes {nsdecls("w")}>
 <w:endnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:endnote>
 <w:endnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:endnote>
 <w:endnote w:id="1"><w:p><w:r><w:t>Note de fin : Valerie ANDRE, tel 07 55 44 33 22</w:t></w:r></w:p></w:endnote>
-</w:endnotes>'''
+</w:endnotes>"""
 
 REL_FOOTNOTES = '<Relationship Id="rIdFootnotesFixture" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/>'
 REL_ENDNOTES = '<Relationship Id="rIdEndnotesFixture" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/endnotes" Target="endnotes.xml"/>'
@@ -124,7 +125,7 @@ ref_xml = (
     '<w:p><w:r><w:t xml:space="preserve">Renvoi vers note : </w:t></w:r>'
     '<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteReference w:id="1"/></w:r>'
     '<w:r><w:rPr><w:rStyle w:val="EndnoteReference"/></w:rPr><w:endnoteReference w:id="1"/></w:r>'
-    '</w:p>'
+    "</w:p>"
 )
 doc_xml = doc_xml.replace("<w:sectPr", ref_xml + "<w:sectPr", 1)
 contents["word/document.xml"] = doc_xml.encode("utf-8")

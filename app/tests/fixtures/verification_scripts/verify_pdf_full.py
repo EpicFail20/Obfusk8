@@ -27,7 +27,7 @@ import fitz
 raw = open(sys.argv[1], "rb").read()
 job_id = str(uuid.uuid4())
 
-m._handle_detect_pdf(raw, "medical", m.THEMES.get("medical"), job_id, "hashpdf", "test@example.com", len(raw)/1e6)
+m._handle_detect_pdf(raw, "medical", m.THEMES.get("medical"), job_id, "hashpdf", "test@example.com", len(raw) / 1e6)
 job = m.PENDING_JOBS[job_id]
 
 orig_doc = fitz.open(stream=raw, filetype="pdf")
@@ -78,4 +78,8 @@ print("\nFuites (tous objets, pas seulement pages visibles):", leaks if leaks el
 # Also checks that there are no incremental updates (old revisions of
 # the file with multiple %%EOF/trailer, another classic vector)
 eof_count = raw_out.count(b"%%EOF")
-print("Occurrences de %%EOF dans le fichier de sortie:", eof_count, "(1 attendu pour un fichier sans historique incrémental)")
+print(
+    "Occurrences de %%EOF dans le fichier de sortie:",
+    eof_count,
+    "(1 attendu pour un fichier sans historique incrémental)",
+)
