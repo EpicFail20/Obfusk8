@@ -51,6 +51,7 @@ import base64
 import hmac
 import html
 import io
+import itertools
 import json
 import logging
 import math
@@ -4651,30 +4652,67 @@ def _run_analysis(raw, upload_filename, theme, job_id, render, user_sub, size_mb
 # there) no longer wait behind a long document. At most
 # MAX_CONCURRENT_ANALYSES children run at once (each one holds a document in
 # memory and uses the CPU of the `app` container), and at most one per
-# agent: a long document of one agent never takes every turn. 1 keeps the
+# agent: a long document of one agent never takes every turn; a freed turn
+# goes to the agent served least recently (_next_analysis). 1 keeps the
 # previous order (one analysis at a time). One thread per pending place: an
 # admitted document waits on its thread, never in an unbounded queue.
 MAX_CONCURRENT_ANALYSES = max(1, int(os.environ.get("MAX_CONCURRENT_ANALYSES", "1")))
 _ANALYSIS_EXECUTOR = ThreadPoolExecutor(max_workers=max(1, MAX_PENDING_JOBS), thread_name_prefix="analysis")
 _ANALYSIS_TURNS = threading.Condition()
 _ANALYSING_USERS: set[str] = set()  # under _ANALYSIS_TURNS
+# Equity (decision of 2026-12-24): the waiting analyses, in arrival order, and
+# when each of their agents last got a turn (a counter, not a clock). A freed
+# turn goes to the agent served least recently, then to the oldest document:
+# without it, an agent's next document raced another agent's waiting one and
+# won half of the time (test_freed_turn_goes_to_the_agent_not_served). Both
+# bounded by the pending places (MAX_PENDING_JOBS); an agent's entry in
+# _LAST_TURNS goes once it has nothing running nor waiting.
+_WAITING_ANALYSES: list[tuple[str, str]] = []  # (job_id, user_sub), under _ANALYSIS_TURNS
+_LAST_TURNS: dict[str, int] = {}  # under _ANALYSIS_TURNS
+_TURNS_GIVEN = itertools.count(1)
 # How often a waiting analysis looks at its cancellation.
 _ANALYSIS_TURN_POLL_SECONDS = 0.5
 
 
+def _next_analysis() -> str | None:
+    """The job that takes the next turn, if one is free (lock held)."""
+    if len(_ANALYSING_USERS) >= MAX_CONCURRENT_ANALYSES:
+        return None
+    ready = [
+        (_LAST_TURNS.get(user, 0), place, job)
+        for place, (job, user) in enumerate(_WAITING_ANALYSES)
+        if user not in _ANALYSING_USERS
+    ]
+    return min(ready)[2] if ready else None
+
+
+def _forget_idle_agents() -> None:
+    busy = _ANALYSING_USERS | {user for _, user in _WAITING_ANALYSES}
+    for user in [user for user in _LAST_TURNS if user not in busy]:
+        del _LAST_TURNS[user]
+
+
 def _wait_analysis_turn(job_id: str, user_sub: str, cancel: threading.Event) -> bool:
-    """Waits until fewer than MAX_CONCURRENT_ANALYSES analyses run and none of
-    `user_sub`'s, then takes the turn (True). A cancellation while waiting
-    raises WorkCancelled."""
+    """Waits until fewer than MAX_CONCURRENT_ANALYSES analyses run, none of
+    `user_sub`'s, and no waiting agent was served less recently (then the
+    older document), then takes the turn (True). A cancellation while
+    waiting raises WorkCancelled."""
     with _ANALYSIS_TURNS:
-        while len(_ANALYSING_USERS) >= MAX_CONCURRENT_ANALYSES or user_sub in _ANALYSING_USERS:
+        _WAITING_ANALYSES.append((job_id, user_sub))
+        try:
+            while _next_analysis() != job_id:
+                if cancel.is_set():
+                    raise document_worker.WorkCancelled
+                _set_analysis_queued(job_id, True)
+                _ANALYSIS_TURNS.wait(_ANALYSIS_TURN_POLL_SECONDS)
             if cancel.is_set():
                 raise document_worker.WorkCancelled
-            _set_analysis_queued(job_id, True)
-            _ANALYSIS_TURNS.wait(_ANALYSIS_TURN_POLL_SECONDS)
-        if cancel.is_set():
-            raise document_worker.WorkCancelled
-        _ANALYSING_USERS.add(user_sub)
+            _ANALYSING_USERS.add(user_sub)
+            _LAST_TURNS[user_sub] = next(_TURNS_GIVEN)
+        finally:
+            _WAITING_ANALYSES.remove((job_id, user_sub))
+            _forget_idle_agents()
+            _ANALYSIS_TURNS.notify_all()  # the next one may start too, or now be first
     _set_analysis_queued(job_id, False)
     return True
 
@@ -4682,6 +4720,7 @@ def _wait_analysis_turn(job_id: str, user_sub: str, cancel: threading.Event) -> 
 def _end_analysis_turn(user_sub: str) -> None:
     with _ANALYSIS_TURNS:
         _ANALYSING_USERS.discard(user_sub)
+        _forget_idle_agents()
         _ANALYSIS_TURNS.notify_all()
 
 

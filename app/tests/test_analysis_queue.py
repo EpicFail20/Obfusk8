@@ -37,6 +37,8 @@ def _clean_turns() -> Iterator[None]:
     yield
     with main._ANALYSIS_TURNS:
         main._ANALYSING_USERS.clear()
+        main._WAITING_ANALYSES.clear()
+        main._LAST_TURNS.clear()
     with main._PENDING_JOBS_LOCK:
         main.ANALYSES.clear()
 
@@ -97,6 +99,18 @@ def test_recorded_progress_is_checked() -> None:
 # --- turns ------------------------------------------------------------------------------------------
 
 
+_CANCELS: list[threading.Event] = []
+
+
+@pytest.fixture(autouse=True)
+def _no_waiter_left() -> Iterator[None]:
+    """A waiter left by a failed test is cancelled: it would take a later test's turn."""
+    yield
+    for cancel in _CANCELS:
+        cancel.set()
+    _CANCELS.clear()
+
+
 def _waiter(job_id: str, user: str, cancel: threading.Event, outcome: list[Any]) -> threading.Thread:
     def run() -> None:
         try:
@@ -104,7 +118,8 @@ def _waiter(job_id: str, user: str, cancel: threading.Event, outcome: list[Any])
         except document_worker.WorkCancelled:
             outcome.append("annulé")
 
-    thread = threading.Thread(target=run)
+    _CANCELS.append(cancel)
+    thread = threading.Thread(target=run, daemon=True)
     thread.start()
     return thread
 
@@ -149,6 +164,51 @@ def test_cancelled_while_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
     thread.join(5)
     assert outcome == ["annulé"]
     assert {ALICE} == main._ANALYSING_USERS
+    assert main._WAITING_ANALYSES == [] and BOB not in main._LAST_TURNS
+
+
+@pytest.mark.parametrize("round_", range(10))
+def test_freed_turn_goes_to_the_agent_not_served(monkeypatch: pytest.MonkeyPatch, round_: int) -> None:
+    """Equity (decision of 2026-12-24): Alice's second document arrived before
+    Bob's, yet the turn Alice frees goes to Bob, whose agent has not been
+    served. Ten rounds: before the queue, the two waiters raced for it."""
+    monkeypatch.setattr(main, "MAX_CONCURRENT_ANALYSES", 1)
+    assert main._wait_analysis_turn("a1", ALICE, threading.Event())
+    alice: list[Any] = []
+    bob: list[Any] = []
+    alice_thread = _waiter("a2", ALICE, threading.Event(), alice)
+    alice_thread.join(0.2)
+    bob_thread = _waiter("b1", BOB, threading.Event(), bob)
+    bob_thread.join(0.2)
+    main._end_analysis_turn(ALICE)
+    bob_thread.join(5)
+    alice_thread.join(0.6)
+    assert (bob, alice) == ([True], []), "Alice took a second turn while Bob waited"
+    main._end_analysis_turn(BOB)
+    alice_thread.join(5)
+    assert alice == [True]
+
+
+def test_two_agents_one_place_each_while_the_other_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two places, Alice sends three documents, then Bob one: Bob starts at
+    once, and Alice never holds both places."""
+    monkeypatch.setattr(main, "MAX_CONCURRENT_ANALYSES", 2)
+    outcomes: list[Any] = []
+    threads = [_waiter(f"a{i}", ALICE, threading.Event(), outcomes) for i in range(3)]
+    for thread in threads:
+        thread.join(0.3)
+    assert outcomes == [True], "one of Alice's documents runs, the others wait"
+    assert main._wait_analysis_turn("b1", BOB, threading.Event()) is True
+    assert {ALICE, BOB} == main._ANALYSING_USERS
+    for _ in range(2):
+        main._end_analysis_turn(ALICE)
+        for thread in threads:
+            thread.join(0.3)
+        assert {ALICE, BOB} == main._ANALYSING_USERS
+    main._end_analysis_turn(ALICE)
+    main._end_analysis_turn(BOB)
+    assert outcomes == [True, True, True]
+    assert main._WAITING_ANALYSES == [] and main._LAST_TURNS == {}, "nothing kept once idle"
 
 
 def test_cancelled_before_waiting() -> None:
