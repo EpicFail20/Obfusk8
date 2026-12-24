@@ -57,7 +57,16 @@ Checks (exit code 1 on any failure):
   - `long`: duration of a long scanned PDF (OCR) through the chain, to set
     the client's timeout (D-068 point 3);
   - `concurrent` (perf/pdf-longs, D-093): how long a second agent's one-page
-    PDF waits while the first agent's long scanned PDF (--pages) is analysed.
+    PDF waits while the first agent's long scanned PDF (--pages) is analysed;
+  - `memory` (decision of 2026-12-24): --reviews colour scans of --pages pages
+    (about --upload-mb MB each) under review with their previews, then
+    --analyses more at once; the app container's peak is read on the host
+    (cgroup memory.peak), the lab's quotas raised for the run;
+  - `cap` (decision of 2026-12-24): documents of --upload-mb MB until the
+    server refuses one: 503 at the entrance with the clear message, every
+    review under way intact (lab .env: MAX_PENDING_MB, quotas allowing it);
+  - `equity` (decision of 2026-12-24): agent 1's three scanned PDFs, then agent
+    2's one: agent 1 never has two analyses running, agent 2 starts first.
 NO TOKEN IS EVER PRINTED (--fragments: see e2e_extension_oidc.py).
 
 Usage (throwaway client container of the app image, lab CA trusted):
@@ -76,6 +85,7 @@ import io
 import os
 import re
 import sys
+import threading
 import time
 import unicodedata
 import zipfile
@@ -266,9 +276,15 @@ def upload(
     if token is not None:
         headers["Authorization"] = f"Bearer {token}"
     client = session if session is not None else requests
-    response: requests.Response = client.post(
-        f"{BASE_URL}{DOCS}", files={"file": (name, data)}, headers=headers, allow_redirects=False, timeout=600
-    )
+    # Traefik's upload rate limit (5/min, burst 10): its 429 (plain text, the app's quota 429 is JSON) is
+    # waited out and retried, as obfusk8_client does; the faster analyses of D-093 reach it within a flow.
+    for _ in range(8):
+        response: requests.Response = client.post(
+            f"{BASE_URL}{DOCS}", files={"file": (name, data)}, headers=headers, allow_redirects=False, timeout=600
+        )
+        if response.status_code != 429 or response.headers.get("content-type", "").startswith("application/json"):
+            break
+        time.sleep(13)
     # Passe finale, lot 2: accepted at once (202, analysing), then the state asked as the extension does,
     # down to the review (200) or the refusal (its status and message, as the upload answered them before).
     deadline = time.monotonic() + 600
@@ -798,7 +814,6 @@ def concurrent(token: str, other_token: str, pages: int, other_pages: int) -> No
     scanned PDF: it needs the CPU of the app container too); prints how long agent 2 waited, whether its
     analysis was queued (MAX_CONCURRENT_ANALYSES=1) and agent 1's progress
     as the extension reads it (?progress=1)."""
-    import threading  # noqa: PLC0415 - this mode only
 
     long_result: dict[str, Any] = {}
 
@@ -836,18 +851,224 @@ def concurrent(token: str, other_token: str, pages: int, other_pages: int) -> No
         oidc.api("DELETE", f"{DOCS}/{response.json()['job_id']}", token, headers={"Origin": EXTENSION_ORIGIN})
 
 
+def full_scan(pages: int, limit_bytes: int) -> bytes:
+    """A colour scan at 300 dpi with a paper texture, the heaviest document an
+    agent uploads (about 1 MB a page): the largest quality whose file stays
+    under limit_bytes (MAX_UPLOAD_MB)."""
+    font = ImageFont.load_default(size=40)
+    noise = Image.effect_noise((2480, 3508), 24).convert("L")
+    paper = Image.merge("RGB", [noise.point(lambda v: 200 + v // 8)] * 2 + [noise.point(lambda v: 190 + v // 8)])
+    for quality in (80, 76, 72, 68):
+        doc = pymupdf.open()
+        for number in range(pages):
+            image = paper.copy()
+            draw = ImageDraw.Draw(image)
+            for line in range(40):
+                text = f"Page {number + 1}, ligne {line + 1} : {NAME}, compte rendu fictif."
+                draw.text((160, 160 + 80 * line), text, font=font, fill=(20, 20, 30))
+            buffer = io.BytesIO()
+            image.save(buffer, format="JPEG", quality=quality)
+            doc.new_page(width=595, height=842).insert_image(pymupdf.Rect(0, 0, 595, 842), stream=buffer.getvalue())
+        data: bytes = doc.tobytes()
+        doc.close()
+        if len(data) <= limit_bytes:
+            return data
+    raise RuntimeError("scan over the upload cap")
+
+
+class Tokens:
+    """A fresh token of each account: the lab test client's tokens live 120 s."""
+
+    def __init__(self, config: dict[str, Any], accounts: list[tuple[str, str, str]]) -> None:
+        self.config, self.accounts = config, accounts
+        self.cache: dict[int, tuple[float, str]] = {}
+        self.lock = threading.Lock()
+
+    def headers(self, account: int) -> dict[str, str]:
+        with self.lock:
+            when, token = self.cache.get(account, (0.0, ""))
+            if time.monotonic() - when > 60:
+                _, tokens = oidc.sign_in(self.config, *self.accounts[account][1:])
+                when, token = time.monotonic(), tokens["access_token"]
+                self.cache[account] = (when, token)
+        return {"Origin": EXTENSION_ORIGIN, "Authorization": f"Bearer {token}"}
+
+
+def worst_memory(tokens: Tokens, reviews: int, analyses: int, pages: int, limit_mb: int) -> None:
+    """Pending documents' memory (decision of 2026-12-24): `reviews` scans of
+    about limit_mb MB under review, their page previews, then `analyses` more
+    analysed at once while the previews are asked again. The app container's
+    peak is read on the host (cgroup memory.peak); the lab's MAX_PENDING_JOBS
+    and MAX_PENDING_JOBS_PER_USER must allow reviews + analyses."""
+
+    data = full_scan(pages, limit_mb * 1024 * 1024)
+    print(f"    document : {pages} pages, {len(data) / 1024 / 1024:.1f} Mio")
+    accounts = len(tokens.accounts)
+    jobs: list[tuple[int, str]] = []
+    jobs_lock = threading.Lock()
+
+    def send(index: int) -> None:
+        account = index % accounts
+        answer = requests.post(
+            f"{BASE_URL}{DOCS}", files={"file": ("scan.pdf", data)}, headers=tokens.headers(account), timeout=600
+        )
+        if answer.status_code != 202:
+            check(f"document {index + 1} accepté", False, f"HTTP {answer.status_code} {answer.text[:200]}")
+            return
+        job_id = answer.json()["job_id"]
+        while True:
+            state = requests.get(f"{BASE_URL}{DOCS}/{job_id}", headers=tokens.headers(account), timeout=60)
+            if state.status_code != 200 or state.json().get("state") != "analysing":
+                break
+            time.sleep(2)
+        check(f"document {index + 1} en révision", state.status_code == 200, f"HTTP {state.status_code}")
+        if state.status_code == 200:
+            with jobs_lock:
+                jobs.append((account, job_id))
+
+    def previews() -> None:
+        for account, job_id in list(jobs):
+            for page in (0, pages - 1):
+                url = f"{BASE_URL}{DOCS}/{job_id}/pages/{page}"
+                shown = requests.get(url, headers=tokens.headers(account), timeout=120)
+                if shown.status_code != 200:
+                    check("aperçu", False, f"HTTP {shown.status_code}")
+
+    started = time.monotonic()
+    senders = [threading.Thread(target=send, args=(i,)) for i in range(reviews)]
+    for thread in senders:
+        thread.start()
+    for thread in senders:
+        thread.join()
+    print(f"[phase] {len(jobs)} documents en révision, {time.monotonic() - started:.0f} s", flush=True)
+    previews()
+    print(f"[phase] aperçus vus, {time.monotonic() - started:.0f} s", flush=True)
+    analysing = [threading.Thread(target=send, args=(reviews + i,)) for i in range(analyses)]
+    for thread in analysing:
+        thread.start()
+    while any(thread.is_alive() for thread in analysing):
+        previews()
+    for thread in analysing:
+        thread.join()
+    print(f"[phase] {analyses} analyses de plus terminées, {time.monotonic() - started:.0f} s", flush=True)
+    for account, job_id in jobs:
+        requests.delete(f"{BASE_URL}{DOCS}/{job_id}", headers=tokens.headers(account), timeout=60)
+    print(f"[phase] {len(jobs)} documents supprimés", flush=True)
+
+
+def padded_pdf(megabytes: int) -> bytes:
+    """A one-page text PDF of about `megabytes` MB (an incompressible attached
+    file): large, yet analysed in a second."""
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), f"Patient : {NAME}, compte rendu fictif.")
+    doc.embfile_add("annexe.bin", os.urandom(megabytes * 1024 * 1024 - 64 * 1024))
+    data: bytes = doc.tobytes()
+    doc.close()
+    return data
+
+
+def at_the_cap(tokens: Tokens, megabytes: int) -> None:
+    """MAX_PENDING_MB (decision of 2026-12-24), through the chain: documents of
+    `megabytes` MB until the server refuses one; the refusal comes at the
+    entrance (503, the clear message), and every review under way is intact."""
+    data = padded_pdf(megabytes)
+    accounts = len(tokens.accounts)
+    reviews: list[tuple[int, str, int]] = []
+    refused = None
+    for index in range(40):
+        account = index % accounts
+        answer = upload(tokens.headers(account)["Authorization"][7:], data, "volumineux.pdf")
+        if answer.status_code != 200:
+            refused = answer
+            break
+        review = answer.json()
+        reviews.append((account, review["job_id"], len(review["zones"])))
+    check("Plafond atteint : refus", refused is not None and refused.status_code == 503, f"après {len(reviews)} documents")
+    if refused is not None:
+        detail = refused.json().get("detail", "")
+        check("Plafond : message clair", "Réessayez dans quelques minutes" in detail, detail)
+        check("Plafond : refusé à l'entrée, jamais analysé", "job_id" not in refused.json(), sorted(refused.json()))
+    for account, job_id, zones in reviews:
+        state = requests.get(f"{BASE_URL}{DOCS}/{job_id}", headers=tokens.headers(account), timeout=60)
+        intact = state.status_code == 200 and len(state.json().get("zones", [])) == zones
+        check("Plafond : révision en cours intacte", intact, f"HTTP {state.status_code}")
+        requests.delete(f"{BASE_URL}{DOCS}/{job_id}", headers=tokens.headers(account), timeout=60)
+
+
+def equity(tokens: Tokens, pages: int, other_pages: int) -> None:
+    """Equity (decision of 2026-12-24), through the chain: agent 1 sends three
+    scanned PDFs of `pages` pages, then agent 2 one of `other_pages`; their
+    states are read as the extension does (?progress=1). Agent 1 never has
+    two analyses running; agent 2's starts before agent 1's second one."""
+    sent: list[tuple[int, str]] = []
+    for account, count, size in ((0, 3, pages), (1, 1, other_pages)):
+        for _ in range(count):
+            answer = requests.post(
+                f"{BASE_URL}{DOCS}",
+                files={"file": ("scan.pdf", scanned_pdf(size))},
+                headers=tokens.headers(account),
+                timeout=120,
+            )
+            sent.append((account, answer.json()["job_id"]))
+    started: dict[str, float] = {}
+    running_most = 0
+    begin = time.monotonic()
+    while True:
+        running = 0
+        pending = 0
+        for account, job_id in sent:
+            state = requests.get(f"{BASE_URL}{DOCS}/{job_id}?progress=1", headers=tokens.headers(account), timeout=60)
+            body = state.json()
+            if body.get("state") != "analysing":
+                started.setdefault(job_id, time.monotonic() - begin)
+                continue
+            pending += 1
+            if not body["progress"]["queued"]:
+                started.setdefault(job_id, time.monotonic() - begin)
+                running += account == 0
+        running_most = max(running_most, running)
+        if not pending:
+            break
+        time.sleep(0.5)
+    first = sorted(started[job_id] for account, job_id in sent if account == 0)
+    other = started[sent[-1][1]]
+    check("Équité : un seul document de l'agent 1 analysé à la fois", running_most <= 1, f"au plus {running_most}")
+    check(
+        "Équité : l'agent 2 commence avant le deuxième document de l'agent 1",
+        other < first[1],
+        f"agent 2 à {other:.1f} s, agent 1 à {', '.join(f'{t:.1f}' for t in first)} s",
+    )
+    for account, job_id in sent:
+        requests.delete(f"{BASE_URL}{DOCS}/{job_id}", headers=tokens.headers(account), timeout=60)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["flow", "long", "terms", "concurrent"])
+    parser.add_argument("mode", choices=["flow", "long", "terms", "concurrent", "memory", "equity", "cap"])
     parser.add_argument("--pages", type=int, default=20)
     parser.add_argument("--kind", choices=["scanned", "text", "image"], default="text")
     parser.add_argument("--other-pages", type=int, default=0, help="concurrent: the other agent's scanned pages")
+    parser.add_argument("--reviews", type=int, default=20, help="memory: documents under review")
+    parser.add_argument("--analyses", type=int, default=2, help="memory: analyses at once on top of them")
+    parser.add_argument("--upload-mb", type=int, default=50, help="memory: MAX_UPLOAD_MB of the stack")
+    parser.add_argument("--accounts", type=int, default=0, help="memory, equity: the first N accounts only (EXT-63)")
     parser.add_argument("--fragments", type=Path, help="file (mode 600) receiving the segments of every token used")
     args = parser.parse_args()
     accounts = read_accounts()
     print(f"Comptes : {accounts[0][0]}, {accounts[1][0]}")
     config = oidc.discovery()
     try:
+        if args.accounts:
+            accounts = accounts[: args.accounts]
+        if args.mode in ("memory", "equity", "cap"):
+            if args.mode == "memory":
+                worst_memory(Tokens(config, accounts), args.reviews, args.analyses, args.pages, args.upload_mb)
+            elif args.mode == "cap":
+                at_the_cap(Tokens(config, accounts), args.upload_mb)
+            else:
+                equity(Tokens(config, accounts), args.pages, args.other_pages or 3)
+            print(f"{len(FAILURES)} échec(s)")
+            return 1 if FAILURES else 0
         _, tokens = oidc.sign_in(config, accounts[0][1], accounts[0][2])
         token = tokens["access_token"]
         if args.mode == "long":
