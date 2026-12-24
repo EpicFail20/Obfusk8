@@ -86,9 +86,7 @@ def _pages(path: Any) -> list[str]:
 
 
 @pytest.mark.parametrize(("name", "kind"), [("f.pdf", "pdf"), ("f.csv", "csv")])
-def test_fichier_final_identique_dans_un_processus_fils(
-    monkeypatch: pytest.MonkeyPatch, name: str, kind: str
-) -> None:
+def test_fichier_final_identique_dans_un_processus_fils(monkeypatch: pytest.MonkeyPatch, name: str, kind: str) -> None:
     raw = _pdf() if kind == "pdf" else CSV
     before = _job(raw, name)
     job = dict(main.PENDING_JOBS[before])
@@ -114,7 +112,16 @@ def test_le_fil_documents_reste_libre_pendant_une_generation(monkeypatch: pytest
 
     async def both() -> tuple[Any, str]:
         generation = asyncio.ensure_future(
-            main._run_generation_work(main._finalize_document_sync, _FakeRequest(doc_headers(ALICE)), job_id, "", "[]", "", "json", "extension")
+            main._run_generation_work(
+                main._finalize_document_sync,
+                _FakeRequest(doc_headers(ALICE)),
+                job_id,
+                "",
+                "[]",
+                "",
+                "json",
+                "extension",
+            )
         )
         free = await asyncio.wait_for(main._run_document_work(lambda: "libre"), timeout=5)
         release.set()

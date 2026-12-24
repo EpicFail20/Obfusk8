@@ -5852,12 +5852,9 @@ def _reserve_pending_place(user: str, size_mb: float = 0.0) -> None:
             )
     if len(PENDING_JOBS) + sum(_PENDING_RESERVATIONS.values()) >= MAX_PENDING_JOBS:
         raise HTTPException(status_code=503, detail=STRINGS["too_many_pending_jobs"])
-    if MAX_PENDING_MB:
-        if _pending_memory_mb() + size_mb > MAX_PENDING_MB:
-            log.warning("Plafond des documents en attente atteint (%d Mo)", MAX_PENDING_MB)
-            raise HTTPException(
-                status_code=503, detail=STRINGS["too_many_pending_megabytes"].format(max_mb=MAX_PENDING_MB)
-            )
+    if MAX_PENDING_MB and _pending_memory_mb() + size_mb > MAX_PENDING_MB:
+        log.warning("Plafond des documents en attente atteint (%d Mo)", MAX_PENDING_MB)
+        raise HTTPException(status_code=503, detail=STRINGS["too_many_pending_megabytes"].format(max_mb=MAX_PENDING_MB))
     _PENDING_RESERVATIONS[user] = _PENDING_RESERVATIONS.get(user, 0) + 1
     _PENDING_RESERVED_MB[user] = _PENDING_RESERVED_MB.get(user, 0.0) + size_mb
 
@@ -6147,7 +6144,7 @@ def _generate_kind(
     raise HTTPException(status_code=400, detail=STRINGS["unknown_document_type"])  # pragma: no cover - defensive
 
 
-def _generate_in_child(*args: Any) -> tuple:
+def _generate_in_child(*args: object) -> tuple:
     """In the child process: _generate_kind's outcome, a redaction that could
     not be applied handed back as such (_RedactionIncomplete is not sent
     across processes); a refusal (HTTPException) goes back by itself."""
@@ -6158,7 +6155,7 @@ def _generate_in_child(*args: Any) -> tuple:
     return ("done", summary, str(output_path), manual_count)
 
 
-def _generate_isolated(job: dict, job_id: str, *args: Any) -> tuple[dict, Path, int]:
+def _generate_isolated(job: dict, job_id: str, *args: object) -> tuple[dict, Path, int]:
     """EXT-93 (decision of 2026-12-24): the final file is written by a child
     process, as the analysis is (document_worker), killed at the deadline
     (MAX_DETECTION_SECONDS: the generation of a dense 100-page PDF took

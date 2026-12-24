@@ -93,7 +93,10 @@ def test_une_revision_remise_en_attente_n_est_jamais_refusee() -> None:
 
 def test_cout_reel_compte_les_detections_pas_seulement_le_fichier() -> None:
     raw = b"x" * (4 * 1024 * 1024)
-    detections = [{"id": f"{i:012x}", "page": 0, "entity_type": "PERSON", "page_rect": [0.0, 1.0, 2.0, 3.0]} for i in range(20_000)]
+    detections = [
+        {"id": f"{i:012x}", "page": 0, "entity_type": "PERSON", "page_rect": [0.0, 1.0, 2.0, 3.0]}
+        for i in range(20_000)
+    ]
     alone = main._memory_mb({"raw_pdf": raw})
     full = main._memory_mb({"raw_pdf": raw, "detections": detections})
     assert 4.0 <= alone < 4.1
@@ -111,8 +114,8 @@ def test_le_cout_reel_d_un_document_en_revision_est_compte() -> None:
 
 def test_une_analyse_reserve_deux_fois_son_fichier(monkeypatch: pytest.MonkeyPatch) -> None:
     """While its result comes back, the file is held twice (measured): an analysis reserves that."""
-    from tests.doc_headers import doc_headers  # noqa: PLC0415
-    from tests.test_main_units import _FakeRequest  # noqa: PLC0415
+    from tests.doc_headers import doc_headers
+    from tests.test_main_units import _FakeRequest
 
     main.PENDING_JOBS["j1"] = {"user_sub": BOB, "size_mb": 98.5, "created_at": 0.0}
     monkeypatch.setattr(main, "_run_antivirus_scan", lambda *args: None)
