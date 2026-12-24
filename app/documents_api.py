@@ -54,7 +54,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Any
 
-import pymupdf
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
@@ -146,6 +145,8 @@ class DocumentsApiDeps:
 
     # Runs a function on the single document thread (D-019).
     run_document_work: Callable[..., Awaitable[Any]]
+    # Runs a preview on a preview thread, its rendering in a child process (EXT-95).
+    run_preview_work: Callable[..., Awaitable[Any]]
     # Runs a generation on a generation thread, its work in a child process (EXT-93).
     run_generation_work: Callable[..., Awaitable[Any]]
     # main._start_analysis with render=False (passe finale lot 2): admits the document (size, identity,
@@ -161,6 +162,8 @@ class DocumentsApiDeps:
     pending_job: Callable[[str, Request, bool], dict[str, Any]]
     # main._preview_image_sync: (job_id, page, request) -> PNG/JPEG response.
     preview: Callable[[str, int, Request], Response]
+    # main._render_page_isolated: (PDF bytes or path, page) -> PNG, in a child process; 404 past the last page.
+    render_page: Callable[[bytes | str, int], bytes]
     # main._finalize_document_sync with channel="extension": (request, job_id,
     # excluded_ids, manual_zones, redacted_image_ids, image_checked, kept_objects,
     # confirmed_objects, manual_term_ids, excluded_term_occurrence_ids) -> output description.
@@ -182,7 +185,6 @@ class DocumentsApiDeps:
     max_excluded_ids: int
     max_docx_images: int
     max_docx_image_preview_bytes: int
-    preview_zoom: float
     # main.manual_term_for (D-092): (job_id, request, term) -> the occurrences; None when
     # ENABLE_MANUAL_TERMS is false (the route then answers like an unknown job).
     search_term: Callable[[str, Request, str], dict[str, Any]] | None = None
@@ -483,7 +485,7 @@ class _DocumentsApi:
             self._guard(request, changes_state=False)
             job_id = self._job_id(request.path_params["job_id"])
             page = request.path_params["page"]
-            response: Response = await self.deps.run_document_work(self.deps.preview, job_id, page, request)
+            response: Response = await self.deps.run_preview_work(self.deps.preview, job_id, page, request)
             return response
 
         return await self._run(request, "page", handle)
@@ -666,23 +668,20 @@ class _DocumentsApi:
         return await self._run(request, "result", handle)
 
     def _render_result_page(self, path: Path, kind: str, page: int) -> Response:
-        """Preview of the FINAL file (visual check before download), on the
-        document thread: PDF pages rendered like the review previews; an
-        image is its own preview."""
+        """Preview of the FINAL file (visual check before download), on a
+        preview thread: PDF pages rendered like the review previews, in a
+        child process; an image is its own preview."""
         if kind == "image":
             if page != 0:
                 raise self._not_found()
             media_type = "image/png" if path.suffix.lower() == ".png" else "image/jpeg"
             return Response(content=path.read_bytes(), media_type=media_type)
-        doc: Any = pymupdf.open(path)  # type: ignore[no-untyped-call]
         try:
-            if page < 0 or page >= len(doc):
-                raise self._not_found()
-            matrix = pymupdf.Matrix(self.deps.preview_zoom, self.deps.preview_zoom)  # type: ignore[no-untyped-call]
-            png: bytes = doc[page].get_pixmap(matrix=matrix).tobytes("png")
-        finally:
-            doc.close()
-        return Response(content=png, media_type="image/png")
+            return Response(content=self.deps.render_page(str(path), page), media_type="image/png")
+        except HTTPException as exc:
+            if exc.status_code == 404:  # noqa: PLR2004 - as every status of this module
+                raise self._not_found() from exc
+            raise
 
     async def result_page(self, request: Request) -> Response:
         async def handle(request_id: str) -> Response:
@@ -692,7 +691,7 @@ class _DocumentsApi:
             if found is None or found.kind not in ("pdf", "image"):
                 raise DocumentsApiError(404, "not_found", self.deps.strings["file_not_found_purged"])
             page = request.path_params["page"]
-            response: Response = await self.deps.run_document_work(
+            response: Response = await self.deps.run_preview_work(
                 self._render_result_page, found.path, found.kind, page
             )
             return response

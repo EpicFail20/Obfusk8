@@ -522,6 +522,10 @@ services:
       # setting stays off by default, CLAUDE.md §3); 2 is recommended for the
       # pilot (measured: see the resources of this service above).
       - MAX_CONCURRENT_ANALYSES=${MAX_CONCURRENT_ANALYSES:-1}
+      # EXT-95: page previews rendered at once, each in its own child process
+      # (well under a second per page): rendering in the web process stopped
+      # every other request meanwhile.
+      - MAX_CONCURRENT_PREVIEWS=${MAX_CONCURRENT_PREVIEWS:-2}
       # perf/pdf-longs (EXT-91): Tesseract starts one OpenMP thread per CPU it
       # sees (the host's, not this container's limit). Measured on the lab VM
       # (4 vCPU, the host busy on one core): a scanned page went past the

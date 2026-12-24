@@ -4383,6 +4383,9 @@ def upload_form():
 # ---------------------------------------------------------------------------
 # EXT-07 / EXT-34, decision D-019: the document thread
 # ---------------------------------------------------------------------------
+# Since then, detection (lot 2), generation (EXT-93) and previews (EXT-95) each
+# run in a child process: this thread only keeps the reading of a DOCX's images.
+#
 # Detection, preview and finalization are synchronous (PyMuPDF, python-docx,
 # Tesseract, HTTP calls to Presidio). Run as before directly in the async
 # routes, they blocked the event loop of the single worker for the whole
@@ -4405,6 +4408,58 @@ def upload_form():
 #  - waiting requests are bounded by the existing limits (Traefik rate limits
 #    on upload/finalize and preview, MAX_PENDING_JOBS).
 _DOCUMENT_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="document")
+
+
+# EXT-95: MuPDF renders a page, and encodes it in PNG, while holding Python's
+# global lock: the whole process stood still (314 ms per scanned page, measured
+# on 2026-12-24), uploads and prompts included, and a review asks for all its
+# pages at once. Each page is now rendered by a child process
+# (document_worker), which these threads only wait for.
+MAX_CONCURRENT_PREVIEWS = max(1, int(os.environ.get("MAX_CONCURRENT_PREVIEWS", "2")))
+_PREVIEW_EXECUTOR = ThreadPoolExecutor(max_workers=MAX_CONCURRENT_PREVIEWS, thread_name_prefix="preview")
+# A page takes well under a second; past this its child is killed.
+PREVIEW_DEADLINE_SECONDS = 60
+
+
+async def _run_preview_work(function, *args):
+    """Runs `function(*args)` (a preview, rendered in a child process) on a
+    preview thread; its return value or exception is the route's."""
+    return await asyncio.get_running_loop().run_in_executor(_PREVIEW_EXECUTOR, function, *args)
+
+
+def _render_page(source: bytes | str, page_index: int) -> bytes:
+    """In the child process: page `page_index` of a PDF (its bytes, or the path
+    of a final file) as PNG, PREVIEW_ZOOM times its size. Nothing is written
+    to disk. Pillow at its fastest compression: same pixels as MuPDF's PNG,
+    encoded several times faster for a slightly larger file."""
+    try:
+        doc = fitz.open(source) if isinstance(source, str) else fitz.open(stream=source, filetype="pdf")
+        try:
+            if page_index < 0 or page_index >= len(doc):
+                raise HTTPException(status_code=404, detail=STRINGS["page_not_found"])
+            page = doc[page_index]
+            _check_page_images_sane(page)
+            pix = page.get_pixmap(matrix=fitz.Matrix(PREVIEW_ZOOM, PREVIEW_ZOOM))
+            out = io.BytesIO()
+            Image.frombytes("RGB", (pix.width, pix.height), pix.samples).save(out, format="PNG", compress_level=1)
+            return out.getvalue()
+        finally:
+            doc.close()
+    except HTTPException:
+        raise
+    except Exception as exc:
+        # The class only: a MuPDF message may quote the file.
+        log.warning("Échec du rendu de la page %s : %s", page_index, type(exc).__name__)
+        raise HTTPException(status_code=400, detail=STRINGS["page_preview_invalid_structure"]) from exc
+
+
+def _render_page_isolated(source: bytes | str, page_index: int) -> bytes:
+    """_render_page in a child process, killed at PREVIEW_DEADLINE_SECONDS."""
+    try:
+        return document_worker.run_isolated("main", "_render_page", (source, page_index), PREVIEW_DEADLINE_SECONDS)
+    except (document_worker.WorkTimedOut, document_worker.WorkCrashed, RuntimeError) as exc:
+        log.warning("Rendu de la page %s interrompu (%s)", page_index, type(exc).__name__)
+        raise HTTPException(status_code=400, detail=STRINGS["page_preview_invalid_structure"]) from exc
 
 
 async def _run_document_work(function, *args):
@@ -5897,11 +5952,9 @@ def _get_pending_job_for(job_id: str, request: Request, pop: bool = False) -> di
 
 @app.get("/api/preview_image/{job_id}/{page_index}")
 async def preview_image(job_id: str, page_index: int, request: Request):
-    """Runs _preview_image_sync on the document thread: PyMuPDF rendering is
-    never done anywhere else (EXT-34, D-019). Before phase 2 this route was
-    synchronous, so FastAPI ran it in its thread pool, possibly on several
-    threads at once."""
-    return await _run_document_work(_preview_image_sync, job_id, page_index, request)
+    """Runs _preview_image_sync on a preview thread; PyMuPDF renders in a child
+    process, never in this one (EXT-34, EXT-95)."""
+    return await _run_preview_work(_preview_image_sync, job_id, page_index, request)
 
 
 def _preview_image_sync(job_id: str, page_index: int, request: Request):
@@ -5922,29 +5975,7 @@ def _preview_image_sync(job_id: str, page_index: int, request: Request):
     if job.get("kind") != "pdf":
         raise HTTPException(status_code=400, detail=STRINGS["image_preview_pdf_image_only"])
 
-    doc = fitz.open(stream=job["raw_pdf"], filetype="pdf")
-    try:
-        if page_index < 0 or page_index >= len(doc):
-            raise HTTPException(status_code=404, detail=STRINGS["page_not_found"])
-
-        page = doc[page_index]
-        _check_page_images_sane(page)
-
-        matrix = fitz.Matrix(PREVIEW_ZOOM, PREVIEW_ZOOM)
-        pix = page.get_pixmap(matrix=matrix)
-        png_bytes = pix.tobytes("png")
-    except HTTPException:
-        raise
-    except Exception as exc:
-        log.warning("Échec du rendu de la page %s (job %s) : %s", page_index, job_id, exc)
-        raise HTTPException(
-            status_code=400,
-            detail=STRINGS["page_preview_invalid_structure"],
-        ) from exc
-    finally:
-        doc.close()
-
-    return Response(content=png_bytes, media_type="image/png")
+    return Response(content=_render_page_isolated(job["raw_pdf"], page_index), media_type="image/png")
 
 
 def _apply_selected_redactions(doc: fitz.Document, detections: list[dict], excluded_ids: set) -> dict:
@@ -7301,6 +7332,7 @@ DOCUMENTS_API_SETTINGS = documents_api.DocumentsApiSettings.from_env()
 def _documents_api_deps() -> documents_api.DocumentsApiDeps:
     return documents_api.DocumentsApiDeps(
         run_document_work=_run_document_work,
+        run_preview_work=_run_preview_work,
         run_generation_work=_run_generation_work,
         start_analysis=lambda request, raw, filename, theme, job_id: _start_analysis(
             request, raw, filename, theme, job_id, render=False
@@ -7310,6 +7342,7 @@ def _documents_api_deps() -> documents_api.DocumentsApiDeps:
         cancel_analysis=_cancel_analysis,
         pending_job=lambda job_id, request, pop: _get_pending_job_for(job_id, request, pop=pop),
         preview=_preview_image_sync,
+        render_page=_render_page_isolated,
         finalize=lambda request, job_id, excluded, zones, images, image_checked, kept, confirmed, terms, unchecked: (
             _finalize_document_sync(
                 request,
@@ -7342,7 +7375,6 @@ def _documents_api_deps() -> documents_api.DocumentsApiDeps:
         max_excluded_ids=MAX_EXCLUDED_IDS,
         max_docx_images=MAX_DOCX_IMAGES,
         max_docx_image_preview_bytes=MAX_DOCX_IMAGE_PREVIEW_BYTES,
-        preview_zoom=PREVIEW_ZOOM,
     )
 
 

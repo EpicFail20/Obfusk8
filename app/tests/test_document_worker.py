@@ -75,10 +75,11 @@ def _job_id(response) -> str:
     return match.group(1)
 
 
-def test_detection_apercu_et_finalisation_sur_un_seul_fil_dedie(monkeypatch):
-    """D-019: in the application's process, every PyMuPDF use (preview,
-    finalize) on the same, dedicated thread — never the event loop's, never
-    two threads; the detection runs in the child process (lot 2).
+def test_detection_apercu_et_finalisation_hors_du_processus_de_l_application(monkeypatch):
+    """D-019, then EXT-95: the application's process never opens a document
+    with PyMuPDF: detection (lot 2), generation (EXT-93) and previews (EXT-95)
+    each run in a child process. Until EXT-95 the previews used the document
+    thread, and this test expected exactly one thread.
     perf/pdf-longs: the analyses wait on their own threads, so the test runs
     the real child (the inline test mode would run the detection on such a
     thread, which stands for the child): no PyMuPDF use on them in this
@@ -97,7 +98,6 @@ def test_detection_apercu_et_finalisation_sur_un_seul_fil_dedie(monkeypatch):
     monkeypatch.setattr(main.fitz, "open", recording_open)
 
     async def scenario():
-        loop_thread = threading.get_ident()
         detect = await detect_review(_FakeRequest(ALICE), file=_SyncUpload("t.pdf", pdf), theme="")
         job_id = _job_id(detect)
         preview = await main.preview_image(job_id, 0, _FakeRequest(ALICE))
@@ -109,15 +109,14 @@ def test_detection_apercu_et_finalisation_sur_un_seul_fil_dedie(monkeypatch):
             redacted_image_ids="",
             response_format="json",
         )
-        return loop_thread, detect, preview, final, job_id
+        return detect, preview, final, job_id
 
-    loop_thread, detect, preview, final, job_id = _run(scenario())
+    detect, preview, final, job_id = _run(scenario())
     (main.WORKDIR / f"{job_id}-document-anonymise.pdf").unlink(missing_ok=True)
     assert detect.status_code == preview.status_code == final.status_code == 200
     assert preview.media_type == "image/png"
     assert json.loads(bytes(final.body))["total_redactions"] == 1
-    assert len(pymupdf_threads) == 1, "PyMuPDF used from more than one thread"
-    assert loop_thread not in pymupdf_threads, "PyMuPDF used on the event loop"
+    assert pymupdf_threads == set(), "PyMuPDF used in the application's process"
     assert analyzer_threads == [], "the detection ran in the application's process, not in its child"
 
 

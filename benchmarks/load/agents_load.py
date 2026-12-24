@@ -390,6 +390,20 @@ class Load:
         self.journal.enter("done")
 
 
+def fill(load: Load, session: requests.Session, agents: list[Agent], count: int) -> list[tuple[Agent, str]]:
+    """At most `count` documents of 20 MiB under review, until one is refused."""
+    filled: list[tuple[Agent, str]] = []
+    data = padded_pdf(20)
+    for agent in [agent for agent in agents for _ in range(QUOTA)][:count]:
+        answer = load.request(session, agent, "POST", DOCS, files={"file": ("annexe.pdf", data)})
+        if answer.status_code != 202:
+            load.journal.write("fill_refused", status=answer.status_code, by=refused_by(answer))
+            break
+        filled.append((agent, str(answer.json()["job_id"])))
+        load.analysed(session, *filled[-1])
+    return filled
+
+
 def worst(args: argparse.Namespace, journal: Journal, agents: list[Agent]) -> None:
     """Worst memory case; every step's time is written, the peak is read by host_monitor.py."""
     load = Load(args, journal, agents)
@@ -420,16 +434,8 @@ def worst(args: argparse.Namespace, journal: Journal, agents: list[Agent]) -> No
         thread.join()
     # Large documents under review, leaving room for the next scans, each counted twice while analysed.
     journal.enter("worst_fill")
-    filled: list[tuple[Agent, str]] = []
     room = args.pending_mb - 2 * half * len(heavy) / 2**20 - half * 1.3 * len(heavy) / 2**20
-    data = padded_pdf(20)
-    for agent in [a for a in agents[2 * half :] for _ in range(QUOTA)][: max(0, int(room // 20.5))]:
-        answer = load.request(session, agent, "POST", DOCS, files={"file": ("annexe.pdf", data)})
-        if answer.status_code != 202:
-            journal.write("fill_refused", status=answer.status_code, by=refused_by(answer))
-            break
-        filled.append((agent, str(answer.json()["job_id"])))
-        load.analysed(session, *filled[-1])
+    filled = fill(load, session, agents[2 * half :], max(0, int(room // 20.5)))
     print(f"documents de remplissage : {len(filled)} de 20 Mio", flush=True)
     journal.enter("worst_analyses")
     running = together(analyse, range(half, 2 * half))

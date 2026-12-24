@@ -66,8 +66,8 @@ Modules de `app/` : `main.py` (interface web, flux documents), `text_api.py` et 
 2. **Détection**, dans un **processus fils** par document, tué à l'échéance (`MAX_DETECTION_SECONDS` + marge) ou à l'annulation (D-079).
    Les analyses attendent leur tour sur leurs propres fils, hors du fil documents : `MAX_CONCURRENT_ANALYSES` à la fois, une par agent,
    une place libérée allant à l'agent servi le moins récemment (D-094) ; le fils signale la page en cours, affichée par la page d'attente
-   et l'extension (`?progress=1`) (D-093). Dans le processus `app`, PyMuPDF ne sert que sur le fil documents (aperçus, D-019) ; la
-   génération a son propre processus fils (EXT-93). Un PDF trop long est refusé à l'entrée par coût estimé
+   et l'extension (`?progress=1`) (D-093). Le processus `app` n'ouvre plus aucun document avec PyMuPDF : la
+   génération (EXT-93) et chaque page d'aperçu (EXT-95, `MAX_CONCURRENT_PREVIEWS` à la fois) ont leur propre processus fils. Un PDF trop long est refusé à l'entrée par coût estimé
    (`MAX_PDF_ANALYSIS_CHARS` 400 000, `PDF_OCR_PAGE_COST_CHARS` 8 000, EXT-75, D-093). Localisation des zones : une page de texte par
    page, une détection par rectangle (copies comptées dans son poids), regroupement par bandes ; banc `pdf_long_bench.py`.
    - Une page sans texte exploitable, ou couverte à 50 % ou plus par des images, est **lue par l'OCR** à 300 dpi et reconstruite en image
