@@ -456,6 +456,7 @@ def test_reservations_multiples_rendues_une_a_une() -> None:
     [
         ("MAX_PENDING_JOBS_PER_USER", "-1", "MAX_PENDING_JOBS_PER_USER must be 0"),
         ("MAX_PENDING_JOBS", "0", "MAX_PENDING_JOBS must be a positive integer"),
+        ("MAX_PENDING_MB", "-1", "MAX_PENDING_MB must be 0"),
         ("ENABLE_JOB_CANCEL", "oui", "ENABLE_JOB_CANCEL must be 'true' or 'false'"),
     ],
 )

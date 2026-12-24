@@ -61,6 +61,7 @@
   "manual_zone_tooltip": "Zone manuelle - cliquez pour supprimer",
 
   "upload_too_large": "Fichier trop volumineux ({size_mb} Mo, max {max_mb} Mo)",
+  "too_many_pending_megabytes": "Trop de documents volumineux en attente sur le serveur ({max_mb} Mo au total, révisions en cours comprises). Réessayez dans quelques minutes, ou terminez une révision en cours. Aucune révision en cours n'est perdue.",
   "too_many_pending_jobs": "Trop de documents en attente de révision actuellement, réessaie dans quelques minutes",
   "too_many_pending_jobs_user": "Tu as déjà {count} documents en attente de révision : termine-les ou annule-les, ou attends qu'ils expirent",
   "error_429_title": "Trop de documents en attente",

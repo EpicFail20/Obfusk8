@@ -59,6 +59,7 @@ import os
 import re
 import shutil
 import struct
+import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 import time
@@ -122,6 +123,14 @@ if MAX_PENDING_JOBS < 1:  # settable in docker-compose.yml since 2026-12-24
 MAX_PENDING_JOBS_PER_USER = int(os.environ.get("MAX_PENDING_JOBS_PER_USER", "3"))
 if MAX_PENDING_JOBS_PER_USER < 0:
     raise ValueError("MAX_PENDING_JOBS_PER_USER must be 0 (disabled) or a positive integer")
+# MAX_PENDING_MB (decision of 2026-12-24): the megabytes the pending documents
+# hold in the app process (_memory_mb), the ones being analysed included; a new
+# document is refused at the entrance beyond it (503), nothing admitted is
+# dropped. PROVISIONAL value, to be measured on the target size
+# (docker-compose.yml). 0 disables it.
+MAX_PENDING_MB = int(os.environ.get("MAX_PENDING_MB", "200"))
+if MAX_PENDING_MB < 0:
+    raise ValueError("MAX_PENDING_MB must be 0 (disabled) or a positive integer")
 # EXT-51 / D-048: a user can cancel their own pending documents
 # (POST /api/cancel/{job_id}) to free their quota at once. Enabled by default,
 # same reason; when false the route answers exactly like a missing route.
@@ -376,6 +385,7 @@ _PENDING_JOBS_LOCK = threading.Lock()
 # the reservation keeps the quota exact if detections ever run in parallel.
 # Guarded by _PENDING_JOBS_LOCK.
 _PENDING_RESERVATIONS: dict[str, int] = {}
+_PENDING_RESERVED_MB: dict[str, float] = {}  # their megabytes (MAX_PENDING_MB), same lock
 # Period of the expired-job sweep (_cleanup_sweep_loop). An expired job stays
 # in PENDING_JOBS until the next pass, so a user waits up to this long more.
 SWEEP_INTERVAL_SECONDS = 60
@@ -4535,12 +4545,12 @@ def _detect_document_sync(
     # accumulate in memory beyond a safe threshold. The place is reserved
     # until the job is stored or the detection fails.
     with _PENDING_JOBS_LOCK:
-        _reserve_pending_place(user_sub)
+        _reserve_pending_place(user_sub, ANALYSIS_RESERVED_FILES * size_mb)
     try:
         return _detect_reserved(raw, kind, theme, filename_hash, user_sub, size_mb, job_id, render)
     finally:
         with _PENDING_JOBS_LOCK:
-            _release_pending_place(user_sub)
+            _release_pending_place(user_sub, ANALYSIS_RESERVED_FILES * size_mb)
 
 
 # ---------------------------------------------------------------------------
@@ -4576,7 +4586,7 @@ def _start_analysis(request: Request, raw: bytes, upload_filename: str | None, t
     user_sub = _document_user(request)
     cancel = threading.Event()
     with _PENDING_JOBS_LOCK:
-        _reserve_pending_place(user_sub)
+        _reserve_pending_place(user_sub, ANALYSIS_RESERVED_FILES * size_mb)
         ANALYSES[job_id] = {
             "user_sub": user_sub,
             "state": "analysing",
@@ -4591,7 +4601,7 @@ def _start_analysis(request: Request, raw: bytes, upload_filename: str | None, t
     except BaseException:
         with _PENDING_JOBS_LOCK:
             ANALYSES.pop(job_id, None)
-            _release_pending_place(user_sub)
+            _release_pending_place(user_sub, ANALYSIS_RESERVED_FILES * size_mb)
         raise
     with _PENDING_JOBS_LOCK:
         if job_id in ANALYSES:
@@ -4644,7 +4654,7 @@ def _run_analysis(raw, upload_filename, theme, job_id, render, user_sub, size_mb
         if turn:
             _end_analysis_turn(user_sub)
         with _PENDING_JOBS_LOCK:
-            _release_pending_place(user_sub)
+            _release_pending_place(user_sub, ANALYSIS_RESERVED_FILES * size_mb)
 
 
 # perf/pdf-longs: the analyses no longer run on the document thread. Each
@@ -4851,6 +4861,8 @@ def _detect_reserved(
         log.error("Job %s : le processus de traitement s'est arrêté sans réponse (%s)", job_id, type(exc).__name__)
         raise HTTPException(status_code=500, detail=STRINGS["document_worker_failed"]) from exc
     metrics.DETECTION_DURATION_SECONDS.labels(format=job["kind"]).observe(seconds)
+    # MAX_PENDING_MB counts what the job really holds, its web page included.
+    job["memory_mb"] = _memory_mb(job) + (len(body) / (1024 * 1024) if body is not None else 0.0)
     with _PENDING_JOBS_LOCK:
         PENDING_JOBS[job_id] = job
         metrics.PENDING_JOBS.set(len(PENDING_JOBS))
@@ -5777,10 +5789,46 @@ def _retry_after_seconds(created_ats: list[float], now: float) -> int:
     return max(1, math.ceil(remaining))
 
 
-def _reserve_pending_place(user: str) -> None:
+# An analysis under way holds its file, then, while its result comes back,
+# the file returned with the job as well: twice the file at worst (measured
+# 2026-12-24, probe of the app process: no other copy).
+ANALYSIS_RESERVED_FILES = 2
+
+
+def _memory_mb(value: object) -> float:
+    """Memory held by a job (MAX_PENDING_MB): the sizes of every object it
+    reaches, each counted once. Measured 2026-12-24 on a 50-page scan (48 MiB,
+    8 000 detections): 1.2 to 1.65 times its file in the app process, which
+    this estimate follows (test_pending_megabytes.py)."""
+    seen: set[int] = set()
+    todo = [value]
+    total = 0
+    while todo:
+        item = todo.pop()
+        if id(item) in seen:
+            continue
+        seen.add(id(item))
+        total += sys.getsizeof(item)
+        if isinstance(item, dict):
+            todo.extend(item.keys())
+            todo.extend(item.values())
+        elif isinstance(item, (list, tuple, set, frozenset)):
+            todo.extend(item)
+    return total / (1024 * 1024)
+
+
+def _pending_memory_mb() -> float:
+    """What the pending documents hold (caller holds _PENDING_JOBS_LOCK)."""
+    stored = sum(job.get("memory_mb", job.get("size_mb", 0.0)) for job in PENDING_JOBS.values())
+    return stored + sum(_PENDING_RESERVED_MB.values())
+
+
+def _reserve_pending_place(user: str, size_mb: float = 0.0) -> None:
     """Takes one pending place for `user` or refuses the upload: 429 with
     Retry-After when their own quota is full (EXT-51), 503 when the global
-    cap is. Caller holds _PENDING_JOBS_LOCK."""
+    cap is, in documents or in megabytes (MAX_PENDING_MB). A refusal at the
+    entrance only: nothing already admitted is ever dropped to make room.
+    Caller holds _PENDING_JOBS_LOCK."""
     if MAX_PENDING_JOBS_PER_USER:
         created_ats = [job["created_at"] for job in PENDING_JOBS.values() if job.get("user_sub") == user]
         if len(created_ats) + _PENDING_RESERVATIONS.get(user, 0) >= MAX_PENDING_JOBS_PER_USER:
@@ -5792,17 +5840,26 @@ def _reserve_pending_place(user: str) -> None:
             )
     if len(PENDING_JOBS) + sum(_PENDING_RESERVATIONS.values()) >= MAX_PENDING_JOBS:
         raise HTTPException(status_code=503, detail=STRINGS["too_many_pending_jobs"])
+    if MAX_PENDING_MB:
+        if _pending_memory_mb() + size_mb > MAX_PENDING_MB:
+            log.warning("Plafond des documents en attente atteint (%d Mo)", MAX_PENDING_MB)
+            raise HTTPException(
+                status_code=503, detail=STRINGS["too_many_pending_megabytes"].format(max_mb=MAX_PENDING_MB)
+            )
     _PENDING_RESERVATIONS[user] = _PENDING_RESERVATIONS.get(user, 0) + 1
+    _PENDING_RESERVED_MB[user] = _PENDING_RESERVED_MB.get(user, 0.0) + size_mb
 
 
-def _release_pending_place(user: str) -> None:
+def _release_pending_place(user: str, size_mb: float = 0.0) -> None:
     """Gives back the place taken by _reserve_pending_place. Caller holds
     _PENDING_JOBS_LOCK."""
     left = _PENDING_RESERVATIONS.get(user, 0) - 1
     if left > 0:
         _PENDING_RESERVATIONS[user] = left
+        _PENDING_RESERVED_MB[user] = max(0.0, _PENDING_RESERVED_MB.get(user, 0.0) - size_mb)
     else:
         _PENDING_RESERVATIONS.pop(user, None)
+        _PENDING_RESERVED_MB.pop(user, None)
 
 
 def _get_pending_job_for(job_id: str, request: Request, pop: bool = False) -> dict:

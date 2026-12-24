@@ -61,6 +61,7 @@
   "manual_zone_tooltip": "Manual zone - click to remove",
 
   "upload_too_large": "File too large ({size_mb} MB, max {max_mb} MB)",
+  "too_many_pending_megabytes": "Too many large documents pending on the server ({max_mb} MB in all, reviews under way included). Please try again in a few minutes, or finish a review under way. No review under way is lost.",
   "too_many_pending_jobs": "Too many documents currently pending review, please try again in a few minutes",
   "too_many_pending_jobs_user": "You already have {count} documents pending review: finish or cancel them, or wait for them to expire",
   "error_429_title": "Too many pending documents",

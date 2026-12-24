@@ -434,6 +434,19 @@ def test_csv_positions_utf16(app: FastAPI) -> None:
     assert by_block["1:0"]["group"] == by_block["2:0"]["group"] != ""
 
 
+def test_plafond_en_megaoctets_refuse_a_l_entree(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
+    """MAX_PENDING_MB (decision of 2026-12-24): the review under way stays, the new document is refused
+    at once with the clear message, never analysed."""
+    status, _, review = _upload(app, _pdf([NAME]))
+    assert status == 200
+    job = main.PENDING_JOBS[review["job_id"]]
+    assert job["memory_mb"] > job["size_mb"], "the job counts what it holds, not only its file"
+    monkeypatch.setattr(main, "MAX_PENDING_MB", 1)
+    status, _, answer = _upload(app, _pdf([NAME]) + b"%" + b"0" * (1024 * 1024), user=BOB)
+    assert (status, answer["detail"]) == (503, main.STRINGS["too_many_pending_megabytes"].format(max_mb=1))
+    assert _call(app, "GET", f"{BASE}/{review['job_id']}", headers=_headers())[0] == 200
+
+
 def test_docx_blocs_et_images(app: FastAPI) -> None:
     status, _, review = _upload(app, _docx(), filename="f.docx")
     assert status == 200 and review["kind"] == "docx"

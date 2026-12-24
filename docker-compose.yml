@@ -536,13 +536,23 @@ services:
       # --- Availability of the document flow (EXT-51, D-048) ---
       # Documents pending review at once, all users, analyses included (503
       # beyond). Settable since 2026-12-24 (decision of that day), so that the
-      # IT department adapts it to its agents and to the app service's memory
-      # (each pending document holds its file there).
+      # IT department adapts it to its agents; MAX_PENDING_MB bounds the
+      # memory whatever this value.
       - MAX_PENDING_JOBS=${MAX_PENDING_JOBS:-20}
       # Per-user quota of documents pending review (429 + Retry-After); the
       # global MAX_PENDING_JOBS cap stays. 0 disables it. Enabled by default:
       # it fixes a denial of service by one authenticated user.
       - MAX_PENDING_JOBS_PER_USER=${MAX_PENDING_JOBS_PER_USER:-3}
+      # Megabytes the pending documents hold in memory, the ones being
+      # analysed included (decision of 2026-12-24): each one counts its file,
+      # detections, zones and review page as measured in the app process, an
+      # analysis under way twice its file. Beyond it a new document is refused
+      # at once (503, clear message); nothing admitted is ever dropped.
+      # PROVISIONAL value: with 2 GB, two analyses of a 50-page colour scan
+      # take ~470 MB each (measured 2026-12-24); to be measured again on the
+      # target size (4 GB, 4 CPUs, 3 analyses). 0 disables it. Enabled by
+      # default, like the per-user quota: it bounds memory, it is no feature.
+      - MAX_PENDING_MB=${MAX_PENDING_MB:-200}
       # Cancellation of one's own pending documents (POST /api/cancel/{job_id}).
       - ENABLE_JOB_CANCEL=${ENABLE_JOB_CANCEL:-true}
       # --- Terms the reviewer adds to a DOCX or CSV (D-092) ---
