@@ -92,7 +92,8 @@ Flux décrits dans [`architecture.md`](architecture.md#3-flux).
 | [D-082](archives/DECISIONS-detail.md#d-082--contenu-caché-des-fichiers-finaux-ext-81-à-ext-84--validé-par-lhumain-le-2026-12-21-changements-visibles-compris) | En vigueur | Contenu caché des fichiers finaux retiré par listes blanches (EXT-81 à EXT-84). |
 | [D-084](archives/DECISIONS-detail.md#d-084--graphiques-et-smartart-des-docx-retirés-sauf-choix-de-lagent-ext-83--jeu-indépendant--lot-6--décisions-humaines-du-2026-12-21) | En vigueur | Graphiques et SmartArt des DOCX retirés sauf choix de l'agent (EXT-83) ; jeu indépendant ; lot 6. |
 | [D-093](#d-093--documents-longs--plafond-relevé-en-corrigeant-la-cause--décision-humaine-du-2026-12-23-mise-en-œuvre-à-valider) | En vigueur (validée le 2026-12-24) | Documents longs : localisation et regroupement sans travail répété, analyses en file avec progression, plafonds relevés (100 pages denses, 50 numérisées). |
-| [D-094](#d-094--compléments-de-perfpdf-longs-avant-fusion--décisions-humaines-du-2026-12-24) | En vigueur (mise en œuvre à valider) | Compléments de perf/pdf-longs : images DOCX (EXT-94), plafond en mégaoctets des documents en attente, équité de la file, ordre de la passe 2 (EXT-92). |
+| [D-094](#d-094--compléments-de-perfpdf-longs-avant-fusion--décisions-humaines-du-2026-12-24) | En vigueur (validée le 2026-12-24) | Compléments de perf/pdf-longs : images DOCX (EXT-94), plafond en mégaoctets des documents en attente, équité de la file, ordre de la passe 2 (EXT-92). |
+| [D-095](#d-095--répartir-le-traitement-sur-plusieurs-vm--décision-humaine-du-2026-12-24-étude) | Étude (mise en œuvre après mesures et validation) | Plusieurs VM de traitement derrière une entrée, pour 50 agents : aiguillage par identifiant, quotas par VM, TLS mutuel, journaux locaux de référence. |
 
 ## Extension (côté serveur)
 
@@ -323,4 +324,24 @@ Historique des phases : [`historique.md`](historique.md).
   agent dont la génération échoue garde sa révision ; un document refusé faute de place l'est avant tout envoi à l'analyse.
 - **À mesurer sur la VM agrandie** : pire cas mémoire (documents en révision, 3 analyses, générations), valeur définitive de
   `MAX_PENDING_MB`, dimensionnement de la machine.
+- **Validé par l'humain le 2026-12-24** : lot `perf/pdf-longs` validé, D-094 comprise, et fusionné ; ligne de `CLAUDE.md` de
+  l'extension sur `check_final_document.py` (lancé désormais par `e2e-lab`) validée. Les mesures sur la VM agrandie restent à faire.
 
+### D-095 — Répartir le traitement sur plusieurs VM — décision humaine du 2026-12-24, étude
+
+- **Décision humaine (2026-12-24)** : l'outil doit pouvoir servir 50 agents en même temps et grandir en ajoutant des VM ; exception
+  au gel des fonctionnalités, avant le pentest, car elle change l'architecture à auditer. Objectif : la capacité, pas la reprise sur
+  panne (les relectures d'une VM qui tombe sont perdues, les autres agents continuent) ; ni Redis ni stockage partagé. Une VM d'entrée
+  (Traefik, oauth2-proxy), seule exposée ; N VM de traitement (`app` et son analyseur), jamais joignables par les agents ; N = 1 par
+  défaut, comportement actuel.
+- **Réponses de l'humain à l'étude (2026-12-24)** :
+  1. quotas par VM, avec le maximum réel par agent documenté ;
+  2. deux familles de services Traefik à étudier : dépôts (contrôle de santé interne, en échec si la VM est pleine ou en vidange) et
+     documents existants par VM (`/health`) ; message clair sur le web et dans l'extension quand toutes les VM sont pleines ; routes de
+     santé jamais exposées aux agents ;
+  3. TLS mutuel terminé par un Traefik local sur chaque VM ; limites de débit comptées une seule fois ; secret de passerelle toujours
+     vérifié par `app` ;
+  4. audit : les journaux locaux font foi, avec l'identifiant de la VM sur chaque ligne ; collecte par l'outil de l'établissement ;
+  5. comparaison avec une seule VM plus grande pour la pointe de 50 agents (coût, limites, effet sur le pentest).
+- **Suite** : l'étape B (mise en œuvre) ne commence qu'après les mesures sur la VM agrandie (4 CPU, 4 Go, 3 analyses) et la
+  validation de l'humain. L'étude est remise à l'humain ; elle sera versée au dépôt avec la mise en œuvre.
