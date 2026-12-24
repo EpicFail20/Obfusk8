@@ -71,7 +71,7 @@ import zipfile
 from contextlib import asynccontextmanager
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, NamedTuple
 
 import pymupdf as fitz  # PyMuPDF — alias 'fitz' kept, 'import fitz' is deprecated
 import pytesseract
@@ -4758,38 +4758,56 @@ _ANALYSING_USERS: set[str] = set()  # under _ANALYSIS_TURNS
 # won half of the time (test_freed_turn_goes_to_the_agent_not_served). Both
 # bounded by the pending places (MAX_PENDING_JOBS); an agent's entry in
 # _LAST_TURNS goes once it has nothing running nor waiting.
-_WAITING_ANALYSES: list[tuple[str, str]] = []  # (job_id, user_sub), under _ANALYSIS_TURNS
+class _WaitingAnalysis(NamedTuple):
+    job_id: str
+    user_sub: str
+    since: float  # time.monotonic() of its arrival in the queue
+
+
+_WAITING_ANALYSES: list[_WaitingAnalysis] = []  # under _ANALYSIS_TURNS
 _LAST_TURNS: dict[str, int] = {}  # under _ANALYSIS_TURNS
 _TURNS_GIVEN = itertools.count(1)
+# EXT-96: the equity alone let a document wait for ever while the queue never
+# emptied, every new agent counting as never served (927 s measured on
+# 2026-12-24, three analyses at once, peak of 50 agents). A document waiting
+# longer than this goes first, the oldest one before the others. 30 s: a
+# ten-page document takes 12 s, up to 20 s under load, so an overdue one is
+# still ready within the minute aimed at; at the average rate no document
+# waits that long (4 s at most), and the equity alone decides.
+OVERDUE_ANALYSIS_SECONDS = 30.0
 # How often a waiting analysis looks at its cancellation.
 _ANALYSIS_TURN_POLL_SECONDS = 0.5
 
 
 def _next_analysis() -> str | None:
-    """The job that takes the next turn, if one is free (lock held)."""
+    """The job that takes the next turn, if one is free (lock held): the
+    oldest overdue document, otherwise the one of the agent served least
+    recently; never a second analysis of the same agent."""
     if len(_ANALYSING_USERS) >= MAX_CONCURRENT_ANALYSES:
         return None
-    ready = [
-        (_LAST_TURNS.get(user, 0), place, job)
-        for place, (job, user) in enumerate(_WAITING_ANALYSES)
-        if user not in _ANALYSING_USERS
-    ]
-    return min(ready)[2] if ready else None
+    ready = [waiting for waiting in _WAITING_ANALYSES if waiting.user_sub not in _ANALYSING_USERS]
+    if not ready:
+        return None
+    oldest = min(ready, key=lambda waiting: waiting.since)
+    if time.monotonic() - oldest.since >= OVERDUE_ANALYSIS_SECONDS:
+        return oldest.job_id
+    # min() keeps the first of equals: the oldest document, the list being in arrival order.
+    return min(ready, key=lambda waiting: _LAST_TURNS.get(waiting.user_sub, 0)).job_id
 
 
 def _forget_idle_agents() -> None:
-    busy = _ANALYSING_USERS | {user for _, user in _WAITING_ANALYSES}
+    busy = _ANALYSING_USERS | {waiting.user_sub for waiting in _WAITING_ANALYSES}
     for user in [user for user in _LAST_TURNS if user not in busy]:
         del _LAST_TURNS[user]
 
 
 def _wait_analysis_turn(job_id: str, user_sub: str, cancel: threading.Event) -> bool:
     """Waits until fewer than MAX_CONCURRENT_ANALYSES analyses run, none of
-    `user_sub`'s, and no waiting agent was served less recently (then the
-    older document), then takes the turn (True). A cancellation while
-    waiting raises WorkCancelled."""
+    `user_sub`'s, and this document is the next one (_next_analysis), then
+    takes the turn (True). A cancellation while waiting raises WorkCancelled."""
+    waiting = _WaitingAnalysis(job_id, user_sub, time.monotonic())
     with _ANALYSIS_TURNS:
-        _WAITING_ANALYSES.append((job_id, user_sub))
+        _WAITING_ANALYSES.append(waiting)
         try:
             while _next_analysis() != job_id:
                 if cancel.is_set():
@@ -4801,7 +4819,7 @@ def _wait_analysis_turn(job_id: str, user_sub: str, cancel: threading.Event) -> 
             _ANALYSING_USERS.add(user_sub)
             _LAST_TURNS[user_sub] = next(_TURNS_GIVEN)
         finally:
-            _WAITING_ANALYSES.remove((job_id, user_sub))
+            _WAITING_ANALYSES.remove(waiting)
             _forget_idle_agents()
             _ANALYSIS_TURNS.notify_all()  # the next one may start too, or now be first
     _set_analysis_queued(job_id, False)

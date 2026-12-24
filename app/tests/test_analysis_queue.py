@@ -260,3 +260,43 @@ def test_waiting_page_shows_the_page_and_the_queue() -> None:
     assert main.html.escape(main.STRINGS["analysis_queued_text"]) in body
     body = bytes(main._waiting_page("e" * 32).body).decode()
     assert "<progress aria-label" in body and "max=" not in body
+
+
+def test_queue_never_empty_does_not_hold_a_document_for_ever(monkeypatch: pytest.MonkeyPatch) -> None:
+    """EXT-96: one place, and a new agent arriving at every freed turn, so the
+    queue never empties. Alice, already served once, waits with a second
+    document: the new agents go first (equity) until her document is overdue,
+    then it is served before any of them."""
+    clock = [1000.0]
+    monkeypatch.setattr(main, "MAX_CONCURRENT_ANALYSES", 1)
+    monkeypatch.setattr(main.time, "monotonic", lambda: clock[0])
+    main._LAST_TURNS[ALICE] = 1
+    main._WAITING_ANALYSES.append(main._WaitingAnalysis("a2", ALICE, clock[0]))
+    served: list[tuple[str, float]] = []
+    for number in range(200):
+        main._WAITING_ANALYSES.append(main._WaitingAnalysis(f"n{number}", f"nouvel-agent-{number}", clock[0]))
+        job = main._next_analysis()
+        assert job is not None
+        served.append((job, clock[0] - 1000.0))
+        main._WAITING_ANALYSES[:] = [w for w in main._WAITING_ANALYSES if w.job_id != job]
+        clock[0] += 5.0
+    waited = dict(served).get("a2")
+    assert waited is not None, "Alice's document waits for ever"
+    assert served[0][0] == "n0", "equity kept: a new agent goes before an agent already served"
+    assert main.OVERDUE_ANALYSIS_SECONDS <= waited <= main.OVERDUE_ANALYSIS_SECONDS + 5.0
+
+
+def test_overdue_documents_keep_one_analysis_per_agent(monkeypatch: pytest.MonkeyPatch) -> None:
+    """EXT-96: overdue or not, an agent never has two analyses running; the
+    oldest overdue document of another agent goes instead."""
+    monkeypatch.setattr(main, "MAX_CONCURRENT_ANALYSES", 2)
+    long_ago = main.time.monotonic() - 10 * main.OVERDUE_ANALYSIS_SECONDS
+    main._ANALYSING_USERS.add(ALICE)
+    main._WAITING_ANALYSES.extend(
+        [
+            main._WaitingAnalysis("a2", ALICE, long_ago),
+            main._WaitingAnalysis("b1", BOB, long_ago + 1),
+            main._WaitingAnalysis("c1", "id-fictif-carole", main.time.monotonic()),
+        ]
+    )
+    assert main._next_analysis() == "b1"

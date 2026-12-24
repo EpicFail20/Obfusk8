@@ -65,7 +65,7 @@ Modules de `app/` : `main.py` (interface web, flux documents), `text_api.py` et 
    l'entrée seulement, jamais une révision retirée (D-094) ; antivirus ICAP s'il est configuré.
 2. **Détection**, dans un **processus fils** par document, tué à l'échéance (`MAX_DETECTION_SECONDS` + marge) ou à l'annulation (D-079).
    Les analyses attendent leur tour sur leurs propres fils, hors du fil documents : `MAX_CONCURRENT_ANALYSES` à la fois, une par agent,
-   une place libérée allant à l'agent servi le moins récemment (D-094) ; le fils signale la page en cours, affichée par la page d'attente
+   une place libérée allant à l'agent servi le moins récemment (D-094), sauf si un document attend depuis plus de 30 s : le plus ancien passe alors en premier (EXT-96) ; le fils signale la page en cours, affichée par la page d'attente
    et l'extension (`?progress=1`) (D-093). Le processus `app` n'ouvre plus aucun document avec PyMuPDF : la
    génération (EXT-93) et chaque page d'aperçu (EXT-95, `MAX_CONCURRENT_PREVIEWS` à la fois) ont leur propre processus fils. Un PDF trop long est refusé à l'entrée par coût estimé
    (`MAX_PDF_ANALYSIS_CHARS` 400 000, `PDF_OCR_PAGE_COST_CHARS` 8 000, EXT-75, D-093). Localisation des zones : une page de texte par
