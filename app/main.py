@@ -110,6 +110,8 @@ MAX_UPLOAD_MB = int(os.environ.get("MAX_UPLOAD_MB", "50"))  # perf/pdf-longs: a 
 FILE_TTL_SECONDS = int(os.environ.get("FILE_TTL_SECONDS", "600"))
 JOB_REVIEW_TTL_SECONDS = int(os.environ.get("JOB_REVIEW_TTL_SECONDS", "900"))
 MAX_PENDING_JOBS = int(os.environ.get("MAX_PENDING_JOBS", "20"))
+if MAX_PENDING_JOBS < 1:  # settable in docker-compose.yml since 2026-12-24
+    raise ValueError("MAX_PENDING_JOBS must be a positive integer")
 # EXT-51 / D-048: MAX_PENDING_JOBS alone is a GLOBAL cap, so one user who
 # uploads without finalizing (observed: 19 jobs from two benchmark scripts in
 # under three minutes) made every other user's upload fail with 503 for

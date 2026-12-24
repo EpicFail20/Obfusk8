@@ -534,6 +534,11 @@ services:
       - MAX_CSV_CELLS=${MAX_CSV_CELLS:-5000}
       - MAX_CSV_FIELD_CHARS=${MAX_CSV_FIELD_CHARS:-100000}
       # --- Availability of the document flow (EXT-51, D-048) ---
+      # Documents pending review at once, all users, analyses included (503
+      # beyond). Settable since 2026-12-24 (decision of that day), so that the
+      # IT department adapts it to its agents and to the app service's memory
+      # (each pending document holds its file there).
+      - MAX_PENDING_JOBS=${MAX_PENDING_JOBS:-20}
       # Per-user quota of documents pending review (429 + Retry-After); the
       # global MAX_PENDING_JOBS cap stays. 0 disables it. Enabled by default:
       # it fixes a denial of service by one authenticated user.
