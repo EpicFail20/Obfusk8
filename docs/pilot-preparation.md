@@ -65,6 +65,7 @@ or a waiver for the pilot and an adapted workstation for an agent who needs it).
 | Impact assessment and legal basis of the pilot | Health data; outside the project's scope | **Yes** |
 | Security events log: retention (30 days by default), access, information (36) | It ties workarounds to an agent. Proposed notice: [`note-agents-evenements.en.md`](./note-agents-evenements.en.md) | **Yes** |
 | Retention of the logs and of the audit (25) | oauth2-proxy's logs still hold the identity for a few refusals (below, EXT-70) | **Yes** |
+| **Document under review kept 1 h instead of 10 min** (`JOB_REVIEW_TTL_SECONDS` 3,600, D-093) | Reviewing 100 pages takes more than 10 min; during that hour, the original (unredacted) document stays in the server's memory, erased at generation, deletion or expiry | **Yes** (to be reported) |
 | Document audit: reading reserved to the administrators group `AUDIT_ADMIN_GROUPS` (D-086), closed when no group is set | Name this group (who reads the audit, and why) | **Yes** |
 | Detection limits to tell the agents (8, section 6) | An undetected value goes out if the agent does not see it | **Yes** |
 | Faces, signatures, stamps: not detected (31) | An image without text is generated only after the agent's confirmation | To discuss |

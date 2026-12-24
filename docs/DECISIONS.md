@@ -91,7 +91,7 @@ Flux décrits dans [`architecture.md`](architecture.md#3-flux).
 | [D-080](archives/DECISIONS-detail.md#d-080--passe-finale-lot-3--images-insérées-dans-les-pages-texte--choix-proposés-2026-12-21-à-valider) | En vigueur (validée le 2026-12-21) | Lot 3 : images insérées des pages texte lues dans leur région affichée. |
 | [D-082](archives/DECISIONS-detail.md#d-082--contenu-caché-des-fichiers-finaux-ext-81-à-ext-84--validé-par-lhumain-le-2026-12-21-changements-visibles-compris) | En vigueur | Contenu caché des fichiers finaux retiré par listes blanches (EXT-81 à EXT-84). |
 | [D-084](archives/DECISIONS-detail.md#d-084--graphiques-et-smartart-des-docx-retirés-sauf-choix-de-lagent-ext-83--jeu-indépendant--lot-6--décisions-humaines-du-2026-12-21) | En vigueur | Graphiques et SmartArt des DOCX retirés sauf choix de l'agent (EXT-83) ; jeu indépendant ; lot 6. |
-| [D-093](#d-093--documents-longs--plafond-relevé-en-corrigeant-la-cause--décision-humaine-du-2026-12-23-mise-en-œuvre-à-valider) | En vigueur (mise en œuvre à valider) | Documents longs : localisation et regroupement sans travail répété, analyses en file avec progression, plafonds relevés (100 pages denses, 50 numérisées). |
+| [D-093](#d-093--documents-longs--plafond-relevé-en-corrigeant-la-cause--décision-humaine-du-2026-12-23-mise-en-œuvre-à-valider) | En vigueur (validée le 2026-12-24) | Documents longs : localisation et regroupement sans travail répété, analyses en file avec progression, plafonds relevés (100 pages denses, 50 numérisées). |
 
 ## Extension (côté serveur)
 
@@ -286,4 +286,5 @@ Historique des phases : [`historique.md`](historique.md).
 - **À valider par l'humain** : `MAX_CONCURRENT_ANALYSES` reste à 1 par défaut (règle du drapeau désactivé, CLAUDE.md §3), 2 recommandé
   au pilote ; la détection pondérée change le nombre de détections écrit dans le journal (`%d détection(s)`), pas les zones ni l'audit ;
   `OMP_THREAD_LIMIT=1`.
-
+- **Validé par l'humain le 2026-12-24** : lot validé ; `MAX_CONCURRENT_ANALYSES` 1 par défaut, 2 au pilote et au laboratoire ; ligne
+  « Ressources » de `CLAUDE.md` mise à jour ; EXT-93 accepté pour le pilote. Compléments avant la fusion : D-094.

@@ -66,6 +66,7 @@ pilote et poste adapté pour un agent qui en a besoin).
 | Analyse d'impact et base légale du pilote | Données de santé ; hors de la portée du projet | **Oui** |
 | Journal des événements de sécurité : durée (30 jours par défaut), accès, information (36) | Il rattache des contournements à un agent. Note proposée : [`note-agents-evenements.md`](./note-agents-evenements.md) | **Oui** |
 | Conservation des journaux et de l'audit (25) | Les journaux d'oauth2-proxy contiennent encore l'identité dans quelques refus (ci-dessous, EXT-70) | **Oui** |
+| **Document en révision gardé 1 h au lieu de 10 min** (`JOB_REVIEW_TTL_SECONDS` 3 600, D-093) | Relire 100 pages prend plus de 10 min ; pendant cette heure, le document d'origine (non caviardé) reste dans la mémoire du serveur, effacé à la génération, à la suppression ou à l'échéance | **Oui** (à signaler) |
 | Audit des documents : consultation réservée au groupe d'administrateurs `AUDIT_ADMIN_GROUPS` (D-086), fermée si aucun groupe n'est désigné | Désigner ce groupe (qui consulte l'audit, et pourquoi) | **Oui** |
 | Limites de détection à dire aux agents (8, section 6) | Une valeur non détectée part si l'agent ne la voit pas | **Oui** |
 | Visages, signatures, tampons : non détectés (31) | Une image sans texte n'est générée qu'après confirmation de l'agent | À discuter |

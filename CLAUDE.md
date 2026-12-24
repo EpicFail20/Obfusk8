@@ -60,8 +60,9 @@ dépendance peut déclencher un appel système bloqué (`EPERM` peu parlant) : t
 ce profil (uvloop implicite, EXT-11) : tout code qui crée sa boucle ou son sélecteur s'exécute sous le profil. Un changement de version
 de Python, même corrective, impose la trace complète.
 
-**Ressources** : `app` a un CPU, 1 Go, 256 processus et **un seul worker** : un traitement bloquant pénalise tous les utilisateurs.
-`presidio-analyzer` : 1,5 CPU, 2 Go.
+**Ressources** (D-093) : `app` a 2 CPU, 2 Go, 256 processus et **un seul worker** : un traitement bloquant pénalise tous les
+utilisateurs ; les analyses tournent dans des processus fils, `MAX_CONCURRENT_ANALYSES` à la fois, une par agent. `presidio-analyzer` :
+1,5 CPU, 2 Go. Coûts des PDF longs : `benchmarks/documents/pdf_long_bench.py`.
 
 **Images, versions, Python** (`docs/maintenance-dependances.md`) : images tierces épinglées par condensat ; `app` et l'analyseur
 construits par `docker compose -f docker-compose.yml -f docker-compose.build.yml build`, version locale jamais publiée. Python défini
